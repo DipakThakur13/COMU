@@ -133,6 +133,18 @@ export class HumanRenderer {
       const reason = row.shortDescription ? ` ${p.dim("·")} ${row.shortDescription}` : "";
       return `${tone(DOT)} ${p.bold(row.title)}${reason}\n`;
     }
+    // The panel updates a worker's row in place; a terminal cannot, so the start says what the worker
+    // was asked and the end how it ended.
+    if (row.toolCategory === "Worker") {
+      const firstLine = (text?: string) => {
+        const line = (text ?? "").split("\n")[0].trim();
+        return line.length > 100 ? `${line.slice(0, 99)}…` : line;
+      };
+      if (row.status === "active") return `${tone(DOT)} ${p.bold(row.title)} ${p.dim(firstLine(row.shortDescription))}\n`;
+      const ended = row.status === "failed" ? "failed" : row.status === "warning" ? "stopped" : "finished";
+      const detail = row.metric ?? firstLine(row.shortDescription);
+      return `${tone(DOT)} ${p.bold(row.title)} ${ended}\n${detail ? `  ${p.dim("└")} ${row.status === "failed" ? p.red(detail) : p.dim(detail)}\n` : ""}`;
+    }
     const head = row.verb ? `${p.bold(row.verb)}${row.subject ? ` ${row.subject}` : ""}` : row.title;
     // A failure or a warning says why beneath it: "Not verified" alone does not say what to do.
     const result = row.metric ?? (row.status === "failed" || row.status === "warning" ? row.shortDescription : undefined);

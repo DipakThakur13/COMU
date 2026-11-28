@@ -59,4 +59,16 @@ describe("the terminal thread", () => {
     ]);
     expect(out).toMatch(/I will edit it\.\n\n● Edited a\.txt\n {2}└ \+1 −0\n/);
   });
+
+  it("says what each worker was asked when it starts, and how it ended", () => {
+    const out = render([
+      ev("subagent.started", { subagentId: "r1", subagentType: "RESEARCH", goal: "Where is the total computed?" }),
+      ev("subagent.started", { subagentId: "i1", subagentType: "IMPLEMENTATION", goal: "Round the total" }),
+      ev("subagent.completed", { subagentId: "r1", subagentType: "RESEARCH", result: { status: "COMPLETED", summary: "In billing.ts, line 3.\nMore detail." } }),
+      ev("subagent.completed", { subagentId: "i1", subagentType: "IMPLEMENTATION", result: { status: "COMPLETED", summary: "Done", proposal: { files: [{ path: "b.ts", additions: 1, deletions: 1 }] } } })
+    ]);
+    expect(out).toContain("● Research worker Where is the total computed?\n● Implementation worker Round the total\n");
+    expect(out).toContain("● Research worker finished\n  └ In billing.ts, line 3.\n");
+    expect(out).toContain("● Implementation worker finished\n  └ proposes 1 file +1 −1\n");
+  });
 });

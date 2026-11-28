@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Ten engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Eleven engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -121,6 +121,15 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   Turn**: every file that turn changed goes back exactly as it was before it, after a preview of
   each file. A file is rebuilt only when two hashes prove it (unchanged since the turn, and back to
   its earlier content); otherwise the whole undo is refused with the reason and nothing is written.
+- **Workers in parallel.** The agent can hand independent pieces of a task to supervised workers
+  that run at the same time (up to four at once): research, running checks, or making a change.
+  An implementation worker changes a private copy of your working tree, never your files; what it
+  changed comes back as a proposal, and only the lead agent applies it, file by file, through the
+  same approval card, checkpoint (so **COMU: Undo Last Turn** covers it) and diagnostics as its own
+  edits. If a file changed meanwhile, the worker's edits are carried onto it when they do not
+  overlap and reported as a conflict when they do
+  ([decision 0020](docs/decisions/0020-workers-run-in-parallel-and-propose-changes-the-lead-agent-applies.md),
+  [docs/SUBAGENTS.md](docs/SUBAGENTS.md)).
 - **A command line.** `comu run "fix the failing test" -m <model>` runs a task from a terminal or CI
   on the same runtime as the extension, printing the panel's rows line by line and asking approvals
   with the diff and numbered answers (Enter is No). With no terminal to ask in it is read only

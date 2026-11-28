@@ -95,9 +95,9 @@ RETRIEVE VERIFIED PROJECT KNOWLEDGE
  ↓
 PLAN
  ↓
-OPTIONAL RESEARCH WORKER (Read-only + Web Docs)
+OPTIONAL WORKERS, IN PARALLEL (Research · Verification · Implementation in a private copy)
  ↓
-IMPLEMENT (Master Only)
+IMPLEMENT (Master Only: its own edits, and worker proposals it applies)
  ↓
 VERIFY (Verification Worker / Engine)
  ↓
@@ -116,8 +116,8 @@ OPTIONAL HUMAN-APPROVED PUSH
 
 ### 3.1 Single Execution Authority & Write Path Invariant
 - `AgentOrchestrator` remains the single execution authority.
-- Supervised workers are strictly single-level (`maxSubagentDepth = 1`). Recursive worker spawning is impossible.
-- Master is the ONLY writer: Workers cannot create, edit, or delete files, and cannot commit or push.
+- Supervised workers are strictly single-level (`maxSubagentDepth = 1`). Recursive worker spawning is impossible. Up to four of a task's workers run at once.
+- Master is the ONLY writer to the workspace: workers cannot commit or push, and cannot change the workspace. An implementation worker edits a private copy of the working tree and returns a proposal; the master applies it file by file through its own write path (approval, checkpoint, diagnostics). See docs/SUBAGENTS.md and decision 0020.
 
 ### 3.2 Controlled Git Governance
 - All Git modification occurs downstream of engineering verification and the Completion Gate.
