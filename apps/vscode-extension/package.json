@@ -65,7 +65,7 @@
         {
           "id": "comu-sidebar",
           "title": "COMU AI",
-          "icon": "$(hubot)"
+          "icon": "resources/comu-activity.svg"
         }
       ]
     },

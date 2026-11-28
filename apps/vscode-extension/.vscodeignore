@@ -23,6 +23,7 @@
 !LICENSE
 !NOTICE.md
 !resources/*.png
+!resources/comu-activity.svg
 !dist/extension.js
 !dist/webview/.vite/manifest.json
 !dist/webview/assets/*.js
