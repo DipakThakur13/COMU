@@ -16,6 +16,7 @@ import { SubagentManager } from "./subagent_manager.js";
 import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
 import { loadProjectRules } from "./project_rules.js";
+import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import {
@@ -232,6 +233,7 @@ export class AgentOrchestrator {
       userPrompt: ctx.userPrompt,
       session: ctx.session,
       checkpoint: ctx.checkpoint,
+      diagnostics: ctx.diagnostics,
       workspaceRoot: ctx.workspaceRoot,
       workspaceId: ctx.workspaceId,
       limits: ctx.limits,
@@ -1042,6 +1044,9 @@ export class AgentOrchestrator {
             let baselineContent: string | undefined;
             let baselineHash: string | undefined;
             let baselineExists = false;
+            // What the editor knew about the file before this write, to tell new problems from old.
+            const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : undefined;
+            let diagnosticsNote: string | undefined;
 
             if (isMutating) {
               const targetPath = tc.arguments.path as string;
@@ -1224,16 +1229,46 @@ export class AgentOrchestrator {
                   operation,
                   additions: counts.additions,
                   deletions: counts.deletions,
+                  ...(finalHash ? { hash: finalHash } : {}),
                   eventId: `evt-${Date.now()}`,
                   taskId: ctx.taskId,
                   timestamp: new Date().toISOString()
                 });
+
+                /*
+                 * What the editor's language services say about the file now. The model hears it
+                 * in this tool result, while it can still act on it, instead of from verification
+                 * at the end of the task. A host that cannot supply diagnostics supplies no source,
+                 * and nothing waits.
+                 */
+                if (ctx.diagnostics) {
+                  const after = await ctx.diagnostics.afterWrite(targetPath, finalHash, ctx.abortSignal);
+                  if (after) {
+                    const items = compareDiagnostics(diagnosticsBefore, after);
+                    diagnosticsNote = describeDiagnostics(targetPath, items);
+                    if (items.length > 0) {
+                      const errors = items.filter(d => d.severity === "error").length;
+                      ctx.onEvent({
+                        type: "diagnostics.reported",
+                        path: targetPath,
+                        errors,
+                        warnings: items.length - errors,
+                        introduced: items.filter(d => d.introduced).length,
+                        items: orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS),
+                        eventId: `evt-${Date.now()}-diag`,
+                        taskId: ctx.taskId,
+                        timestamp: new Date().toISOString()
+                      });
+                    }
+                  }
+                }
               }
             } else if (toolError) {
               throw toolError;
             }
 
             toolResultStr = typeof result === "string" ? result : JSON.stringify(result);
+            if (diagnosticsNote) toolResultStr = `${toolResultStr}\n\n${diagnosticsNote}`;
           }
           ctx.onEvent({
             type: "tool.completed",

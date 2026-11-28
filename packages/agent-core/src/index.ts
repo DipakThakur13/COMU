@@ -7,3 +7,4 @@ export * from "./agent_kernel.js";
 export * from "./approval/approval_gate.js";
 export * from "./system_prompt.js";
 export * from "./project_rules.js";
+export * from "./diagnostics_feedback.js";

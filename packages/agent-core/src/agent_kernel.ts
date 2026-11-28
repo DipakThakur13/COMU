@@ -4,7 +4,7 @@ import type { InteractionMode } from "./interaction/interaction_modes.js";
 import { TaskContract } from "./interaction/task_contract.js";
 import { ClarificationHandler } from "./interaction/clarification_handler.js";
 import { ModelIntentClassifier } from "./interaction/model_intent_classifier.js";
-import { AgentResult } from "./interfaces.js";
+import { AgentResult, DiagnosticsSource } from "./interfaces.js";
 import { AgentLimits, TaskMode, TASK_MODES, TaskAutonomy } from "@comu/protocol";
 import { ToolCapability } from "@comu/tool-core";
 import { ModelRequestManager } from "@comu/model-core";
@@ -46,6 +46,8 @@ export interface AgentKernelInput {
   session?: TurnContext;
   /** See OrchestratorContext.checkpoint. */
   checkpoint?: (entry: CheckpointEntry) => void;
+  /** See OrchestratorContext.diagnostics. */
+  diagnostics?: DiagnosticsSource;
   workspaceRoot: string;
   workspaceId?: string;
   limits: AgentLimits;

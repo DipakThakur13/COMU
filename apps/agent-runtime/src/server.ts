@@ -28,6 +28,7 @@ import { AgentEvent, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AU
 import { InMemoryTaskEventStore } from './event_store.js';
 import { appendTurn, buildTurnContext, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
 import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
+import { DiagnosticsHub, type DiagnosticsHubOptions } from './diagnostics_hub.js';
 import { turnFromTask, type FinishedTask } from './session_turns.js';
 
 export type ProviderFactory = (selection: ProviderSelection, config: Record<string, any>) => ModelProvider;
@@ -48,6 +49,8 @@ export interface RuntimeServerOptions {
   approvalObserverGraceMs?: number;
   /** Where session files live. Defaults to the app data directory, beside the memory store. */
   sessionStoreDir?: string;
+  /** How long a task waits for the editor's diagnostics after a write. Test seam; see DiagnosticsHub. */
+  diagnostics?: DiagnosticsHubOptions;
 }
 
 export const AUTH_HEADER = 'authorization';
@@ -382,6 +385,8 @@ const eventStore = new InMemoryTaskEventStore({ maxEventsPerTask: 5000 });
 const taskChangeSets = new Map<string, any>();
 const taskControllers = new Map<string, AbortController>();
 const finishedTasks = new Set<string>();
+/** What the editor reports about workspace files; see diagnostics_hub.ts. */
+const diagnosticsHub = new DiagnosticsHub(options.diagnostics);
 /** The workspace each task runs in, so an undo can refuse while a task there may still write. */
 const taskWorkspaces = new Map<string, string>();
 
@@ -864,6 +869,8 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
         session: sessionContextFor(workspaceRoot),
         // Written to the session before the write it precedes. A checkpoint that cannot be written
         // is logged and the change goes ahead: it is data for a later restore, not a gate.
+        // The editor's diagnostics after each write, when an editor is reporting for this workspace.
+        diagnostics: diagnosticsHub.sourceFor(workspaceRoot),
         checkpoint: entry => {
           try {
             recordCheckpoint(workspaceRoot, taskId, { ...entry, path: relativePath(workspaceRoot, entry.path) }, { baseDir: options.sessionStoreDir });
@@ -1190,6 +1197,24 @@ app.post('/v1/session/undo', (req, res) => {
     return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: false });
   }
   return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: true });
+});
+
+/**
+ * The editor's diagnostics for workspace files, pushed by the extension as they change. An empty
+ * files list says an editor is reporting for the workspace, so its tasks will wait for diagnostics
+ * after a write. Nothing here runs or reads anything: it records what the editor said.
+ */
+app.post('/v1/workspace/diagnostics', (req, res) => {
+  const body = req.body || {};
+  const workspace = resolveWorkspaceRoot(body.workspace);
+  if (!workspace.ok) {
+    return res.status(400).json({ error: workspace.code, code: workspace.code, message: workspace.message });
+  }
+  if (!Array.isArray(body.files)) {
+    return res.status(400).json({ error: 'INVALID_DIAGNOSTICS', code: 'INVALID_DIAGNOSTICS', message: 'files must be an array.' });
+  }
+  diagnosticsHub.report(workspace.rootPath, body.files);
+  return res.status(204).end();
 });
 
 app.get('/v1/tasks/:taskId/subagents', (req, res) => {

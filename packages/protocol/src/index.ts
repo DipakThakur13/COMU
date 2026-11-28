@@ -233,6 +233,45 @@ export interface ChangeCreatedEvent extends AgentEventBase {
   /** Lines added and removed against what was on disk before the task touched the file. */
   additions?: number;
   deletions?: number;
+  /** sha256 of the file's content after this change, so a reader can tell which content it means. */
+  hash?: string;
+}
+
+/**
+ * One problem a language service reported for a file: the editor's diagnostics, as COMU passes them
+ * on. Errors and warnings only; information and hints are not worth a model's attention.
+ */
+export interface ReportedDiagnostic {
+  severity: "error" | "warning";
+  message: string;
+  /** 1-based, as a person reads them. */
+  line: number;
+  column: number;
+  /** The language service that reported it, e.g. "ts" or "eslint". */
+  source?: string;
+  code?: string;
+}
+
+/**
+ * What the editor knows about a set of files, pushed by the extension to the runtime
+ * (POST /v1/workspace/diagnostics). `contentHash` is the sha256 of the text the diagnostics were
+ * computed on, when the editor has the file open: it is what lets the runtime refuse diagnostics of
+ * an older version of a file it just changed. An empty `files` list says the extension is there.
+ */
+export interface WorkspaceDiagnosticsReport {
+  workspace: { rootPath: string };
+  files: Array<{ path: string; contentHash?: string; diagnostics: ReportedDiagnostic[] }>;
+}
+
+/** The problems VS Code reported in a file after COMU changed it. */
+export interface DiagnosticsReportedEvent extends AgentEventBase {
+  type: "diagnostics.reported";
+  path: string;
+  errors: number;
+  warnings: number;
+  /** How many of them were not there before the change. */
+  introduced: number;
+  items: Array<ReportedDiagnostic & { introduced: boolean }>;
 }
 
 export interface TaskCompletedEvent extends AgentEventBase {
@@ -736,6 +775,7 @@ export type AgentEvent =
   | TaskCancelledEvent
   | AgentLimitReachedEvent
   | ContextCompactedEvent
+  | DiagnosticsReportedEvent
   | CommandStartedEvent
   | CommandCompletedEvent
   | CommandFailedEvent

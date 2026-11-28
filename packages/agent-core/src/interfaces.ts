@@ -7,7 +7,8 @@ import {
   VerificationResult,
   FailureDiagnosis,
   RepairAttempt,
-  WorkspaceIntegrityResult
+  WorkspaceIntegrityResult,
+  ReportedDiagnostic
 } from "@comu/protocol";
 import type { CheckpointEntry, TurnContext } from "@comu/session-store";
 
@@ -51,6 +52,11 @@ export interface OrchestratorContext {
    * it in the session before the write happens. Synchronous on purpose: the write waits for it.
    */
   checkpoint?: (entry: CheckpointEntry) => void;
+  /**
+   * The editor's diagnostics, when a host can supply them (the VS Code extension through the
+   * runtime). Absent for a headless run, which then waits for nothing.
+   */
+  diagnostics?: DiagnosticsSource;
   limits: AgentLimits;
   onEvent: (event: AgentEvent) => void;
   abortSignal?: AbortSignal;
@@ -82,3 +88,13 @@ export interface AgentResult {
   gitPushResult?: any;
 }
 
+/** Where the problems an editor reports for a file come from. */
+export interface DiagnosticsSource {
+  /** What is known about the file now, before a change, if anything. */
+  current(path: string): ReportedDiagnostic[] | undefined;
+  /**
+   * The diagnostics for the file as `contentHash` (what was just written), once the editor has
+   * analysed it; undefined if it does not answer in time.
+   */
+  afterWrite(path: string, contentHash: string | undefined, signal?: AbortSignal): Promise<ReportedDiagnostic[] | undefined>;
+}

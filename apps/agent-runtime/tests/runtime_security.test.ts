@@ -100,7 +100,8 @@ describe("Runtime network boundary & authentication (Phase 0.2)", () => {
       ["GET", "/v1/tasks/nope/interactions"],
       ["GET", "/v1/workspace/memory?workspaceId=w"],
       // Undo writes and deletes files in the workspace: the route that most needs the token.
-      ["POST", "/v1/session/undo", { workspace: { rootPath: os.tmpdir() } }]
+      ["POST", "/v1/session/undo", { workspace: { rootPath: os.tmpdir() } }],
+      ["POST", "/v1/workspace/diagnostics", { workspace: { rootPath: os.tmpdir() }, files: [] }]
     ];
     for (const [method, route, body] of routes) {
       const res = await fetch(`${baseUrl}${route}`, {
