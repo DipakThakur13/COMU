@@ -46,9 +46,9 @@ export interface PromptSection {
 /** When to reach for each tool, grouped the way a person would choose between them. */
 const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   {
-    names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "read_file"],
+    names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "list_symbols", "read_file"],
     guide:
-      "Finding your way: get_workspace_tree for the layout, list_directory for one folder, find_files to locate files by name pattern (\"*.test.ts\", \"src/**/*.py\"), search_text to find where a symbol or string is used (narrow it with path and include), read_file to read a file or a line range of one. Search before reading many files, and read a file before you change it."
+      "Finding your way: get_workspace_tree for the layout, list_directory for one folder, find_files to locate files by name pattern (\"*.test.ts\", \"src/**/*.py\"), search_text to find where a symbol or string is used (narrow it with path and include), list_symbols for the outline of a file or folder (its definitions and the line each starts at), read_file to read a file or a line range of one. Search or outline before reading many files or a long one, and read a file before you change it."
   },
   {
     names: ["edit_file", "write_file", "create_file"],

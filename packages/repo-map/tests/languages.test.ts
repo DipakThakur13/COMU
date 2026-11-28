@@ -225,6 +225,13 @@ describe("references", () => {
     expect(tags.members.store).toBe(1);
   });
 
+  it("shows a signature without the body that follows it on the same line", async () => {
+    const tags = await extractTags("export function open(): Store { return new Store(); }\nexport interface Point { x: number }\nfunction  spaced ( a ,b ) {\n}\n", languageFor("x.ts")!);
+    expect(tags.definitions.map(d => d.signature)).toEqual(["export function open(): Store", "export interface Point", "function spaced ( a ,b )"]);
+    const go = await extractTags("package p\nfunc Add(a, b int) int { return a + b }\n", languageFor("x.go")!);
+    expect(go.definitions[0].signature).toBe("func Add(a, b int) int");
+  });
+
   it("shows a definition by its own line, not the decorator above it", async () => {
     const tags = await extractTags("class A:\n    @staticmethod\n    def make():\n        pass\n", languageFor("x.py")!);
     expect(tags.definitions[1]).toMatchObject({ name: "make", line: 3, signature: "def make():" });

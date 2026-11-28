@@ -29,7 +29,7 @@ describe("the map", () => {
   it("ranks what the code uses above what nothing uses, within the budget", async () => {
     const map = await buildRepoMap({ root, maxTokens: 1000 });
     expect(map.filesIndexed).toBe(5);
-    expect(map.text).toContain("src/config.ts:\n  1: export interface AppConfig { port: number }\n  2: export function parseConfig(text: string): AppConfig");
+    expect(map.text).toContain("src/config.ts:\n  1: export interface AppConfig\n  2: export function parseConfig(text: string): AppConfig");
     // A tight budget keeps the most used definition and drops the unused one.
     const tight = await buildRepoMap({ root, maxTokens: 30 });
     expect(tight.tokens).toBeLessThanOrEqual(30);

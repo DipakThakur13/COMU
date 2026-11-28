@@ -56,6 +56,8 @@ function argsFor(toolName: string, rootPath: string): Record<string, unknown> {
       return { path: "probe.txt", edits: [{ oldText: "hello", newText: "world" }] };
     case "search_text":
       return { query: "hello", pattern: "hello" };
+    case "list_symbols":
+      return { path: "." };
     case "execute_command":
       return { executable: "node", args: ["--version"] };
     case "git_status":

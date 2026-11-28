@@ -37,7 +37,7 @@ export interface LanguageSpec {
  * A version for everything here: bump it when a query changes, so tags cached under the old queries
  * are not mistaken for tags under the new ones.
  */
-export const QUERY_VERSION = 2;
+export const QUERY_VERSION = 3;
 
 /** The grammars' package version, pinned exactly in package.json, for the same reason. */
 export const GRAMMAR_VERSION = "0.3.1";

@@ -10,9 +10,10 @@
     "lint": "eslint src/"
   },
   "dependencies": {
+    "@comu/repo-map": "workspace:*",
+    "@comu/shared": "workspace:*",
     "@comu/tool-core": "workspace:*",
-    "@comu/tool-filesystem": "workspace:*",
-    "@comu/shared": "workspace:*"
+    "@comu/tool-filesystem": "workspace:*"
   },
   "exports": {
     ".": {

@@ -32,7 +32,7 @@ export class SubagentManager {
     switch (type) {
       case "RESEARCH":
         return {
-          allowedTools: ["read_file", "list_directory", "find_files", "search_text", "get_workspace_tree", "web_docs"],
+          allowedTools: ["read_file", "list_directory", "find_files", "search_text", "list_symbols", "get_workspace_tree", "web_docs"],
           allowedCapabilities: ["read", "network"]
         };
       case "VERIFICATION":

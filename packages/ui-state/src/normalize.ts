@@ -400,6 +400,23 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
       };
 
     case "Explore":
+      // An outline is a look at a file's structure: "Outlined session.ts  └ 24 definitions".
+      if (isOutlineTool(tool)) {
+        return {
+          id,
+          category: "TOOL_ACTIVITY",
+          toolCategory: "Explore",
+          level: "routine",
+          status: "completed",
+          title: `Outlined ${shortenPath(target) || "a file"}`,
+          verb: "Outlined",
+          ...(target ? { subject: shortenPath(target) } : {}),
+          shortDescription: target || undefined,
+          metric: countMetric(typeof result?.symbolCount === "number" ? result.symbolCount : undefined, "definition"),
+          timestamp,
+          details: { tool, path: target }
+        };
+      }
       return {
         id,
         category: "TOOL_ACTIVITY",
@@ -499,9 +516,14 @@ export function workerRowId(subagentId: string | undefined): string {
   return `worker-${subagentId || "unknown"}`;
 }
 
+function isOutlineTool(name: string): boolean {
+  const lower = String(name || "").toLowerCase();
+  return lower.includes("symbol") || lower.includes("outline");
+}
+
 export function categorizeToolName(name: string): ToolCategory {
   const lower = String(name || "").toLowerCase();
-  if (lower.includes("list_dir") || lower.includes("directory") || lower.includes("tree") || lower.includes("explore")) return "Explore";
+  if (lower.includes("list_dir") || lower.includes("directory") || lower.includes("tree") || lower.includes("explore") || lower.includes("symbol") || lower.includes("outline")) return "Explore";
   if (lower.includes("read")) return "Read";
   if (lower.includes("search") || lower.includes("find") || lower.includes("grep")) return "Search";
   if (lower.includes("edit") || lower.includes("replace") || lower.includes("patch")) return "Edit";
@@ -573,6 +595,7 @@ export function liveToolLabel(tool: string, target?: string, origin?: { kind: st
     case "Read":
       return name ? `Reading ${name}` : "Reading";
     case "Explore":
+      if (isOutlineTool(tool)) return name ? `Outlining ${name}` : "Outlining";
       return name ? `Exploring ${name}` : "Exploring the workspace";
     case "Search":
       return target ? `Searching for "${target}"` : "Searching";

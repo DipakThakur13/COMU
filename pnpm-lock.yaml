@@ -518,6 +518,9 @@ importers:
 
   tools/search:
     dependencies:
+      '@comu/repo-map':
+        specifier: workspace:*
+        version: link:../../packages/repo-map
       '@comu/shared':
         specifier: workspace:*
         version: link:../../packages/shared

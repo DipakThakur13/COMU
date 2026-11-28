@@ -21,7 +21,7 @@ export interface Definition {
   /** 1-based lines the whole definition spans. */
   startLine: number;
   endLine: number;
-  /** The source line the name is on, trimmed and shortened. */
+  /** The source line the name is on, up to the body when the body starts on it, trimmed and shortened. */
   signature: string;
   /** Index of the enclosing definition in the same file, when there is one. */
   parent?: number;
@@ -139,6 +139,8 @@ interface Candidate {
   startRow: number;
   endRow: number;
   pattern: number;
+  /** Where the definition's body starts on the name's line, when it does: the signature ends there. */
+  cut?: number;
 }
 
 function tagsOf(tree: TreeSitter.Tree, lang: CompiledLanguage, source: string): FileTags {
@@ -152,6 +154,8 @@ function tagsOf(tree: TreeSitter.Tree, lang: CompiledLanguage, source: string): 
     if (!text || text.length > MAX_NAME) continue;
     const existing = byName.get(name.startIndex);
     if (existing && existing.pattern <= match.patternIndex) continue;
+    const body = def.node.childForFieldName("body");
+    const cut = body && body.startPosition.row === name.startPosition.row ? body.startPosition.column : undefined;
     byName.set(name.startIndex, {
       name: text,
       kind: def.name.slice("definition.".length) as SymbolKind,
@@ -161,7 +165,8 @@ function tagsOf(tree: TreeSitter.Tree, lang: CompiledLanguage, source: string): 
       end: def.node.endIndex,
       startRow: def.node.startPosition.row,
       endRow: def.node.endPosition.row,
-      pattern: match.patternIndex
+      pattern: match.patternIndex,
+      ...(cut !== undefined ? { cut } : {})
     });
   }
 
@@ -215,7 +220,7 @@ function nest(candidates: Candidate[], source: string): Definition[] {
       line: c.nameRow + 1,
       startLine: c.startRow + 1,
       endLine: c.endRow + 1,
-      signature: signatureOf(lines[c.nameRow] ?? c.name),
+      signature: signatureOf(c.cut !== undefined ? (lines[c.nameRow] ?? "").slice(0, c.cut) : (lines[c.nameRow] ?? c.name)),
       ...(top ? { parent: top.index } : {})
     });
     stack.push({ index: out.length - 1, end: c.end, local: false });
