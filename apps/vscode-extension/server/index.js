@@ -23106,7 +23106,12 @@ var require_dist = __commonJS({
     function buildConfinement2(availability, request) {
       const home = request.home ?? import_node_os.default.homedir();
       const workspace = real(request.workspaceRoot);
-      const writable = unique([workspace, ...request.tmpDir ? [real(request.tmpDir)] : [], ...CACHE_DIRS.map((d) => import_node_path22.default.join(home, d)).filter(import_node_fs22.existsSync).map(real)]);
+      const writable = unique([
+        workspace,
+        ...(request.extraWritable ?? []).filter(import_node_fs22.existsSync).map(real),
+        ...request.tmpDir ? [real(request.tmpDir)] : [],
+        ...CACHE_DIRS.map((d) => import_node_path22.default.join(home, d)).filter(import_node_fs22.existsSync).map(real)
+      ]);
       const agent = process.env.SSH_AUTH_SOCK;
       const hidden = unique([
         ...CREDENTIAL_PATHS.map((p) => import_node_path22.default.join(home, p)),
@@ -71824,9 +71829,11 @@ var require_streamableHttp = __commonJS({
 var require_dist25 = __commonJS({
   "../../tools/mcp/dist/index.js"(exports2, module2) {
     "use strict";
+    var __create2 = Object.create;
     var __defProp2 = Object.defineProperty;
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
     var __export = (target, all) => {
       for (var name in all)
@@ -71840,6 +71847,14 @@ var require_dist25 = __commonJS({
       }
       return to;
     };
+    var __toESM2 = (mod, isNodeMode, target) => (target = mod != null ? __create2(__getProtoOf2(mod)) : {}, __copyProps2(
+      // If the importer is in node compatibility mode or this is not an ESM
+      // file that has been converted to a CommonJS file using a Babel-
+      // compatible transform (i.e. "__esModule" has not been set), then set
+      // "default" to the CommonJS "module.exports" for node compatibility.
+      isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
+      mod
+    ));
     var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
     __export(index_exports, {
@@ -71903,6 +71918,10 @@ var require_dist25 = __commonJS({
       return text || "(The tool returned nothing.)";
     }
     var import_node_crypto22 = require("crypto");
+    var import_node_fs2 = require("fs");
+    var import_node_os = __toESM2(require("os"));
+    var import_node_path2 = __toESM2(require("path"));
+    var import_sandbox2 = require_dist();
     var import_client = require_client2();
     var import_stdio = require_stdio2();
     var import_streamableHttp = require_streamableHttp();
@@ -71910,12 +71929,13 @@ var require_dist25 = __commonJS({
     var import_tool_core2 = require_dist3();
     var MAX_DESCRIPTION_CHARS = 1024;
     var MAX_STDERR_TAIL = 2e3;
-    var keyOf = (config) => (0, import_node_crypto22.createHash)("sha256").update(JSON.stringify(config)).digest("hex");
+    var keyOf = (config, sandbox) => (0, import_node_crypto22.createHash)("sha256").update(JSON.stringify({ config, sandbox: config.type === "stdio" ? sandbox : void 0 })).digest("hex");
     var McpManager2 = class {
       connections = /* @__PURE__ */ new Map();
       connectTimeoutMs;
       callTimeoutMs;
       clientInfo;
+      sandbox;
       constructor(options = {}) {
         this.connectTimeoutMs = options.connectTimeoutMs ?? 15e3;
         this.callTimeoutMs = options.callTimeoutMs ?? 12e4;
@@ -71925,7 +71945,8 @@ var require_dist25 = __commonJS({
        * Makes the connected set match `configs`: servers no longer listed, or whose definition changed,
        * are stopped; new ones are started. Resolves once every new server has connected or failed.
        */
-      async configure(configs) {
+      async configure(configs, sandbox) {
+        this.sandbox = sandbox;
         const wanted = /* @__PURE__ */ new Map();
         for (const config of configs) {
           const name = displayName(config.name);
@@ -71933,7 +71954,7 @@ var require_dist25 = __commonJS({
         }
         for (const [name, connection] of this.connections) {
           const next = wanted.get(name);
-          if (!next || keyOf(next) !== connection.key) {
+          if (!next || keyOf(next, this.sandbox) !== connection.key) {
             await this.close(connection);
             this.connections.delete(name);
           }
@@ -71941,7 +71962,7 @@ var require_dist25 = __commonJS({
         const starting = [];
         for (const [name, config] of wanted) {
           if (this.connections.has(name)) continue;
-          const connection = { config, key: keyOf(config), status: "connecting", tools: [], stderrTail: "", closing: false };
+          const connection = { config, key: keyOf(config, this.sandbox), status: "connecting", tools: [], stderrTail: "", closing: false };
           this.connections.set(name, connection);
           starting.push(this.connect(connection));
         }
@@ -71954,7 +71975,9 @@ var require_dist25 = __commonJS({
           type: c.config.type,
           status: c.status,
           ...c.error ? { error: c.error } : {},
-          tools: c.tools.map((t) => ({ name: t.name, ...t.title ? { title: t.title } : {}, readOnly: t.annotations?.readOnlyHint === true }))
+          tools: c.tools.map((t) => ({ name: t.name, ...t.title ? { title: t.title } : {}, readOnly: t.annotations?.readOnlyHint === true })),
+          ...c.confinement?.kind === "bubblewrap" || c.confinement?.kind === "seatbelt" ? { sandbox: c.confinement.kind } : {},
+          ...c.confinement?.kind === "none" ? { unconfined: c.confinement.reason } : {}
         }));
       }
       /** Every connected server's tools, as COMU tools. Built fresh for each task. */
@@ -72010,6 +72033,12 @@ var require_dist25 = __commonJS({
       }
       async connect(connection) {
         try {
+          connection.confinement = await this.confine(connection);
+          if (connection.confinement?.kind === "refuse") {
+            connection.status = "failed";
+            connection.error = `Not started: it must run in a sandbox, and ${connection.confinement.reason.charAt(0).toLowerCase()}${connection.confinement.reason.slice(1)}`;
+            return;
+          }
           const transport = this.transportFor(connection);
           connection.transport = transport;
           const client = new import_client.Client(this.clientInfo, { capabilities: {} });
@@ -72032,13 +72061,46 @@ var require_dist25 = __commonJS({
           connection.closing = false;
         }
       }
+      /** How a stdio server is confined, or why it is not; undefined for an HTTP server. */
+      async confine(connection) {
+        const { config } = connection;
+        const settings = this.sandbox;
+        if (config.type !== "stdio" || !settings) return void 0;
+        if (settings.mode === "off") return { kind: "none", reason: "The sandbox is turned off in settings." };
+        if (config.sandbox === false && config.scope === "user") return { kind: "none", reason: "Turned off for this server in your settings." };
+        const availability = await (0, import_sandbox2.detectSandbox)();
+        if (!availability.available) return settings.mode === "required" ? { kind: "refuse", reason: availability.reason } : { kind: "none", reason: availability.reason };
+        if (availability.kind === "seatbelt" || !(config.cwd ?? settings.workspaceRoots?.[0])) {
+          connection.tmpDir = (0, import_node_fs2.mkdtempSync)(import_node_path2.default.join(import_node_os.default.tmpdir(), "comu-mcp-"));
+        }
+        const [dataDir, ...extraHidden] = settings.hide ?? [];
+        return (0, import_sandbox2.buildConfinement)(availability, {
+          workspaceRoot: config.cwd ?? settings.workspaceRoots?.[0] ?? connection.tmpDir,
+          extraWritable: settings.workspaceRoots ?? [],
+          network: config.network !== false,
+          ...dataDir ? { dataDir } : {},
+          extraHidden,
+          ...availability.kind === "seatbelt" && connection.tmpDir ? { tmpDir: connection.tmpDir } : {}
+        });
+      }
       transportFor(connection) {
         const { config } = connection;
         if (config.type === "stdio") {
+          let command = config.command;
+          let args = config.args ?? [];
+          const env = { ...(0, import_stdio.getDefaultEnvironment)(), ...config.env ?? {} };
+          const sandbox = connection.confinement;
+          if (sandbox && (sandbox.kind === "bubblewrap" || sandbox.kind === "seatbelt")) {
+            const wrapped = (0, import_sandbox2.confineCommand)(sandbox, command, args, config.cwd ?? process.cwd());
+            command = wrapped.command;
+            args = wrapped.args;
+            Object.assign(env, wrapped.env);
+            for (const name of wrapped.unset) delete env[name];
+          }
           const transport = new import_stdio.StdioClientTransport({
-            command: config.command,
-            args: config.args ?? [],
-            env: { ...(0, import_stdio.getDefaultEnvironment)(), ...config.env ?? {} },
+            command,
+            args,
+            env,
             ...config.cwd ? { cwd: config.cwd } : {},
             stderr: "pipe"
           });
@@ -72075,6 +72137,10 @@ var require_dist25 = __commonJS({
         try {
           await connection.transport?.close();
         } catch {
+        }
+        if (connection.tmpDir) {
+          (0, import_node_fs2.rmSync)(connection.tmpDir, { recursive: true, force: true });
+          connection.tmpDir = void 0;
         }
       }
     };
@@ -72739,13 +72805,19 @@ function parseMcpServer(raw) {
     if (raw.args !== void 0 && (!Array.isArray(raw.args) || raw.args.some((a) => typeof a !== "string"))) {
       return `Server "${name}": args must be a list of strings.`;
     }
+    if (raw.scope !== void 0 && raw.scope !== "user" && raw.scope !== "workspace") return `Server "${name}": scope must be "user" or "workspace".`;
+    if (raw.sandbox !== void 0 && typeof raw.sandbox !== "boolean") return `Server "${name}": sandbox must be true or false.`;
+    if (raw.network !== void 0 && typeof raw.network !== "boolean") return `Server "${name}": network must be true or false.`;
     return {
       name,
       type: "stdio",
       command: raw.command,
       ...raw.args ? { args: raw.args } : {},
       ...stringRecord(raw.env) ? { env: stringRecord(raw.env) } : {},
-      ...typeof raw.cwd === "string" && (0, import_path.isAbsolute)(raw.cwd) ? { cwd: raw.cwd } : {}
+      ...typeof raw.cwd === "string" && (0, import_path.isAbsolute)(raw.cwd) ? { cwd: raw.cwd } : {},
+      ...raw.scope ? { scope: raw.scope } : {},
+      ...typeof raw.sandbox === "boolean" ? { sandbox: raw.sandbox } : {},
+      ...typeof raw.network === "boolean" ? { network: raw.network } : {}
     };
   }
   if (raw.type === "http") {
@@ -73528,7 +73600,11 @@ function createRuntimeApp(options = {}) {
       }
       configs.push(parsed);
     }
-    return res.json({ servers: await mcp.configure(configs) });
+    const sandbox = resolveSandboxRequest(req.body?.sandbox, options.sandbox);
+    if (!sandbox.ok) return res.status(400).json({ error: "INVALID_SANDBOX", code: "INVALID_SANDBOX", message: sandbox.message });
+    const roots = Array.isArray(req.body?.workspaceRoots) ? req.body.workspaceRoots.filter((r) => typeof r === "string" && (0, import_path.isAbsolute)(r)) : [];
+    const hide = [(0, import_path.dirname)((0, import_session_store2.defaultBaseDir)()), ...options.sessionStoreDir ? [options.sessionStoreDir] : []];
+    return res.json({ servers: await mcp.configure(configs, { mode: sandbox.mode, workspaceRoots: roots, hide }) });
   }));
   app2.get("/v1/mcp/servers", (req, res) => {
     res.json({ servers: mcp.status() });
