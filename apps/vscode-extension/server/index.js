@@ -23101,7 +23101,7 @@ var require_dist2 = __commonJS({
       isInsideWorkspace: () => isInsideWorkspace,
       neverAborted: () => neverAborted,
       raceAbort: () => raceAbort,
-      resolveAndVerifyPath: () => resolveAndVerifyPath,
+      resolveAndVerifyPath: () => resolveAndVerifyPath2,
       throwIfAborted: () => throwIfAborted
     });
     module2.exports = __toCommonJS2(index_exports);
@@ -23142,7 +23142,7 @@ var require_dist2 = __commonJS({
       const relative2 = path.relative(resolvedRoot, resolvedTarget);
       return relative2 !== "" && !relative2.startsWith("..") && !path.isAbsolute(relative2);
     }
-    function resolveAndVerifyPath(requestPath, workspaceRoot) {
+    function resolveAndVerifyPath2(requestPath, workspaceRoot) {
       const root = path.resolve(workspaceRoot);
       const targetPath = path.normalize(
         path.isAbsolute(requestPath) ? path.resolve(requestPath) : path.resolve(root, requestPath)
@@ -25312,7 +25312,8 @@ var require_dist3 = __commonJS({
     __export2(index_exports, {
       ComuDiffEngine: () => ComuDiffEngine2,
       EditMatchError: () => EditMatchError,
-      applyEdit: () => applyEdit
+      applyEdit: () => applyEdit,
+      reverseUnifiedDiff: () => reverseUnifiedDiff2
     });
     module2.exports = __toCommonJS2(index_exports);
     var diff = __toESM2(require_libcjs());
@@ -25577,17 +25578,30 @@ var require_dist3 = __commonJS({
       if (best.at < 0 || best.score === 0 || best.score < Math.min(2, solid)) {
         return `${base} No region of the file resembles it; read the file again before retrying.`;
       }
-      let diff2 = "";
+      let diff3 = "";
       for (let j = 0; j < span; j++) {
         const actual = fileLines[best.at + j];
         if (collapse(actual) !== collapse(oldLines[j])) {
-          diff2 = ` The first difference is at line ${best.at + j + 1}: you wrote ${JSON.stringify(clip(oldLines[j]))} but the file has ${JSON.stringify(
+          diff3 = ` The first difference is at line ${best.at + j + 1}: you wrote ${JSON.stringify(clip(oldLines[j]))} but the file has ${JSON.stringify(
             clip(actual)
           )}.`;
           break;
         }
       }
-      return `${base} The closest region is lines ${best.at + 1}-${best.at + span} (${best.score} of ${solid} lines agree).${diff2} Copy oldText from the file as it is now.`;
+      return `${base} The closest region is lines ${best.at + 1}-${best.at + span} (${best.score} of ${solid} lines agree).${diff3} Copy oldText from the file as it is now.`;
+    }
+    var diff2 = __toESM2(require_libcjs());
+    function reverseUnifiedDiff2(patch, content) {
+      let parsed;
+      try {
+        parsed = diff2.parsePatch(patch);
+      } catch {
+        return void 0;
+      }
+      if (parsed.length !== 1 || parsed[0].hunks.length === 0) return void 0;
+      const reversed = diff2.reversePatch(parsed[0]);
+      const result = diff2.applyPatch(content, reversed, { fuzzFactor: 0 });
+      return result === false ? void 0 : result;
     }
   }
 });
@@ -25631,13 +25645,13 @@ var require_dist4 = __commonJS({
       ListDirectoryTool: () => ListDirectoryTool2,
       ReadFileTool: () => ReadFileTool2,
       WriteFileTool: () => WriteFileTool2,
-      resolveAndVerifyPath: () => resolveAndVerifyPath
+      resolveAndVerifyPath: () => resolveAndVerifyPath2
     });
     module2.exports = __toCommonJS2(index_exports);
     var path = __toESM2(require("path"));
     var fs = __toESM2(require("fs"));
     var import_shared = require_dist();
-    function resolveAndVerifyPath(requestPath, workspaceRoot) {
+    function resolveAndVerifyPath2(requestPath, workspaceRoot) {
       const root = path.resolve(workspaceRoot);
       let targetPath = requestPath;
       if (!path.isAbsolute(requestPath)) {
@@ -25683,7 +25697,7 @@ var require_dist4 = __commonJS({
       execute: async (args, context) => {
         (0, import_tool_core2.throwIfAborted)(context.abortSignal, "read_file");
         try {
-          const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
+          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
           const stats = await fs2.stat(targetPath);
           if (!stats.isFile()) {
             throw new import_shared2.ToolError(`${args.path} is not a file`);
@@ -25741,7 +25755,7 @@ var require_dist4 = __commonJS({
       execute: async (args, context) => {
         (0, import_tool_core22.throwIfAborted)(context.abortSignal, "list_directory");
         try {
-          const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
+          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
           const entries = await fs3.readdir(targetPath, { withFileTypes: true });
           let results = entries.map((e) => ({
             name: e.name,
@@ -25777,7 +25791,7 @@ var require_dist4 = __commonJS({
       },
       execute: async (args, context) => {
         (0, import_tool_core3.throwIfAborted)(context.abortSignal, "get_workspace_tree");
-        const rootPath = args.dir ? resolveAndVerifyPath(args.dir, context.workspace.rootPath) : context.workspace.rootPath;
+        const rootPath = args.dir ? resolveAndVerifyPath2(args.dir, context.workspace.rootPath) : context.workspace.rootPath;
         const maxDepth = args.maxDepth ?? 3;
         const maxEntries = args.maxEntries ?? context.limits.maxResults ?? 1e3;
         let entriesCount = 0;
@@ -25856,7 +25870,7 @@ var require_dist4 = __commonJS({
       execute: async (args, context) => {
         (0, import_tool_core4.throwIfAborted)(context.abortSignal, "create_file");
         try {
-          const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
+          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
           try {
             await fs5.access(targetPath);
             throw new import_shared5.ToolError(`File already exists at ${args.path}. Use write_file to overwrite or edit_file to modify.`);
@@ -25889,7 +25903,7 @@ var require_dist4 = __commonJS({
       execute: async (args, context) => {
         (0, import_tool_core4.throwIfAborted)(context.abortSignal, "write_file");
         try {
-          const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
+          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
           if (args.expectedHash) {
             try {
               const existingContent = await fs5.readFile(targetPath, "utf-8");
@@ -25919,7 +25933,7 @@ var require_dist4 = __commonJS({
     var import_shared6 = require_dist();
     var fs6 = __toESM2(require("fs/promises"));
     var crypto2 = __toESM2(require("crypto"));
-    var import_diff_engine2 = require_dist3();
+    var import_diff_engine3 = require_dist3();
     var EditFileTool2 = {
       name: "edit_file",
       description: "Replaces text in an existing file. Each edit's oldText must identify exactly one place in the file (include a few surrounding lines to make it unique), unless replaceAll is set. Copy oldText from the file as read; small whitespace, indentation and line-ending differences are tolerated, but the code itself must match. Edits apply in order, and either all apply or none do.",
@@ -25947,7 +25961,7 @@ var require_dist4 = __commonJS({
       execute: async (args, context) => {
         (0, import_tool_core5.throwIfAborted)(context.abortSignal, "edit_file");
         try {
-          const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
+          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
           let content = "";
           try {
             content = await fs6.readFile(targetPath, "utf-8");
@@ -25965,12 +25979,12 @@ var require_dist4 = __commonJS({
           let replacements = 0;
           for (const [index, edit] of args.edits.entries()) {
             try {
-              const applied = (0, import_diff_engine2.applyEdit)(content, edit);
+              const applied = (0, import_diff_engine3.applyEdit)(content, edit);
               content = applied.content;
               matchedBy.push(applied.strategy);
               replacements += applied.replacements;
             } catch (e) {
-              if (e instanceof import_diff_engine2.EditMatchError) {
+              if (e instanceof import_diff_engine3.EditMatchError) {
                 const which = args.edits.length > 1 ? ` (edit ${index + 1} of ${args.edits.length}; no edit was applied)` : "";
                 throw new import_shared6.ToolError(`${e.message}${which}`);
               }
@@ -26033,7 +26047,7 @@ var require_dist5 = __commonJS({
     module2.exports = __toCommonJS2(index_exports);
     var import_tool_core2 = require_dist2();
     var import_tool_core3 = require_dist2();
-    var import_tool_filesystem2 = require_dist4();
+    var import_tool_filesystem3 = require_dist4();
     var fs = __toESM2(require("fs/promises"));
     var path = __toESM2(require("path"));
     var IGNORED_DIRS = /* @__PURE__ */ new Set([
@@ -26131,7 +26145,7 @@ var require_dist5 = __commonJS({
         const rootPath = context.workspace.rootPath;
         const maxResults = context.limits.maxResults ?? 100;
         const maxBytes = context.limits.maxBytes ?? 1024 * 1024 * 5;
-        const base = query.path ? (0, import_tool_filesystem2.resolveAndVerifyPath)(query.path, rootPath) : rootPath;
+        const base = query.path ? (0, import_tool_filesystem3.resolveAndVerifyPath)(query.path, rootPath) : rootPath;
         let include;
         try {
           include = query.include ? compileGlob(query.include) : void 0;
@@ -26163,7 +26177,7 @@ var require_dist5 = __commonJS({
             if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) continue;
             const fullPath = path.join(currentPath, entry.name);
             try {
-              (0, import_tool_filesystem2.resolveAndVerifyPath)(fullPath, rootPath);
+              (0, import_tool_filesystem3.resolveAndVerifyPath)(fullPath, rootPath);
             } catch {
               continue;
             }
@@ -29257,7 +29271,7 @@ ${joinedThoughts}` : joinedThoughts;
         return { text: cleanedContent, thinking };
       }
     };
-    var import_node_crypto = require("crypto");
+    var import_node_crypto2 = require("crypto");
     var import_shared3 = require_dist();
     var DEFAULT_OLLAMA_CONTEXT = 32768;
     var UNKNOWN_MODEL_CONTEXT = 8192;
@@ -29595,7 +29609,7 @@ ${joinedThoughts}` : joinedThoughts;
       toResponse(content, thinking, rawCalls, final) {
         let toolCalls;
         if (Array.isArray(rawCalls) && rawCalls.length > 0) {
-          const batch = (0, import_node_crypto.randomUUID)().slice(0, 8);
+          const batch = (0, import_node_crypto2.randomUUID)().slice(0, 8);
           toolCalls = rawCalls.map((tc, i) => {
             let args = tc?.function?.arguments ?? {};
             if (typeof args === "string") {
@@ -31267,9 +31281,9 @@ var require_dist17 = __commonJS({
       for (const name of names) {
         const full = (0, import_node_path.join)(root, name);
         try {
-          const st = (0, import_node_fs.statSync)(full);
+          const st = (0, import_node_fs2.statSync)(full);
           if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
-          out.push({ path: name, text: (0, import_node_fs.readFileSync)(full, "utf8") });
+          out.push({ path: name, text: (0, import_node_fs2.readFileSync)(full, "utf8") });
         } catch {
         }
       }
@@ -31287,7 +31301,7 @@ var require_dist17 = __commonJS({
       }
       return { id: "project-rules", text: lines.join("\n"), evictable: false };
     }
-    var import_node_fs;
+    var import_node_fs2;
     var import_node_path;
     var PRIMARY;
     var FALLBACK;
@@ -31296,7 +31310,7 @@ var require_dist17 = __commonJS({
     var init_project_rules = __esm({
       "src/project_rules.ts"() {
         "use strict";
-        import_node_fs = require("fs");
+        import_node_fs2 = require("fs");
         import_node_path = require("path");
         PRIMARY = ["COMU.md", "AGENTS.md"];
         FALLBACK = ["CLAUDE.md"];
@@ -32230,7 +32244,7 @@ var require_dist17 = __commonJS({
       }
       return { valid: true };
     }
-    var import_diff_engine2 = require_dist3();
+    var import_diff_engine3 = require_dist3();
     var import_path3 = require("path");
     var MAX_DIFF_CHARS = 2e4;
     var SHORT_COMMAND_ARGS = 6;
@@ -32426,7 +32440,7 @@ var require_dist17 = __commonJS({
         const adapted = [];
         for (const [index, edit] of edits.entries()) {
           try {
-            const applied = (0, import_diff_engine2.applyEdit)(current, {
+            const applied = (0, import_diff_engine3.applyEdit)(current, {
               oldText: String(edit?.oldText ?? ""),
               newText: String(edit?.newText ?? ""),
               replaceAll: edit?.replaceAll === true
@@ -32434,7 +32448,7 @@ var require_dist17 = __commonJS({
             current = applied.content;
             if (applied.strategy !== "exact") adapted.push(`edit ${index + 1} ${ADAPTED[applied.strategy]}`);
           } catch (e) {
-            const reason = e instanceof import_diff_engine2.EditMatchError ? e.code === "AMBIGUOUS" ? "oldText matches more than one place" : e.code === "NOT_FOUND" ? "oldText not found" : e.message : String(e);
+            const reason = e instanceof import_diff_engine3.EditMatchError ? e.code === "AMBIGUOUS" ? "oldText matches more than one place" : e.code === "NOT_FOUND" ? "oldText not found" : e.message : String(e);
             return { content, note: `edit ${index + 1}: ${reason} (the tool will fail and change nothing)` };
           }
         }
@@ -32898,7 +32912,7 @@ var require_dist17 = __commonJS({
     var import_context_engine = require_dist16();
     init_system_prompt();
     init_project_rules();
-    var import_node_fs2 = require("fs");
+    var import_node_fs22 = require("fs");
     var import_node_path2 = require("path");
     var MAX_TOOL_TARGET_CHARS = 160;
     function spokenText(text) {
@@ -33736,7 +33750,7 @@ Please implement targeted fixes to resolve this failure.`
                       baselineExists = false;
                     }
                     if (ctx.checkpoint && typeof targetPath === "string") {
-                      const existed = baselineExists || (0, import_node_fs2.existsSync)((0, import_node_path2.resolve)(ctx.workspaceRoot, targetPath));
+                      const existed = baselineExists || (0, import_node_fs22.existsSync)((0, import_node_path2.resolve)(ctx.workspaceRoot, targetPath));
                       ctx.checkpoint({
                         path: targetPath,
                         existed,
@@ -34635,10 +34649,10 @@ var require_dist18 = __commonJS({
         return scored.sort((a, b) => b.matchScore - a.matchScore);
       }
     };
-    var import_node_fs = __toESM2(require("fs"));
+    var import_node_fs2 = __toESM2(require("fs"));
     var import_node_path = __toESM2(require("path"));
     var import_node_os = __toESM2(require("os"));
-    var import_node_crypto = __toESM2(require("crypto"));
+    var import_node_crypto2 = __toESM2(require("crypto"));
     var MemoryStorage = class {
       baseDir;
       constructor(customStorageDir) {
@@ -34658,28 +34672,28 @@ var require_dist18 = __commonJS({
         }
       }
       getWorkspaceMemoryDir(workspaceId) {
-        const safeWorkspaceKey = import_node_crypto.default.createHash("sha256").update(workspaceId || "default").digest("hex").substring(0, 16);
+        const safeWorkspaceKey = import_node_crypto2.default.createHash("sha256").update(workspaceId || "default").digest("hex").substring(0, 16);
         return import_node_path.default.join(this.baseDir, safeWorkspaceKey, "memory");
       }
       ensureDir(dirPath) {
-        if (!import_node_fs.default.existsSync(dirPath)) {
-          import_node_fs.default.mkdirSync(dirPath, { recursive: true });
+        if (!import_node_fs2.default.existsSync(dirPath)) {
+          import_node_fs2.default.mkdirSync(dirPath, { recursive: true });
         }
       }
       atomicWriteFile(filePath, content) {
         this.ensureDir(import_node_path.default.dirname(filePath));
         const tempPath = `${filePath}.${Date.now()}.${Math.random().toString(36).substring(2)}.tmp`;
-        import_node_fs.default.writeFileSync(tempPath, content, "utf8");
-        import_node_fs.default.renameSync(tempPath, filePath);
+        import_node_fs2.default.writeFileSync(tempPath, content, "utf8");
+        import_node_fs2.default.renameSync(tempPath, filePath);
       }
       loadEntries(workspaceId, filename) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
         const filePath = import_node_path.default.join(memoryDir, filename);
-        if (!import_node_fs.default.existsSync(filePath)) {
+        if (!import_node_fs2.default.existsSync(filePath)) {
           return [];
         }
         try {
-          const raw = import_node_fs.default.readFileSync(filePath, "utf8");
+          const raw = import_node_fs2.default.readFileSync(filePath, "utf8");
           if (!raw.trim()) {
             return [];
           }
@@ -34687,7 +34701,7 @@ var require_dist18 = __commonJS({
           return Array.isArray(data) ? data : [];
         } catch (err) {
           try {
-            import_node_fs.default.copyFileSync(filePath, `${filePath}.corrupt.${Date.now()}`);
+            import_node_fs2.default.copyFileSync(filePath, `${filePath}.corrupt.${Date.now()}`);
           } catch {
           }
           return [];
@@ -34705,16 +34719,16 @@ var require_dist18 = __commonJS({
         const filePath = import_node_path.default.join(memoryDir, "episodes.jsonl");
         const line = `${JSON.stringify(episode)}
 `;
-        import_node_fs.default.appendFileSync(filePath, line, "utf8");
+        import_node_fs2.default.appendFileSync(filePath, line, "utf8");
       }
       loadEpisodes(workspaceId) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
         const filePath = import_node_path.default.join(memoryDir, "episodes.jsonl");
-        if (!import_node_fs.default.existsSync(filePath)) {
+        if (!import_node_fs2.default.existsSync(filePath)) {
           return [];
         }
         try {
-          const raw = import_node_fs.default.readFileSync(filePath, "utf8");
+          const raw = import_node_fs2.default.readFileSync(filePath, "utf8");
           const lines = raw.split("\n").filter((l) => l.trim().length > 0);
           return lines.map((line) => JSON.parse(line));
         } catch (err) {
@@ -34723,8 +34737,8 @@ var require_dist18 = __commonJS({
       }
       deleteWorkspaceMemory(workspaceId) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
-        if (import_node_fs.default.existsSync(memoryDir)) {
-          import_node_fs.default.rmSync(memoryDir, { recursive: true, force: true });
+        if (import_node_fs2.default.existsSync(memoryDir)) {
+          import_node_fs2.default.rmSync(memoryDir, { recursive: true, force: true });
         }
       }
     };
@@ -34785,7 +34799,7 @@ var require_dist18 = __commonJS({
         return Array.from(byScopeContent.values());
       }
     };
-    var import_node_crypto2 = __toESM2(require("crypto"));
+    var import_node_crypto22 = __toESM2(require("crypto"));
     var MemoryEngine2 = class {
       storage;
       options;
@@ -34806,7 +34820,7 @@ var require_dist18 = __commonJS({
       async record(entryInput) {
         const sanitization = MemorySanitizer.sanitize(entryInput.content);
         const sanitizedContent = sanitization.content;
-        const contentHash = import_node_crypto2.default.createHash("sha256").update(sanitizedContent).digest("hex").substring(0, 16);
+        const contentHash = import_node_crypto22.default.createHash("sha256").update(sanitizedContent).digest("hex").substring(0, 16);
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const filename = this.getFilenameForType(entryInput.type);
         const existingEntries = this.storage.loadEntries(entryInput.workspaceId, filename);
@@ -35663,15 +35677,16 @@ var require_dist20 = __commonJS({
       newSession: () => newSession,
       normaliseRoot: () => normaliseRoot,
       recordCheckpoint: () => recordCheckpoint2,
+      recordUndo: () => recordUndo2,
       redactSecrets: () => redactSecrets,
       relativePath: () => relativePath3,
       sessionFilePath: () => sessionFilePath
     });
     module2.exports = __toCommonJS2(index_exports);
-    var import_node_fs = __toESM2(require("fs"));
+    var import_node_fs2 = __toESM2(require("fs"));
     var import_node_path = __toESM2(require("path"));
     var import_node_os = __toESM2(require("os"));
-    var import_node_crypto = __toESM2(require("crypto"));
+    var import_node_crypto2 = __toESM2(require("crypto"));
     var MAX_SESSION_BYTES = 1e6;
     var MAX_USER_MESSAGE_CHARS = 2e4;
     var MAX_FINAL_TEXT_CHARS = 5e4;
@@ -35696,7 +35711,7 @@ var require_dist20 = __commonJS({
       return import_node_os.default.platform() === "win32" ? resolved.toLowerCase() : resolved;
     }
     function sessionFilePath(workspaceRoot, options = {}) {
-      const key = import_node_crypto.default.createHash("sha256").update(normaliseRoot(workspaceRoot)).digest("hex").substring(0, 16);
+      const key = import_node_crypto2.default.createHash("sha256").update(normaliseRoot(workspaceRoot)).digest("hex").substring(0, 16);
       return import_node_path.default.join(options.baseDir ?? defaultBaseDir(), key, "session.json");
     }
     function emptyWorkingState() {
@@ -35706,7 +35721,7 @@ var require_dist20 = __commonJS({
       const now = (/* @__PURE__ */ new Date()).toISOString();
       return {
         version: 1,
-        sessionId: `session-${Date.now()}-${import_node_crypto.default.randomBytes(4).toString("hex")}`,
+        sessionId: `session-${Date.now()}-${import_node_crypto2.default.randomBytes(4).toString("hex")}`,
         workspaceRoot: normaliseRoot(workspaceRoot),
         createdAt: now,
         updatedAt: now,
@@ -35717,12 +35732,12 @@ var require_dist20 = __commonJS({
     }
     function loadSession2(workspaceRoot, options = {}) {
       const file = sessionFilePath(workspaceRoot, options);
-      if (!import_node_fs.default.existsSync(file)) return newSession(workspaceRoot);
+      if (!import_node_fs2.default.existsSync(file)) return newSession(workspaceRoot);
       let parsed;
       try {
-        parsed = JSON.parse(import_node_fs.default.readFileSync(file, "utf8"));
+        parsed = JSON.parse(import_node_fs2.default.readFileSync(file, "utf8"));
       } catch {
-        if (!options.readOnly) import_node_fs.default.renameSync(file, `${file}.corrupt.${Date.now()}`);
+        if (!options.readOnly) import_node_fs2.default.renameSync(file, `${file}.corrupt.${Date.now()}`);
         return newSession(workspaceRoot);
       }
       if (parsed.version !== 1 || parsed.workspaceRoot !== normaliseRoot(workspaceRoot)) return newSession(workspaceRoot);
@@ -35730,7 +35745,7 @@ var require_dist20 = __commonJS({
     }
     function appendTurn2(workspaceRoot, turn, options = {}) {
       const file = sessionFilePath(workspaceRoot, options);
-      if (import_node_fs.default.existsSync(file)) {
+      if (import_node_fs2.default.existsSync(file)) {
         const owner = readOwner(file);
         if (owner !== void 0 && owner !== normaliseRoot(workspaceRoot)) {
           throw new Error(`The session file at ${file} belongs to another workspace; the turn was not recorded.`);
@@ -35748,10 +35763,34 @@ var require_dist20 = __commonJS({
       writeSession(file, enforceCap(session));
       return session;
     }
+    function recordUndo2(workspaceRoot, taskId, files, options = {}) {
+      const file = sessionFilePath(workspaceRoot, options);
+      const session = loadSession2(workspaceRoot, options);
+      const turn = session.turns.find((t) => t.taskId === taskId);
+      if (!turn) throw new Error(`No turn ${taskId} in this workspace's session; the undo was not recorded.`);
+      if (turn.undone) throw new Error(`Turn ${taskId} was already undone.`);
+      turn.undone = { at: (/* @__PURE__ */ new Date()).toISOString(), files };
+      for (const change of turn.changes) {
+        const entry = session.changeSet[change.path];
+        if (!entry) continue;
+        entry.taskIds = entry.taskIds.filter((id) => id !== taskId);
+        if (entry.taskIds.length === 0) {
+          delete session.changeSet[change.path];
+          continue;
+        }
+        entry.currentHash = change.originalHash;
+        entry.additions = Math.max(0, entry.additions - change.additions);
+        entry.deletions = Math.max(0, entry.deletions - change.deletions);
+      }
+      session.workingState = deriveWorkingState(session);
+      session.updatedAt = turn.undone.at;
+      writeSession(file, session);
+      return session;
+    }
     var MAX_OPEN_CHECKPOINT_TASKS = 20;
     function recordCheckpoint2(workspaceRoot, taskId, entry, options = {}) {
       const file = sessionFilePath(workspaceRoot, options);
-      if (import_node_fs.default.existsSync(file)) {
+      if (import_node_fs2.default.existsSync(file)) {
         const owner = readOwner(file);
         if (owner !== void 0 && owner !== normaliseRoot(workspaceRoot)) {
           throw new Error(`The session file at ${file} belongs to another workspace; the checkpoint was not recorded.`);
@@ -35768,17 +35807,17 @@ var require_dist20 = __commonJS({
     }
     function readOwner(file) {
       try {
-        return JSON.parse(import_node_fs.default.readFileSync(file, "utf8")).workspaceRoot;
+        return JSON.parse(import_node_fs2.default.readFileSync(file, "utf8")).workspaceRoot;
       } catch {
         return void 0;
       }
     }
     function writeSession(file, session) {
-      import_node_fs.default.mkdirSync(import_node_path.default.dirname(file), { recursive: true, mode: 448 });
-      const temp = `${file}.${process.pid}.${import_node_crypto.default.randomBytes(4).toString("hex")}.tmp`;
-      import_node_fs.default.writeFileSync(temp, `${JSON.stringify(session, null, 2)}
+      import_node_fs2.default.mkdirSync(import_node_path.default.dirname(file), { recursive: true, mode: 448 });
+      const temp = `${file}.${process.pid}.${import_node_crypto2.default.randomBytes(4).toString("hex")}.tmp`;
+      import_node_fs2.default.writeFileSync(temp, `${JSON.stringify(session, null, 2)}
 `, { encoding: "utf8", mode: 384 });
-      import_node_fs.default.renameSync(temp, file);
+      import_node_fs2.default.renameSync(temp, file);
     }
     function clip(text, max) {
       return text.length > max ? `${text.slice(0, max)}
@@ -35853,7 +35892,7 @@ var require_dist20 = __commonJS({
         }
       }
       const filesChanged = Object.values(session.changeSet).map((change) => ({ path: change.path, summary: summariseChange(change) }));
-      const verification = [...turns].reverse().filter((turn) => turn.changes.length > 0 || turn.verification !== "NONE").slice(0, MAX_WORKING_VERIFICATION).map((turn) => ({
+      const verification = [...turns].reverse().filter((turn) => !turn.undone && (turn.changes.length > 0 || turn.verification !== "NONE")).slice(0, MAX_WORKING_VERIFICATION).map((turn) => ({
         taskId: turn.taskId,
         status: turn.verification,
         files: turn.changes.map((c) => c.path),
@@ -35904,7 +35943,8 @@ var require_dist20 = __commonJS({
       let used = 0;
       for (const turn of [...session.turns].reverse()) {
         if (turn.textDropped) break;
-        const answer = turn.status === "completed" ? turn.finalText : [`(This turn ${turn.status === "failed" ? "failed" : "was cancelled"}${turn.error ? `: ${turn.error}` : ""}.)`, turn.finalText].filter(Boolean).join("\n\n");
+        const ended = turn.status === "completed" ? turn.finalText : [`(This turn ${turn.status === "failed" ? "failed" : "was cancelled"}${turn.error ? `: ${turn.error}` : ""}.)`, turn.finalText].filter(Boolean).join("\n\n");
+        const answer = turn.undone ? [ended, `(The user then undid this turn: every file it changed is back as it was before it. Do not assume any of its changes exist.)`].filter(Boolean).join("\n\n") : ended;
         const pair = [
           { role: "user", content: turn.userMessage },
           { role: "assistant", content: answer || "(No answer was given.)" }
@@ -35928,7 +35968,7 @@ ${pair[1].content.slice(-(historyBudget - Math.min(pair[0].content.length, histo
       };
     }
     function lastChangeOf(session) {
-      const turn = [...session.turns].reverse().find((t) => t.changes.length > 0 && !t.textDropped);
+      const turn = [...session.turns].reverse().find((t) => t.changes.length > 0 && !t.textDropped && !t.undone);
       if (!turn) return void 0;
       let remaining = LAST_CHANGE_DIFF_CHAR_BUDGET;
       let diffOmitted = false;
@@ -35976,7 +36016,7 @@ var import_cors = __toESM(require_lib3());
 var import_path = require("path");
 var import_fs = require("fs");
 var import_tool_core = __toESM(require_dist2());
-var import_tool_filesystem = __toESM(require_dist4());
+var import_tool_filesystem2 = __toESM(require_dist4());
 var import_tool_search = __toESM(require_dist5());
 var import_terminal = __toESM(require_dist6());
 var import_git = __toESM(require_dist7());
@@ -35986,7 +36026,7 @@ var import_agent_core = __toESM(require_dist17());
 var import_planning_engine = __toESM(require_dist12());
 var import_verification_engine = __toESM(require_dist13());
 var import_repair_engine = __toESM(require_dist15());
-var import_diff_engine = __toESM(require_dist3());
+var import_diff_engine2 = __toESM(require_dist3());
 var import_memory_engine = __toESM(require_dist18());
 var import_provider_nvidia = __toESM(require_dist19());
 var import_model_core = __toESM(require_dist10());
@@ -36020,6 +36060,146 @@ var InMemoryTaskEventStore = class {
 
 // src/server.ts
 var import_session_store2 = __toESM(require_dist20());
+
+// src/undo.ts
+var import_node_crypto = require("crypto");
+var import_node_fs = require("fs");
+var import_diff_engine = __toESM(require_dist3());
+var import_tool_filesystem = __toESM(require_dist4());
+var REDACTED = "[redacted credential]";
+var sha256 = (text) => (0, import_node_crypto.createHash)("sha256").update(text).digest("hex");
+function chooseTurn(session, taskId) {
+  if (taskId) {
+    const turn2 = session.turns.find((t) => t.taskId === taskId);
+    if (!turn2) return { code: "UNKNOWN_TURN", reason: "That turn is not in this workspace's session." };
+    if (turn2.undone) return { code: "ALREADY_UNDONE", reason: "That turn has already been undone." };
+    if (turn2.changes.length === 0) return { code: "NO_CHANGES", reason: "That turn did not change any files, so there is nothing to undo." };
+    return { turn: turn2 };
+  }
+  const turn = [...session.turns].reverse().find((t) => t.changes.length > 0 && !t.undone);
+  return turn ? { turn } : { code: "NOTHING_TO_UNDO", reason: "No turn in this session has changes left to undo." };
+}
+function readWorkspaceFile(workspaceRoot, relative) {
+  let absolute;
+  try {
+    absolute = (0, import_tool_filesystem.resolveAndVerifyPath)(relative, workspaceRoot);
+  } catch (e) {
+    return { exists: false, error: e?.message || "outside the workspace" };
+  }
+  if (!(0, import_node_fs.existsSync)(absolute)) return { exists: false };
+  if (!(0, import_node_fs.statSync)(absolute).isFile()) return { exists: true, error: "it is no longer a file" };
+  return { exists: true, content: (0, import_node_fs.readFileSync)(absolute, "utf8") };
+}
+function planUndo(session, workspaceRoot, taskId) {
+  const chosen = chooseTurn(session, taskId);
+  if (!chosen.turn) return { ok: false, code: chosen.code, reason: chosen.reason, taskId, files: [] };
+  const turn = chosen.turn;
+  const later = session.turns.slice(session.turns.indexOf(turn) + 1).filter((t) => !t.undone);
+  const files = turn.changes.map((change) => planFile(change, turn, later, workspaceRoot));
+  const ok = files.every((f) => f.ok);
+  return {
+    ok,
+    ...ok ? {} : { code: "NOT_RESTORABLE", reason: summariseRefusal(files) },
+    taskId: turn.taskId,
+    userMessage: turn.userMessage,
+    files
+  };
+}
+function planFile(change, turn, later, workspaceRoot) {
+  const refuse = (reason, action2 = "restore") => ({ path: change.path, action: action2, ok: false, reason });
+  const laterTurn = later.find((t) => t.changes.some((c) => c.path === change.path));
+  if (laterTurn) {
+    return refuse(`a later request changed it again (${JSON.stringify(laterTurn.userMessage.slice(0, 60))}); undo that one first`);
+  }
+  const checkpoint = turn.checkpoint?.find((e) => e.path === change.path);
+  if (checkpoint?.unreadable) return refuse("it was too large to read before the turn, so its earlier content was never recorded");
+  const existedBefore = checkpoint ? checkpoint.existed : change.operation === "CREATE" ? false : change.originalHash ? true : void 0;
+  if (existedBefore === void 0) return refuse("COMU has no record of whether it existed before the turn");
+  const action = existedBefore ? "restore" : "delete";
+  if (!change.newHash) return refuse("the turn did not record what it left the file as", action);
+  const current = readWorkspaceFile(workspaceRoot, change.path);
+  if (current.error) return refuse(current.error, action);
+  if (!current.exists) {
+    return existedBefore ? refuse("it has been deleted since the turn", action) : { path: change.path, action: "none", ok: true };
+  }
+  if (sha256(current.content) !== change.newHash) {
+    return refuse("it has changed since the turn, by hand or by another tool; undoing would discard that", action);
+  }
+  if (!existedBefore) return { path: change.path, action: "delete", ok: true, expectHash: change.newHash };
+  const originalHash = change.originalHash ?? checkpoint?.hash;
+  if (!originalHash) return refuse("COMU has no record of its content before the turn");
+  if (change.diffTruncated || !change.diff) {
+    return refuse("its change was too large to keep in full in the session, so it cannot be rebuilt exactly");
+  }
+  if (change.diff.includes(REDACTED)) {
+    return refuse("its change contained something shaped like a credential, which the session does not keep, so it cannot be rebuilt exactly");
+  }
+  const restored = (0, import_diff_engine.reverseUnifiedDiff)(change.diff, current.content);
+  if (restored === void 0) return refuse("its recorded change no longer applies to the file");
+  if (sha256(restored) !== originalHash) return refuse("rebuilding it did not reproduce its earlier content exactly");
+  return { path: change.path, action: "restore", ok: true, content: restored, expectHash: change.newHash };
+}
+function summariseRefusal(files) {
+  const blocked = files.filter((f) => !f.ok);
+  const first = blocked[0];
+  const more = blocked.length > 1 ? ` (and ${blocked.length - 1} more file${blocked.length > 2 ? "s" : ""})` : "";
+  return `This turn cannot be undone: ${first.path}: ${first.reason}${more}. Nothing was changed.`;
+}
+function describePlan(plan) {
+  return {
+    ok: plan.ok,
+    ...plan.code ? { code: plan.code } : {},
+    ...plan.reason ? { reason: plan.reason } : {},
+    ...plan.taskId ? { taskId: plan.taskId } : {},
+    ...plan.userMessage !== void 0 ? { userMessage: plan.userMessage } : {},
+    files: plan.files.map(({ path, action, ok, reason }) => ({ path, action, ok, ...reason ? { reason } : {} }))
+  };
+}
+var UndoExecutionError = class extends Error {
+  constructor(message, rolledBack) {
+    super(message);
+    this.rolledBack = rolledBack;
+    this.name = "UndoExecutionError";
+  }
+  rolledBack;
+};
+function executeUndo(workspaceRoot, plan) {
+  if (!plan.ok) throw new UndoExecutionError(plan.reason ?? "The undo plan is not executable.", true);
+  const steps = plan.files.map((file) => {
+    const absolute = (0, import_tool_filesystem.resolveAndVerifyPath)(file.path, workspaceRoot);
+    if (file.action === "none") return { file, absolute, before: void 0 };
+    const now = readWorkspaceFile(workspaceRoot, file.path);
+    if (!now.exists || now.content === void 0 || sha256(now.content) !== file.expectHash) {
+      throw new UndoExecutionError(`${file.path} changed while the undo was being prepared. Nothing was changed.`, true);
+    }
+    return { file, absolute, before: now.content };
+  });
+  const done = [];
+  try {
+    for (const step of steps) {
+      if (step.file.action === "restore") (0, import_node_fs.writeFileSync)(step.absolute, step.file.content, "utf8");
+      else if (step.file.action === "delete") (0, import_node_fs.unlinkSync)(step.absolute);
+      done.push(step);
+    }
+  } catch (e) {
+    let rolledBack = true;
+    for (const step of done.reverse()) {
+      try {
+        if (step.before !== void 0) (0, import_node_fs.writeFileSync)(step.absolute, step.before, "utf8");
+      } catch {
+        rolledBack = false;
+      }
+    }
+    throw new UndoExecutionError(
+      `Undo failed while writing: ${e?.message || e}. ${rolledBack ? "Every file was put back as the turn left it." : "Some files could not be put back; check the working tree."}`,
+      rolledBack
+    );
+  }
+  return steps.map(({ file }) => ({
+    path: file.path,
+    action: file.action === "restore" ? "restored" : file.action === "delete" ? "deleted" : "absent"
+  }));
+}
 
 // src/session_turns.ts
 var import_session_store = __toESM(require_dist20());
@@ -36291,13 +36471,13 @@ function describeAcceptedModels() {
 }
 function createToolRegistry() {
   const registry = new import_tool_core.ToolRegistry();
-  registry.register(import_tool_filesystem.ReadFileTool);
-  registry.register(import_tool_filesystem.ListDirectoryTool);
-  registry.register(import_tool_filesystem.GetWorkspaceTreeTool);
+  registry.register(import_tool_filesystem2.ReadFileTool);
+  registry.register(import_tool_filesystem2.ListDirectoryTool);
+  registry.register(import_tool_filesystem2.GetWorkspaceTreeTool);
   registry.register(import_tool_search.FindFilesTool);
-  registry.register(import_tool_filesystem.CreateFileTool);
-  registry.register(import_tool_filesystem.WriteFileTool);
-  registry.register(import_tool_filesystem.EditFileTool);
+  registry.register(import_tool_filesystem2.CreateFileTool);
+  registry.register(import_tool_filesystem2.WriteFileTool);
+  registry.register(import_tool_filesystem2.EditFileTool);
   registry.register(new import_terminal.TerminalTool());
   registry.register(new import_git.GitStatusTool());
   registry.register(new import_git.GitDiffTool());
@@ -36337,7 +36517,7 @@ function createRuntimeApp(options = {}) {
   app2.use(import_express.default.json());
   const registry = createToolRegistry();
   const executor = new import_tool_core.ToolExecutor(registry);
-  const diffEngine = new import_diff_engine.ComuDiffEngine();
+  const diffEngine = new import_diff_engine2.ComuDiffEngine();
   const interactionManager = new import_agent_core.InteractionManager();
   const memoryEngine = new import_memory_engine.MemoryEngine();
   const subagentManager = new import_agent_core.SubagentManager();
@@ -36349,6 +36529,7 @@ function createRuntimeApp(options = {}) {
   const taskChangeSets = /* @__PURE__ */ new Map();
   const taskControllers = /* @__PURE__ */ new Map();
   const finishedTasks = /* @__PURE__ */ new Set();
+  const taskWorkspaces = /* @__PURE__ */ new Map();
   const sessionContextFor = (workspaceRoot) => {
     try {
       return (0, import_session_store2.buildTurnContext)((0, import_session_store2.loadSession)(workspaceRoot, { baseDir: options.sessionStoreDir }));
@@ -36665,6 +36846,7 @@ function createRuntimeApp(options = {}) {
     const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const controller = new AbortController();
     taskControllers.set(taskId, controller);
+    taskWorkspaces.set(taskId, workspaceRoot);
     res.status(201).json({ taskId, workspaceRoot, limits: taskLimits });
     const emit = (event) => {
       eventStore.append(event);
@@ -36690,6 +36872,7 @@ function createRuntimeApp(options = {}) {
         eventStore.clear(taskId);
         taskChangeSets.delete(taskId);
         taskControllers.delete(taskId);
+        taskWorkspaces.delete(taskId);
         finishedTasks.delete(taskId);
       }, 5 * 60 * 1e3);
     };
@@ -36983,6 +37166,50 @@ function createRuntimeApp(options = {}) {
       res.status(500).json({ error: err.message });
     }
   }));
+  app2.post("/v1/session/undo", (req, res) => {
+    const body = req.body || {};
+    const workspace = resolveWorkspaceRoot(body.workspace);
+    if (!workspace.ok) {
+      return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+    }
+    const workspaceRoot = workspace.rootPath;
+    const taskId = typeof body.taskId === "string" && body.taskId.trim() ? body.taskId.trim() : void 0;
+    const running = [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
+    if (running) {
+      return res.status(409).json({
+        ok: false,
+        code: "TASK_RUNNING",
+        message: "A task is running in this workspace. Stop it or let it finish before undoing a turn."
+      });
+    }
+    let session;
+    try {
+      session = (0, import_session_store2.loadSession)(workspaceRoot, { baseDir: options.sessionStoreDir, readOnly: true });
+    } catch (e) {
+      return res.status(500).json({ ok: false, code: "SESSION_UNREADABLE", message: `The session could not be read: ${e?.message || e}` });
+    }
+    const plan = planUndo(session, workspaceRoot, taskId);
+    const described = describePlan(plan);
+    if (!plan.ok) {
+      const status = plan.code === "NOTHING_TO_UNDO" || plan.code === "UNKNOWN_TURN" ? 404 : 409;
+      return res.status(status).json({ ...described, message: plan.reason });
+    }
+    if (body.dryRun === true) return res.json({ ...described, dryRun: true });
+    let files;
+    try {
+      files = executeUndo(workspaceRoot, plan);
+    } catch (e) {
+      const rolledBack = e instanceof UndoExecutionError ? e.rolledBack : false;
+      return res.status(rolledBack ? 409 : 500).json({ ok: false, code: "UNDO_FAILED", message: e?.message || String(e), rolledBack });
+    }
+    try {
+      (0, import_session_store2.recordUndo)(workspaceRoot, plan.taskId, files, { baseDir: options.sessionStoreDir });
+    } catch (e) {
+      console.error(`[Undo ${plan.taskId}] files restored, but the session could not record it: ${e?.message || e}`);
+      return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: false });
+    }
+    return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: true });
+  });
   app2.get("/v1/tasks/:taskId/subagents", (req, res) => {
     const { taskId } = req.params;
     const events = eventStore.getEvents(taskId);
