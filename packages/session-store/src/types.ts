@@ -41,9 +41,9 @@ export interface ToolUse {
  * One file as it was before a turn first changed it.
  *
  * Recorded before the write, not after the turn, so a turn that dies mid-way still leaves a record
- * of what it was about to change. A hash, not content: restoring "to before this turn" rebuilds
- * the content by reversing the turn's recorded diff, and this hash is what proves the rebuild
- * right. Data only; there is no restore yet.
+ * of what it was about to change. A hash, not content: undoing the turn rebuilds the content by
+ * reversing the turn's recorded diff, and this hash is what proves the rebuild right. `existed` is
+ * what decides whether undoing may delete the file.
  */
 export interface CheckpointEntry {
   /** Workspace-relative, forward slashes. */
@@ -55,6 +55,19 @@ export interface CheckpointEntry {
   /** The file existed but its content could not be read (for example, over the read limit). */
   unreadable?: boolean;
   capturedAt: string;
+}
+
+/** What undoing a turn did to one file. */
+export interface UndoneFile {
+  path: string;
+  /** restored: rebuilt to its content before the turn. deleted: the turn created it. absent: already gone. */
+  action: "restored" | "deleted" | "absent";
+}
+
+/** A turn whose changes were undone: its files are back as they were before it. */
+export interface TurnUndo {
+  at: string;
+  files: UndoneFile[];
 }
 
 export interface Turn {
@@ -75,6 +88,8 @@ export interface Turn {
   verificationSummary?: string;
   /** Every file the turn touched, as it was before the turn's first change to it. */
   checkpoint?: CheckpointEntry[];
+  /** Set once the turn's changes have been undone. The turn stays in the thread; its effect does not. */
+  undone?: TurnUndo;
   startedAt: string;
   endedAt: string;
   /**

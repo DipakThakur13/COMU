@@ -53,12 +53,18 @@ export function buildTurnContext(session: Session, historyBudget = RECENT_HISTOR
   let used = 0;
   for (const turn of [...session.turns].reverse()) {
     if (turn.textDropped) break;
-    const answer =
+    const ended =
       turn.status === "completed"
         ? turn.finalText
         : [`(This turn ${turn.status === "failed" ? "failed" : "was cancelled"}${turn.error ? `: ${turn.error}` : ""}.)`, turn.finalText]
             .filter(Boolean)
             .join("\n\n");
+    // The model must not build on a change that is no longer there.
+    const answer = turn.undone
+      ? [ended, `(The user then undid this turn: every file it changed is back as it was before it. Do not assume any of its changes exist.)`]
+          .filter(Boolean)
+          .join("\n\n")
+      : ended;
     const pair: HistoryMessage[] = [
       { role: "user", content: turn.userMessage },
       { role: "assistant", content: answer || "(No answer was given.)" }
@@ -84,7 +90,8 @@ export function buildTurnContext(session: Session, historyBudget = RECENT_HISTOR
 }
 
 function lastChangeOf(session: Session): LastChange | undefined {
-  const turn = [...session.turns].reverse().find(t => t.changes.length > 0 && !t.textDropped);
+  // An undone turn is no longer the most recent change: "undo that" must not point at it again.
+  const turn = [...session.turns].reverse().find(t => t.changes.length > 0 && !t.textDropped && !t.undone);
   if (!turn) return undefined;
   let remaining = LAST_CHANGE_DIFF_CHAR_BUDGET;
   let diffOmitted = false;

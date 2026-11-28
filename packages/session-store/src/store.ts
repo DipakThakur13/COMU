@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
-import type { CheckpointEntry, Session, SessionChange, Turn, TurnChange, WorkingState } from "./types.js";
+import type { CheckpointEntry, Session, SessionChange, Turn, TurnChange, UndoneFile, WorkingState } from "./types.js";
 
 /**
  * Where a session lives, and how it is kept.
@@ -137,6 +137,40 @@ export function appendTurn(workspaceRoot: string, turn: Turn, options: StoreOpti
   session.updatedAt = bounded.endedAt;
 
   writeSession(file, enforceCap(session));
+  return session;
+}
+
+/**
+ * Records that a turn's changes were undone, after its files have been put back.
+ *
+ * The turn keeps its place in the thread, marked undone, so "why did you undo that" still has
+ * something to point at. The change set forgets the turn: a file it created and deleted again is no
+ * longer changed by the session, and a file it modified is back to the hash it had before the turn.
+ * The working state is derived again, so the next turn is told what is actually on disk.
+ */
+export function recordUndo(workspaceRoot: string, taskId: string, files: UndoneFile[], options: StoreOptions = {}): Session {
+  const file = sessionFilePath(workspaceRoot, options);
+  const session = loadSession(workspaceRoot, options);
+  const turn = session.turns.find(t => t.taskId === taskId);
+  if (!turn) throw new Error(`No turn ${taskId} in this workspace's session; the undo was not recorded.`);
+  if (turn.undone) throw new Error(`Turn ${taskId} was already undone.`);
+
+  turn.undone = { at: new Date().toISOString(), files };
+  for (const change of turn.changes) {
+    const entry = session.changeSet[change.path];
+    if (!entry) continue;
+    entry.taskIds = entry.taskIds.filter(id => id !== taskId);
+    if (entry.taskIds.length === 0) {
+      delete session.changeSet[change.path];
+      continue;
+    }
+    entry.currentHash = change.originalHash;
+    entry.additions = Math.max(0, entry.additions - change.additions);
+    entry.deletions = Math.max(0, entry.deletions - change.deletions);
+  }
+  session.workingState = deriveWorkingState(session);
+  session.updatedAt = turn.undone.at;
+  writeSession(file, session);
   return session;
 }
 
@@ -283,9 +317,10 @@ export function deriveWorkingState(session: Session): WorkingState {
 
   const filesChanged = Object.values(session.changeSet).map(change => ({ path: change.path, summary: summariseChange(change) }));
 
+  // An undone turn's checks were of changes that are no longer on disk.
   const verification = [...turns]
     .reverse()
-    .filter(turn => turn.changes.length > 0 || turn.verification !== "NONE")
+    .filter(turn => !turn.undone && (turn.changes.length > 0 || turn.verification !== "NONE"))
     .slice(0, MAX_WORKING_VERIFICATION)
     .map(turn => ({
       taskId: turn.taskId,

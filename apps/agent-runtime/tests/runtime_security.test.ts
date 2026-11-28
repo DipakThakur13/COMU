@@ -98,7 +98,9 @@ describe("Runtime network boundary & authentication (Phase 0.2)", () => {
       ["POST", "/v1/tasks", { prompt: "x", modelId: "ollama-local", workspace: { rootPath: os.tmpdir() } }],
       ["GET", "/v1/tasks/nope/events"],
       ["GET", "/v1/tasks/nope/interactions"],
-      ["GET", "/v1/workspace/memory?workspaceId=w"]
+      ["GET", "/v1/workspace/memory?workspaceId=w"],
+      // Undo writes and deletes files in the workspace: the route that most needs the token.
+      ["POST", "/v1/session/undo", { workspace: { rootPath: os.tmpdir() } }]
     ];
     for (const [method, route, body] of routes) {
       const res = await fetch(`${baseUrl}${route}`, {

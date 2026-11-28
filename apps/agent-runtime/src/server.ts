@@ -26,7 +26,8 @@ import {
 } from '@comu/model-core';
 import { AgentEvent, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
-import { appendTurn, buildTurnContext, loadSession, recordCheckpoint, relativePath, type TurnContext } from '@comu/session-store';
+import { appendTurn, buildTurnContext, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
+import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
 import { turnFromTask, type FinishedTask } from './session_turns.js';
 
 export type ProviderFactory = (selection: ProviderSelection, config: Record<string, any>) => ModelProvider;
@@ -381,6 +382,8 @@ const eventStore = new InMemoryTaskEventStore({ maxEventsPerTask: 5000 });
 const taskChangeSets = new Map<string, any>();
 const taskControllers = new Map<string, AbortController>();
 const finishedTasks = new Set<string>();
+/** The workspace each task runs in, so an undo can refuse while a task there may still write. */
+const taskWorkspaces = new Map<string, string>();
 
 /**
  * The context a new turn in this workspace is built from. A session that cannot be read never
@@ -740,6 +743,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
 
   const controller = new AbortController();
   taskControllers.set(taskId, controller);
+  taskWorkspaces.set(taskId, workspaceRoot);
 
   // The resolved budget is reported back, so a caller that measures a run knows what it ran under.
   res.status(201).json({ taskId, workspaceRoot, limits: taskLimits });
@@ -766,6 +770,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
       eventStore.clear(taskId);
       taskChangeSets.delete(taskId);
       taskControllers.delete(taskId);
+      taskWorkspaces.delete(taskId);
       finishedTasks.delete(taskId);
     }, 5 * 60 * 1000);
   };
@@ -1128,6 +1133,64 @@ app.delete('/v1/workspace/memory/:id', asyncRoute(async (req, res) => {
 // ==========================================
 // Milestone 7: Subagent Inspection Endpoint
 // ==========================================
+
+/**
+ * Undo a turn: put every file it changed back as it was before it (see undo.ts).
+ *
+ * POST { workspace: { rootPath }, taskId?, dryRun? }. Without a taskId, the most recent turn with
+ * changes left to undo. dryRun answers what would happen and changes nothing. All or nothing: a turn
+ * with any file that cannot be proven restorable is refused whole, with each file's reason.
+ */
+app.post('/v1/session/undo', (req, res) => {
+  const body = req.body || {};
+  const workspace = resolveWorkspaceRoot(body.workspace);
+  if (!workspace.ok) {
+    return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+  }
+  const workspaceRoot = workspace.rootPath;
+  const taskId = typeof body.taskId === 'string' && body.taskId.trim() ? body.taskId.trim() : undefined;
+
+  // A running task may be about to write any of the files, and would record its turn over ours.
+  const running = [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
+  if (running) {
+    return res.status(409).json({
+      ok: false,
+      code: 'TASK_RUNNING',
+      message: 'A task is running in this workspace. Stop it or let it finish before undoing a turn.'
+    });
+  }
+
+  let session;
+  try {
+    session = loadSession(workspaceRoot, { baseDir: options.sessionStoreDir, readOnly: true });
+  } catch (e: any) {
+    return res.status(500).json({ ok: false, code: 'SESSION_UNREADABLE', message: `The session could not be read: ${e?.message || e}` });
+  }
+
+  const plan = planUndo(session, workspaceRoot, taskId);
+  const described = describePlan(plan);
+  if (!plan.ok) {
+    const status = plan.code === 'NOTHING_TO_UNDO' || plan.code === 'UNKNOWN_TURN' ? 404 : 409;
+    return res.status(status).json({ ...described, message: plan.reason });
+  }
+  if (body.dryRun === true) return res.json({ ...described, dryRun: true });
+
+  let files;
+  try {
+    files = executeUndo(workspaceRoot, plan);
+  } catch (e: any) {
+    const rolledBack = e instanceof UndoExecutionError ? e.rolledBack : false;
+    return res.status(rolledBack ? 409 : 500).json({ ok: false, code: 'UNDO_FAILED', message: e?.message || String(e), rolledBack });
+  }
+  // The files are back. Failing to record that is reported as exactly that, not as a failed undo.
+  try {
+    recordUndo(workspaceRoot, plan.taskId!, files, { baseDir: options.sessionStoreDir });
+  } catch (e: any) {
+    console.error(`[Undo ${plan.taskId}] files restored, but the session could not record it: ${e?.message || e}`);
+    return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: false });
+  }
+  return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: true });
+});
 
 app.get('/v1/tasks/:taskId/subagents', (req, res) => {
   const { taskId } = req.params;
