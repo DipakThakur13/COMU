@@ -15,7 +15,8 @@ criticised for lacking. It trailed badly on the basics that make an agent usable
 edits that fail on whitespace, no project rules file, no way to find files, no context management
 and broken local-model context. This round closes those five. Undo, diagnostics after edits, MCP,
 a command-line mode, a ranked repository map, parallel workers and an operating-system sandbox for
-commands, the sixth to twelfth blocks, have since landed. COMU still trails on reach
+commands, the sixth to twelfth blocks, have since landed, and MCP servers now run in that sandbox
+and from the CLI. COMU still trails on reach
 (VS Code and a line-mode CLI; no full-screen TUI, web or JetBrains client), and it has a fraction of
 the community.
 
@@ -107,13 +108,15 @@ Done in this round, in order:
 | 10 | A ranked repository map in every tool-using task's first prompt (Aider's PageRank, made stricter about member names, focused by the editor's file, the request and the session), sized to a sixteenth of the window at most, cached; `list_symbols` for any file's outline | The model spent its first requests finding its way; read from disk without running anything (decision 0019) |
 | 11 | Parallel workers (up to four at once), and implementation workers that change a private copy of the working tree and return a proposal the lead agent applies file by file through its own approval, checkpoint and diagnostics, with non-overlapping edits carried onto files that moved | Independent work ran in sequence and large changes could not be split; a worker writing to the workspace would bypass every guarantee (decision 0020) |
 | 12 | Every command and check in an operating-system sandbox (bubblewrap on Linux, Seatbelt on macOS): workspace writable, the rest read-only, credentials and agent sockets hidden, no network by default; a command leaves it only with a person's approval, in every autonomy mode | Test scripts are arbitrary code and auto mode let them do anything the user could (decision 0021) |
+| 13 | MCP stdio servers in the same sandbox (credentials and sockets hidden, writes confined, network kept); only a user's own server may opt out | A server is often `npx -y` from a repository's definition, and kept running (decision 0022) |
+| 14 | MCP servers in the CLI, under the extension's trust rule: yours start, a workspace's after one approval in a terminal; `comu mcp` lists them | The CLI had no MCP at all |
 
 Next, in priority order:
 
 | Block | What | Notes |
 |---|---|---|
-| 13 | A sandbox on Windows (AppContainer), and MCP stdio servers in the sandbox | The two places commands still run unconfined |
-| 14 | MCP servers in the CLI, and a full-screen terminal interface | Reach beyond VS Code |
+| 15 | A sandbox on Windows (AppContainer) | The one platform where commands still run unconfined; needs a native helper and a Windows runner |
+| 16 | A full-screen terminal interface | Reach beyond VS Code and a line-mode CLI |
 
 ## Sources
 

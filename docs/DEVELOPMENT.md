@@ -129,4 +129,4 @@ pnpm vitest run apps/cli               # arguments, rendering, and run/undo/mode
 
 The end-to-end tests start the real runtime with a scripted model injected through `createApp`; only the model and the terminal are stand-ins. When changing what is printed, also run the built binary against a real (or local OpenAI-compatible) endpoint, in a pseudo-terminal for the approval prompt: streaming, piping into `head` and Ctrl-C behave differently there than in a test.
 
-What the CLI does not do yet: it starts no MCP servers (the extension sends those to the runtime from VS Code settings and its approvals), and there is no editor to report diagnostics after edits, so none are waited for.
+MCP servers come from `apps/cli/src/mcp.ts`, by the extension's rule (`@comu/mcp-config`); tests point `HOME` at a temporary folder so this machine's own settings are never read. What the CLI does not do: there is no editor to report diagnostics after edits, so none are waited for.

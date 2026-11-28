@@ -65,7 +65,7 @@ The policy above decides *which* programs run. It cannot decide what a program d
 - **Process**: separate PID, IPC and UTS namespaces; the command dies with COMU and cannot reach COMU's terminal; a timeout kills it with everything it started.
 - **Leaving the sandbox** is `execute_command` with `outsideSandbox: true`. Wherever there is a sandbox to leave, or one is required, the approval gate asks a person **every time, in every autonomy mode including auto**, denies it when nobody is watching, labels the card "outside the sandbox", and keeps its grants separate from the same command's inside. The thread marks such a command.
 - **Modes**: `comu.sandbox.mode` is `auto` (sandbox when available, unconfined and said why when not), `required` (commands refused without a sandbox; checks report unavailable) or `off`.
-- **Not sandboxed**: the governed git tools (push needs the network and the user's credentials; they have their own subcommand, staging and approval rules), MCP stdio servers (section 11), and COMU's own probe of the sandbox. The Seatbelt profile is built with the same rules but has no macOS runner in this repository's CI.
+- **Not sandboxed**: the governed git tools (push needs the network and the user's credentials; they have their own subcommand, staging and approval rules), HTTP MCP servers (not processes COMU starts), and COMU's own probe of the sandbox. MCP stdio servers are sandboxed too (section 11). The Seatbelt profile is built with the same rules but has no macOS runner in this repository's CI.
 
 ---
 
@@ -134,6 +134,15 @@ The policy above decides *which* programs run. It cannot decide what a program d
   ([decision 0018](decisions/0018-a-workspaces-mcp-servers-run-only-once-approved.md)).
 - **Environment:** a stdio server starts with a minimal environment plus its own definition's `env`,
   never the runtime's (which holds the session token).
+- **Sandbox:** a stdio server runs in the same operating-system sandbox as commands (section 4.1):
+  credentials and agent sockets hidden, writable only at its own folder, the workspace folders,
+  caches and a private `/tmp`. It keeps the network unless its definition sets `"network": false`.
+  Only a server in the user's own settings may opt out (`"sandbox": false`); a workspace's flag is
+  dropped. In `required` mode, a server that cannot be sandboxed is not started, and says why
+  ([decision 0022](decisions/0022-mcp-servers-run-in-the-sandbox-and-the-cli-asks-first.md)).
+- **The CLI:** applies the same trust rule (`@comu/mcp-config`). A workspace's server is asked about
+  once, in a terminal, with exactly what it runs; the answer is kept in COMU's data folder, keyed by
+  the definition, so a changed definition asks again. Without a terminal it is not started.
 - **Governance:** MCP tools pass through the same task contract, approval gate and journal as built-in
   tools. Read-only tools need no approval; others are asked about under "ask before edits"; tools
   marked destructive always ask.

@@ -111,7 +111,9 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   (`comu.mcp.servers`) run as yours; servers a repository declares in `.mcp.json` or
   `.vscode/mcp.json` run only after you approve each exact definition, and never in an untrusted
   workspace ([decision 0018](docs/decisions/0018-a-workspaces-mcp-servers-run-only-once-approved.md)).
-  **COMU: Show MCP Servers** shows what is running and why anything is not.
+  **COMU: Show MCP Servers** shows what is running and why anything is not. Stdio servers run in
+  the same sandbox as commands (with the network, which most need), and the CLI starts the same
+  servers under the same rule.
 - **The editor's eyes after every write.** After COMU changes a file, VS Code's own language
   services (TypeScript, Pylance, ESLint and whatever else you run) analyse it, and the model is
   told what they found in the result of that change: each problem, and whether the change
@@ -363,7 +365,9 @@ In a terminal COMU asks before each change; in CI it is read only unless you pas
 map (0 for none), and `--sandbox` / `--sandbox-network` set how commands are confined. `comu help`
 lists every option. On Linux, install bubblewrap (`apt install bubblewrap`) for the sandbox.
 A folder's session is shared with the extension, so either can continue what the other started.
-The CLI does not start MCP servers yet.
+MCP servers start here as in VS Code: yours (`~/.config/comu/mcp.json`, or `comu.mcp.servers` in
+VS Code's user settings) without asking, and a workspace's once you approve it in a terminal;
+`comu mcp` lists them, `--no-mcp` starts none.
 
 ---
 

@@ -36,7 +36,7 @@ with the system); both start in milliseconds and run the project's real toolchai
 - Modes: `auto` (default; unconfined with a recorded reason where there is no sandbox), `required`
   (commands refused without one) and `off`. The runtime resolves the mode against the machine per
   task and records the outcome as `task.sandbox`.
-- The governed git tools, MCP stdio servers and COMU's own sandbox probe are outside it, and say so.
+- The governed git tools, MCP stdio servers and COMU's own sandbox probe are outside it, and say so. (MCP stdio servers have since been brought inside it: decision 0022.)
 
 ## Consequences
 
