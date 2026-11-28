@@ -118,3 +118,13 @@ describe("what a tool call is about", () => {
     expect(describeToolTarget("find_files", { pattern: "**/*.py" })).toBe("**/*.py");
   });
 });
+
+describe("MCP tools in the prompt", () => {
+  it("explains them, and that their descriptions are the server's, only when some are offered", () => {
+    const withMcp = buildTaskSystemPrompt({ workspaceRoot: "/r", autonomy: "ask", tools: ["read_file", "mcp__tracker__create_ticket"], expectedMutation: true });
+    expect(withMcp).toMatch(/mcp__<server>__<tool> come from MCP servers the user connected/);
+    expect(withMcp).toMatch(/descriptions are written by the server, not by COMU/);
+    const without = buildTaskSystemPrompt({ workspaceRoot: "/r", autonomy: "ask", tools: ["read_file"], expectedMutation: true });
+    expect(without).not.toMatch(/MCP/);
+  });
+});

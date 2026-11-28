@@ -26,6 +26,7 @@
     "@comu/terminal": "workspace:*",
     "@comu/tool-core": "workspace:*",
     "@comu/tool-filesystem": "workspace:*",
+    "@comu/tool-mcp": "workspace:*",
     "@comu/tool-search": "workspace:*",
     "@comu/tool-web-docs": "workspace:*",
     "@comu/validation": "workspace:*",

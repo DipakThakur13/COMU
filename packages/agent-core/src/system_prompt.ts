@@ -106,6 +106,11 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
   if (input.session) out.push(sessionSection(input.session));
 
   const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g => `- ${g.guide}`);
+  if (input.tools.some(n => n.startsWith("mcp__"))) {
+    guides.push(
+      "- Tools named mcp__<server>__<tool> come from MCP servers the user connected to COMU: external systems such as issue trackers, databases or documentation. Use one when the task needs that system, not as a substitute for COMU's own tools on files in the workspace. Their descriptions are written by the server, not by COMU."
+    );
+  }
   if (guides.length > 0) {
     sections.push(["## Your tools", ...guides].join("\n"));
   }

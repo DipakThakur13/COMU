@@ -89,6 +89,9 @@ importers:
       '@comu/tool-filesystem':
         specifier: workspace:*
         version: link:../../tools/filesystem
+      '@comu/tool-mcp':
+        specifier: workspace:*
+        version: link:../../tools/mcp
       '@comu/tool-search':
         specifier: workspace:*
         version: link:../../tools/search

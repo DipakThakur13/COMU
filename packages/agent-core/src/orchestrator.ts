@@ -88,6 +88,8 @@ export function describeToolTarget(tool: string, args: any): string | undefined 
     raw = args.path ? `${args.pattern} in ${args.path}` : args.pattern;
   } else {
     raw = args.path ?? args.query ?? args.pattern ?? args.directory ?? args.url;
+    // Any other tool, an MCP server's say: its first short string argument is what it is about.
+    if (raw === undefined) raw = Object.values(args).find(v => typeof v === "string" && v.trim().length > 0 && v.length <= MAX_TOOL_TARGET_CHARS);
   }
 
   if (typeof raw !== "string" || !raw.trim()) return undefined;
@@ -148,6 +150,15 @@ export class AgentOrchestrator {
     this.subagentManager = options?.subagentManager || new SubagentManager();
     this.workingSetManager = options?.workingSetManager || new WorkingSetManager();
     // requestManager is lazily initialized per-task in runWithContract
+  }
+
+  /** A registered tool's origin, when it is not one of COMU's own. */
+  private originOf(name: string): { kind: "mcp"; server: string; tool: string } | undefined {
+    try {
+      return this.registry.get(name).origin;
+    } catch {
+      return undefined;
+    }
   }
 
   public getWorkingSet(): WorkingSet {
@@ -965,10 +976,13 @@ export class AgentOrchestrator {
           return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
         }
 
+        // Where the tool comes from, when it is not COMU's own: the thread names an MCP server's tool as such.
+        const origin = this.originOf(tc.name);
         ctx.onEvent({
           type: "tool.started",
           tool: tc.name,
           target: describeToolTarget(tc.name, tc.arguments),
+          ...(origin ? { origin } : {}),
           toolCallId: tc.id,
           eventId: `evt-${Date.now()}`,
           taskId: ctx.taskId,
@@ -1096,7 +1110,9 @@ export class AgentOrchestrator {
 
             // Human approval gate (autonomy 'ask', or tools marked requiresApproval: "always").
             // The baseline read above supplies the pre-mutation content for the diff.
-            let registeredTool: { name: string; capabilities: ToolCapability[]; requiresApproval?: "always" | "byAutonomy" } | undefined;
+            let registeredTool:
+              | { name: string; capabilities: ToolCapability[]; requiresApproval?: "always" | "byAutonomy"; origin?: { kind: "mcp"; server: string; tool: string } }
+              | undefined;
             try {
               registeredTool = this.registry.get(tc.name);
             } catch {
@@ -1274,6 +1290,7 @@ export class AgentOrchestrator {
             type: "tool.completed",
             tool: tc.name,
             target: describeToolTarget(tc.name, tc.arguments),
+            ...(origin ? { origin } : {}),
             toolCallId: tc.id,
             result,
             eventId: `evt-${Date.now()}`,
@@ -1307,6 +1324,7 @@ export class AgentOrchestrator {
             type: "tool.completed",
             tool: tc.name,
             target: describeToolTarget(tc.name, tc.arguments),
+            ...(origin ? { origin } : {}),
             toolCallId: tc.id,
             result: { error: e.message },
             eventId: `evt-${Date.now()}`,

@@ -15,6 +15,8 @@ export interface ApprovalGateToolInfo {
   name: string;
   capabilities: ToolCapability[];
   requiresApproval?: ToolApprovalRequirement;
+  /** Set for a tool that is not COMU's own, such as an MCP server's, so the card can say whose. */
+  origin?: { kind: "mcp"; server: string; tool: string };
 }
 
 export interface ApprovalGateOptions {
@@ -212,6 +214,14 @@ export class ApprovalGate {
         kind: "git_commit",
         tool: tool.name,
         summary: `Commit: ${String(a.message ?? "").split("\n")[0]}`,
+        details: a,
+        scopes: []
+      };
+    } else if (tool.origin?.kind === "mcp") {
+      payload = {
+        kind: "tool",
+        tool: tool.name,
+        summary: `Call ${tool.origin.tool} on the MCP server ${tool.origin.server}`,
         details: a,
         scopes: []
       };

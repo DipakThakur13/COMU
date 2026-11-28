@@ -24,11 +24,12 @@ import {
   OllamaProvider,
   ASTRA_CAPABILITY_PROFILE
 } from '@comu/model-core';
-import { AgentEvent, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
 import { appendTurn, buildTurnContext, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
 import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
 import { DiagnosticsHub, type DiagnosticsHubOptions } from './diagnostics_hub.js';
+import { McpManager, type McpManagerOptions } from '@comu/tool-mcp';
 import { turnFromTask, type FinishedTask } from './session_turns.js';
 
 export type ProviderFactory = (selection: ProviderSelection, config: Record<string, any>) => ModelProvider;
@@ -51,6 +52,8 @@ export interface RuntimeServerOptions {
   sessionStoreDir?: string;
   /** How long a task waits for the editor's diagnostics after a write. Test seam; see DiagnosticsHub. */
   diagnostics?: DiagnosticsHubOptions;
+  /** MCP connection timeouts. Test seam; see McpManager. */
+  mcp?: McpManagerOptions;
 }
 
 export const AUTH_HEADER = 'authorization';
@@ -343,6 +346,46 @@ export function createToolRegistry(): ToolRegistry {
 
 
 
+const stringRecord = (value: unknown): Record<string, string> | undefined => {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value)) if (typeof v === 'string') out[k] = v;
+  return out;
+};
+
+/** One MCP server definition from the wire, checked field by field; a string says what is wrong. */
+export function parseMcpServer(raw: any): McpServerConfig | string {
+  if (!raw || typeof raw !== 'object') return 'Each server must be an object.';
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  if (!name) return 'Each server needs a name.';
+  if (raw.type === 'stdio') {
+    if (typeof raw.command !== 'string' || !raw.command.trim()) return `Server "${name}" needs a command.`;
+    if (raw.args !== undefined && (!Array.isArray(raw.args) || raw.args.some((a: unknown) => typeof a !== 'string'))) {
+      return `Server "${name}": args must be a list of strings.`;
+    }
+    return {
+      name,
+      type: 'stdio',
+      command: raw.command,
+      ...(raw.args ? { args: raw.args } : {}),
+      ...(stringRecord(raw.env) ? { env: stringRecord(raw.env) } : {}),
+      ...(typeof raw.cwd === 'string' && isAbsolute(raw.cwd) ? { cwd: raw.cwd } : {})
+    };
+  }
+  if (raw.type === 'http') {
+    let url: URL;
+    try {
+      url = new URL(String(raw.url));
+    } catch {
+      return `Server "${name}" needs a valid url.`;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return `Server "${name}": url must be http or https.`;
+    return { name, type: 'http', url: url.toString(), ...(stringRecord(raw.headers) ? { headers: stringRecord(raw.headers) } : {}) };
+  }
+  return `Server "${name}": type must be "stdio" or "http".`;
+}
+
 export function createRuntimeApp(options: RuntimeServerOptions = {}): Express {
 const providerFactory: ProviderFactory = options.providerFactory || defaultProviderFactory;
 const approvalTimeoutMs = options.approvalTimeoutMs
@@ -387,6 +430,9 @@ const taskControllers = new Map<string, AbortController>();
 const finishedTasks = new Set<string>();
 /** What the editor reports about workspace files; see diagnostics_hub.ts. */
 const diagnosticsHub = new DiagnosticsHub(options.diagnostics);
+/** The MCP servers the person trusted, and their tools. Closed by whoever owns the process. */
+const mcp = new McpManager(options.mcp);
+app.locals.mcp = mcp;
 /** The workspace each task runs in, so an undo can refuse while a task there may still write. */
 const taskWorkspaces = new Map<string, string>();
 
@@ -843,7 +889,15 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     try {
       const model = providerFactory(selection, runtimeConfig.providers);
 
-      const orchestrator = new AgentOrchestrator(model, registry, executor, diffEngine, {
+      // COMU's own tools, plus the tools of every MCP server connected now, for this task only.
+      const mcpTools = mcp.tools();
+      const taskRegistry = mcpTools.length > 0 ? new ToolRegistry() : registry;
+      if (mcpTools.length > 0) {
+        for (const tool of [...registry.getAll(), ...mcpTools]) taskRegistry.register(tool);
+      }
+      const taskExecutor = mcpTools.length > 0 ? new ToolExecutor(taskRegistry) : executor;
+
+      const orchestrator = new AgentOrchestrator(model, taskRegistry, taskExecutor, diffEngine, {
         planner: new TaskPlanner(),
         verificationEngine: new VerificationEngine(),
         repairEngine: new RepairEngine(),
@@ -1217,6 +1271,31 @@ app.post('/v1/workspace/diagnostics', (req, res) => {
   return res.status(204).end();
 });
 
+/**
+ * The MCP servers to connect to. The extension sends only servers the person trusted: their own
+ * settings, and workspace declarations they approved. Replaces the whole set; servers no longer
+ * listed are stopped, changed ones restarted. Answers with each server's status and tools.
+ */
+app.post('/v1/config/mcp', asyncRoute(async (req, res) => {
+  const servers = req.body?.servers;
+  if (!Array.isArray(servers)) {
+    return res.status(400).json({ error: 'INVALID_MCP_CONFIG', code: 'INVALID_MCP_CONFIG', message: 'servers must be an array.' });
+  }
+  const configs: McpServerConfig[] = [];
+  for (const raw of servers) {
+    const parsed = parseMcpServer(raw);
+    if (typeof parsed === 'string') {
+      return res.status(400).json({ error: 'INVALID_MCP_CONFIG', code: 'INVALID_MCP_CONFIG', message: parsed });
+    }
+    configs.push(parsed);
+  }
+  return res.json({ servers: await mcp.configure(configs) });
+}));
+
+app.get('/v1/mcp/servers', (req, res) => {
+  res.json({ servers: mcp.status() });
+});
+
 app.get('/v1/tasks/:taskId/subagents', (req, res) => {
   const { taskId } = req.params;
   const events = eventStore.getEvents(taskId);
@@ -1249,6 +1328,12 @@ function resolveStartupToken(): string | undefined {
 const app: Express = createRuntimeApp({ authToken: resolveStartupToken() });
 
 if (require.main === module) {
+  // MCP servers are this process's children: stop them with it.
+  const stop = () => {
+    void (app.locals.mcp as McpManager | undefined)?.closeAll().finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
   const port = process.env.PORT || 3456;
   startRuntimeServer(app, port)
     .then(() => console.log(`Agent runtime server listening on http://${LOOPBACK_HOST}:${port} (loopback only, token required)`))
