@@ -1,0 +1,84 @@
+import * as readline from "node:readline";
+import { HELP, parseArgs, UsageError } from "./args.js";
+import { Paint, useColor } from "./render.js";
+import { CliDeps, EXIT, modelsCommand, runCommand, undoCommand } from "./run.js";
+
+declare const __COMU_VERSION__: string | undefined;
+const VERSION = typeof __COMU_VERSION__ === "string" ? __COMU_VERSION__ : "0.3.1";
+
+async function readStdin(): Promise<string | undefined> {
+  if (process.stdin.isTTY) return undefined;
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function main(): Promise<number> {
+  const interactive = !!process.stdout.isTTY && !!process.stdin.isTTY;
+  const paint = new Paint(useColor(!!process.stdout.isTTY, process.env));
+  const sink = { out: (t: string) => void process.stdout.write(t), err: (t: string) => void process.stderr.write(t) };
+
+  let command;
+  try {
+    command = parseArgs(process.argv.slice(2), process.env);
+  } catch (e) {
+    if (e instanceof UsageError) {
+      sink.err(`${paint.red("comu:")} ${e.message}\n`);
+      return EXIT.usage;
+    }
+    throw e;
+  }
+
+  if (command.command === "help") {
+    sink.out(`${HELP[command.topic ?? ""] ?? HELP[""]}\n`);
+    return EXIT.ok;
+  }
+  if (command.command === "version") {
+    sink.out(`comu ${VERSION}\n`);
+    return EXIT.ok;
+  }
+
+  const deps: CliDeps = {
+    sink,
+    paint,
+    interactive,
+    env: process.env,
+    cwd: process.cwd(),
+    stdinText: readStdin,
+    ask: question =>
+      new Promise(resolve => {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        rl.question(question, answer => {
+          rl.close();
+          resolve(answer);
+        });
+      }),
+    onInterrupt: handler => {
+      process.on("SIGINT", handler);
+      return () => process.off("SIGINT", handler);
+    }
+  };
+
+  // The runtime logs every event to the console for the extension's output channel. Here stdout is
+  // the person's (or the script's), so the runtime's own logging is kept out of it.
+  console.log = () => {};
+  console.info = () => {};
+  if (!process.env.COMU_DEBUG) console.error = () => {};
+
+  switch (command.command) {
+    case "run":
+      return runCommand(command, deps);
+    case "undo":
+      return undoCommand(command, deps);
+    case "models":
+      return modelsCommand(command, deps);
+  }
+}
+
+main().then(
+  code => process.exit(code),
+  error => {
+    process.stderr.write(`comu: ${error?.message || error}\n`);
+    process.exit(EXIT.failed);
+  }
+);

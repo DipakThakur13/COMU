@@ -1,0 +1,175 @@
+import type { TaskAutonomy, TaskMode } from "@comu/protocol";
+
+/**
+ * What `comu` was asked to do, parsed from argv. Pure, so every rule here is tested.
+ *
+ * No credential is ever an argument: keys come from the environment (NVIDIA_API_KEY, OPENAI_API_KEY,
+ * EXPERIENTIAL_API_KEY), because a command line lands in shell history and the process list
+ * (decision 0014).
+ */
+
+export interface RunCommand {
+  command: "run";
+  prompt: string;
+  model?: string;
+  mode: TaskMode;
+  /** Undefined means the default for the terminal: ask in one, read-only without. */
+  autonomy?: TaskAutonomy;
+  cwd?: string;
+  json: boolean;
+  requireVerified: boolean;
+  maxSteps?: number;
+}
+
+export interface UndoCommand {
+  command: "undo";
+  taskId?: string;
+  dryRun: boolean;
+  yes: boolean;
+  cwd?: string;
+  json: boolean;
+}
+
+export interface ModelsCommand {
+  command: "models";
+  json: boolean;
+}
+
+export type Command = RunCommand | UndoCommand | ModelsCommand | { command: "help"; topic?: string } | { command: "version" };
+
+export class UsageError extends Error {}
+
+const MODES: Record<string, TaskMode> = { auto: "AUTO", agent: "AGENT", plan: "PLAN", ask: "ASK", chat: "CHAT" };
+const AUTONOMY = new Set(["ask", "auto", "readonly"]);
+const SECRET_FLAG = /^--?(api-?key|key|token|secret|password)(=|$)/i;
+
+export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}): Command {
+  const args = [...argv];
+  const first = args[0];
+  if (!first || first === "help" || first === "--help" || first === "-h") return { command: "help", topic: args[1] };
+  if (first === "--version" || first === "-v" || first === "version") return { command: "version" };
+
+  for (const arg of args) {
+    if (SECRET_FLAG.test(arg)) {
+      throw new UsageError(
+        "Keys are never passed as arguments: a command line is kept in shell history and visible to other processes. Set NVIDIA_API_KEY, OPENAI_API_KEY or EXPERIENTIAL_API_KEY in the environment instead."
+      );
+    }
+  }
+
+  const command = args.shift()!;
+  const positional: string[] = [];
+  const flags = new Map<string, string | true>();
+  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps"]);
+  while (args.length > 0) {
+    const arg = args.shift()!;
+    if (arg === "--") {
+      positional.push(...args.splice(0));
+      break;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      const [name, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
+      if (valued.has(name)) {
+        const value = inline ?? args.shift();
+        if (value === undefined || (inline === undefined && value.startsWith("-"))) throw new UsageError(`${name} needs a value.`);
+        flags.set(name, value);
+      } else {
+        flags.set(name, true);
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  const str = (...names: string[]) => names.map(n => flags.get(n)).find((v): v is string => typeof v === "string");
+  const bool = (name: string) => flags.get(name) === true;
+  const known = (allowed: string[]) => {
+    for (const name of flags.keys()) if (!allowed.includes(name)) throw new UsageError(`Unknown option ${name} for "comu ${command}". Run "comu help ${command}".`);
+  };
+
+  if (command === "run") {
+    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps"]);
+    const modeName = (str("--mode") ?? "auto").toLowerCase();
+    const mode = MODES[modeName];
+    if (!mode) throw new UsageError(`--mode must be one of ${Object.keys(MODES).join(", ")} (got "${modeName}").`);
+    const autonomy = str("--autonomy")?.toLowerCase();
+    if (autonomy !== undefined && !AUTONOMY.has(autonomy)) throw new UsageError(`--autonomy must be one of ask, auto, readonly (got "${autonomy}").`);
+    const maxStepsRaw = str("--max-steps");
+    const maxSteps = maxStepsRaw === undefined ? undefined : Number(maxStepsRaw);
+    if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps < 1)) throw new UsageError("--max-steps must be a positive whole number.");
+    return {
+      command: "run",
+      prompt: positional.join(" ").trim(),
+      model: str("--model", "-m") ?? env.COMU_MODEL,
+      mode,
+      ...(autonomy ? { autonomy: autonomy as TaskAutonomy } : {}),
+      cwd: str("--cwd", "-C"),
+      json: bool("--json"),
+      requireVerified: bool("--require-verified"),
+      ...(maxSteps !== undefined ? { maxSteps } : {})
+    };
+  }
+
+  if (command === "undo") {
+    known(["--task", "--dry-run", "--yes", "-y", "--cwd", "-C", "--json"]);
+    if (positional.length > 0) throw new UsageError(`"comu undo" takes no arguments, only options (got "${positional.join(" ")}").`);
+    return {
+      command: "undo",
+      taskId: str("--task"),
+      dryRun: bool("--dry-run"),
+      yes: bool("--yes") || bool("-y"),
+      cwd: str("--cwd", "-C"),
+      json: bool("--json")
+    };
+  }
+
+  if (command === "models") {
+    known(["--json"]);
+    return { command: "models", json: bool("--json") };
+  }
+
+  throw new UsageError(`Unknown command "${command}". Run "comu help".`);
+}
+
+export const HELP: Record<string, string> = {
+  "": `comu: the COMU coding agent from the command line
+
+Usage:
+  comu run [options] <prompt>   Run one task in the current folder
+  comu undo [options]           Put back every file the last turn changed
+  comu models                   List the models COMU can use
+  comu help [command]           Help for a command
+
+Keys come from the environment: NVIDIA_API_KEY, OPENAI_API_KEY (with OPENAI_BASE_URL for any
+OpenAI-compatible endpoint), EXPERIENTIAL_API_KEY. Local models need Ollama running (OLLAMA_HOST).
+
+Runs from here and from VS Code share one session per folder: each continues the other.`,
+  run: `comu run [options] <prompt>
+
+  -m, --model <id>        The model, e.g. ollama:qwen3-coder (or set COMU_MODEL). "comu models" lists them.
+      --mode <mode>       auto (default), agent, plan, ask or chat.
+      --autonomy <level>  ask: approve every change and command at the prompt (default in a terminal).
+                          auto: no approvals, except pushing. readonly: never change anything
+                          (the default without a terminal, as in CI).
+  -C, --cwd <dir>         The workspace (default: the current folder).
+      --json              One JSON event per line on stdout, then a result line. For scripts and CI.
+      --require-verified  Exit 1 unless COMU's own checks verified the change.
+      --max-steps <n>     Stop after n model steps.
+
+The prompt can also be piped in: echo "fix the failing test" | comu run -m <model>
+
+Exit status: 0 completed, 1 failed or stopped at a limit (or unverified with --require-verified),
+2 a usage or setup problem, 130 stopped with Ctrl-C.`,
+  undo: `comu undo [options]
+
+Puts every file the most recent turn changed back exactly as it was before it. Refused, with the
+reason, if any file cannot be proven safe to put back; nothing is changed then.
+
+      --task <id>   Undo this turn instead of the most recent one.
+      --dry-run     Say what would happen, change nothing.
+  -y, --yes         Do not ask for confirmation.
+  -C, --cwd <dir>   The workspace (default: the current folder).
+      --json        Print the result as JSON.`,
+  models: `comu models [--json]
+
+Lists the providers COMU knows, whether each is usable here, and their models.`
+};
