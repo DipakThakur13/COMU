@@ -14,8 +14,8 @@ verification** it runs itself, with **human approval as a first-class, audited c
 criticised for lacking. It trailed badly on the basics that make an agent usable day to day:
 edits that fail on whitespace, no project rules file, no way to find files, no context management
 and broken local-model context. This round closes those five. COMU still trails on reach (VS Code
-only, no CLI), on extensibility (no MCP), on structural feedback (no LSP) and on undo (checkpoints
-are recorded but cannot be restored), and it has a fraction of the community.
+only, no CLI), on extensibility (no MCP) and on structural feedback (no LSP), and it has a
+fraction of the community. Undo, the sixth block, has since landed.
 
 ## The landscape in late 2026
 
@@ -55,7 +55,7 @@ Y = yes, P = partial, N = no. "COMU before" is v0.3.1; "COMU now" is this branch
 | Model capability check before a task | N | **Y** (`/api/show`) | ? | P (removed agent only) | ? | ? | ? | ? |
 | Plan vs act modes | Y | Y | Y | via agent | Y | Y | Y | P |
 | Subagents | P (read-only, serial) | P | Y (background) | via agent | P | Y | Y | N |
-| Checkpoints with undo | P (recorded, no restore) | P | Y (git snapshots) | via agent | Y | P | Y | Y (git) |
+| Checkpoints with undo | P (recorded, no restore) | **Y** (hash-proven rewind) | Y (git snapshots) | via agent | Y | P | Y | Y (git) |
 | LSP diagnostics after edits | N | N | N (V1 had it) | via agent | Y | N | P | P (lint) |
 | MCP | N | N | Y | via agent | Y | Y | Y | N |
 | CLI / headless mode | N | N | Y | via agent | Y | Y | Y | Y |
@@ -96,12 +96,12 @@ Done in this round, in order:
 | 3 | `find_files` glob tool; `search_text` gets `path` and `include` | The model had to dump the tree to find a file |
 | 4 | Deterministic context compaction with a journaled event | Long tasks were eventually refused |
 | 5 | Native Ollama chat with `num_ctx`, `/api/show` capabilities, clear refusals | Local models ran at 4k on most machines |
+| 6 | Undo a turn: reverse each file's diff, write only when two hashes prove it, all or nothing; rewind from the thread or the command palette | Checkpoints were recorded but nothing could restore from them |
 
 Next, in priority order:
 
 | Block | What | Notes |
 |---|---|---|
-| 6 | **Restore from checkpoints** (undo a turn) | The data is already recorded per file before each turn's first change; needs the restore path and a control on the turn |
 | 7 | **Diagnostics after edits** from VS Code's own language services | COMU runs inside VS Code, so it can read `vscode.languages.getDiagnostics` for changed files without running language servers itself: the feedback OpenCode V2 lost, for free |
 | 8 | **MCP client** (stdio and HTTP), with MCP tools passing through the same contract, approval and journal | Every competitor has it; COMU's governance is the differentiator |
 | 9 | **Headless CLI** (`comu run`) on the existing runtime, JSON output | For CI and for users outside VS Code |

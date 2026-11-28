@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Five engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Six engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -96,10 +96,15 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   window (32k by default, `comu.ollama.contextLength` to change it) instead of the daemon's 4k
   default; `/api/show` supplies each model's window and capabilities, and a model without tool
   support is refused before an agent task with a sentence saying which models work.
-- **Instrument**, a new design language: a new mark and lockup, an app icon and activity-bar glyph,
-  COMU's own icon set in place of Codicons, and a panel restyled in square geometry, monospace
-  legends and one signal colour reserved for live work. See
-  [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md) and [brand/](brand/).
+- **Undo a turn.** Hover a prompt and choose *Rewind code to here*, or run **COMU: Undo Last
+  Turn**: every file that turn changed goes back exactly as it was before it, after a preview of
+  each file. A file is rebuilt only when two hashes prove it (unchanged since the turn, and back to
+  its earlier content); otherwise the whole undo is refused with the reason and nothing is written.
+- **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
+  and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
+  conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
+  results beneath, a numbered permission prompt, and a rounded prompt box whose send button becomes
+  Stop. See [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md).
 
 ---
 

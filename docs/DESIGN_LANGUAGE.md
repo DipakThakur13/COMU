@@ -1,33 +1,23 @@
-# Instrument: COMU's design language
+# COMU's design language
 
-COMU presents itself as an **engineering instrument**, not an AI ornament. An instrument is
-precise, legible at a glance, calm when nothing is happening, and unambiguous about what it is
-measuring. Its readings can be trusted because it never decorates them.
+Two layers, kept deliberately separate:
 
-This replaces the previous identity entirely: the neon cyan-to-violet mandala, glow, glass,
-gradients, emoji navigation and borrowed Codicons are gone.
+- **The brand: Instrument.** COMU's mark, colours and icon grammar, drawn for it: an engineering
+  instrument rather than an AI ornament. No glow, no gradients, no glass. This is what makes COMU
+  recognisable.
+- **The panel: the conventions of Claude Code's interface.** Inside VS Code, the panel follows the
+  interaction patterns people already know from Claude Code: one column of conversation, the
+  prompt in a compact box, tool calls as one line each, a numbered permission prompt, a rounded
+  prompt box with its controls inside. COMU adopts the patterns only. It does not use Anthropic's
+  name, logo, spinner glyph or brand colour; where that interface uses its brand accent, COMU uses
+  its own signal lime.
 
-## Principles
+The previous identity (the neon cyan-to-violet mandala, emoji navigation, borrowed Codicons) and
+the tabbed panel are gone.
 
-1. **Instrument, not ornament.** No glow, no gradients for effect, no glass, no sparkles. Every
-   mark on screen reports something.
-2. **One signal.** A single colour, the signal lime, means *COMU is acting here*: the caret, a
-   running state, progress. It is never decoration, never a button, never a setting.
-3. **Ink and paper.** Everything that is not signal or status is the theme's own foreground and
-   background. The primary control is ink on paper, inverted.
-4. **Square geometry.** Corners are 2px: softened, not rounded. Rules are 1px hairlines. Status is
-   carried by a 2px rail on a leading edge before it is carried by a fill.
-5. **Data in the data face.** Paths, counts, timers, tokens, cost and legends are set in the
-   editor's monospace font, with tabular figures. Prose is in the UI font.
-6. **Shape before colour.** Every status has a shape, so it reads in high contrast and for people
-   who do not see the colour.
-7. **Motion is functional.** The caret blinks; progress moves. Nothing else animates, and
-   `prefers-reduced-motion` stops even that.
-8. **Theme-true.** Inside VS Code every colour derives from the active theme (light, dark, high
-   contrast). The brand's fixed colours appear only where COMU owns the canvas: the logo, the
-   marketplace tile, the README.
+## The brand: Instrument
 
-## The mark
+### The mark
 
 A geometric **C** with a **block caret** in its mouth. The cursor marks where work is happening;
 the C is COMU. The caret is the only element in the signal colour.
@@ -52,7 +42,7 @@ G. Use the glyph, which is drawn separately on a 24-unit grid with a guaranteed 
 caret in any colour but signal (or the single colour of a one-colour use), rotate, outline, or
 place the full-colour mark on a mid-tone background.
 
-## Colour
+### Colour
 
 | Name | Value | Role |
 |---|---|---|
@@ -66,30 +56,7 @@ Inside the panel these are **not** used literally. `--comu-signal` is mixed from
 deep in light ones, and becomes the theme's own bright green in high contrast. The theming tests
 in `apps/webview/tests/theming.test.ts` enforce that no component style carries a literal colour.
 
-## Type
-
-| Role | Face | Size | Treatment |
-|---|---|---|---|
-| Prose, titles | UI font (`--comu-font`) | 12 to 16px | Sentence case |
-| Data | Editor monospace (`--comu-font-mono`) | 11 to 12px | Tabular figures |
-| Legends (tags, tabs, labels) | Editor monospace | 10px (`--comu-label-size`) | Upper case, tracked 0.09em, weight 600 |
-
-## Status
-
-| State | Shape | Token |
-|---|---|---|
-| Running | Blinking caret | `--comu-status-running` (= signal) |
-| Passed | Tick | `--comu-status-ok` |
-| Failed | Octagon with a cross | `--comu-status-error` |
-| Warning, unverified | Triangle | `--comu-status-warn` |
-| Waiting for you | Shield with a node | `--comu-status-waiting` |
-| Idle | Square node | `--comu-text-muted` |
-
-Status appears as a **tag** (rectangular, 1px border in the status colour, monospace legend), as
-a **rail** on a card or turn, or as the **rule** on top of the approval card, which is the one
-place the stream stops for a person.
-
-## Icons
+### Icons
 
 Drawn for COMU in `apps/webview/src/components/primitives/glyphs.ts`.
 
@@ -101,20 +68,49 @@ Drawn for COMU in `apps/webview/src/components/primitives/glyphs.ts`.
 - A new icon must share this grammar. If it needs a curve, check it at 14px on dark and light
   before adding it.
 
-## Layout
+## The panel
 
-- 4px grid (`--comu-space-1` to `--comu-space-5`).
-- The narrowest supported panel is 280px; nothing scrolls horizontally and no word breaks inside
-  itself (enforced by the layout invariants in `apps/webview/tests/visual/panel.spec.ts`).
-- Lists are ruled indexes (hairline between items, a monospace number), not stacks of filled
-  buttons.
+### Principles
 
-## Motion
+1. **The conversation is the panel.** No tab bar. The header names the session by its first
+   request; the change review is a toggle in the header, the task details a strip above the prompt.
+2. **One line per tool call.** A status dot, the action in bold, its subject in the code face; the
+   result hangs beneath behind an elbow (`└ 3 entries`). Routine reads and searches are muted.
+3. **Prose on the page.** The assistant's words are plain text behind a quiet dot, never in a box.
+   The user's prompt is the box: compact, sized to its text.
+4. **Status is a dot, and a shape.** Dots carry colour (green done, red failed, blue waiting for
+   you, signal lime working, amber warning); outcomes and pills also carry a glyph whose shape
+   differs, so status reads in high contrast and without colour.
+5. **Questions get numbered answers.** A permission prompt asks a question ("Make this edit to
+   login.ts?") and lists answers: 1 Yes, then the narrowest "don't ask again" first, the broadest
+   last and asking twice, and No with Esc. Focus lands on the card, never on Yes, so a stray Enter
+   approves nothing (COMU's rule, stricter than its model).
+6. **The prompt box holds its controls.** Permission level first (Shift+Tab cycles it), then mode
+   and model, in the box's own footer. One button sends, and becomes Stop while COMU works.
+7. **Say what is happening, and how to stop it.** The live line at the foot of the thread: COMU's
+   caret, the action in bold, then `(12s · esc to interrupt)`.
+8. **Rewind is a message action.** Hovering a prompt offers "Rewind code to here" when that turn
+   changed files; a rewound turn says so beneath its prompt.
+9. **Theme-true.** Every colour derives from the active theme (light, dark, high contrast); the
+   theming tests enforce it. Proportional type for prose and actions, the editor's monospace for
+   subjects, code, diffs and output. Corners 4px for controls, 6px for boxes; 1px subtle borders.
 
-| What | How |
-|---|---|
-| Caret | `comu-blink`, on 62% of a 1.1s cycle, stepped |
-| Hover | 80ms colour and border |
-| Index hover | 140ms indent |
+### Status
 
-Nothing else moves. Reduced motion stops the caret, which then stays solid.
+| State | Dot | Glyph (pills and outcomes) | Token |
+|---|---|---|---|
+| Working | Signal lime, blinking | COMU's caret | `--comu-status-running` |
+| Done | Green | Tick | `--comu-status-ok` |
+| Failed | Red | Octagon with a cross | `--comu-status-error` |
+| Warning, unverified | Amber | Triangle | `--comu-status-warn` |
+| Waiting for you | Blue | Shield with a node | `--comu-status-waiting` |
+| Idle | Faint | Dot | `--comu-status-idle` |
+
+### Layout and motion
+
+- 4px spacing grid; an 18px left gutter for the thread's dots.
+- The narrowest supported panel is 280px: nothing scrolls horizontally and no word breaks inside
+  itself (the layout invariants in `apps/webview/tests/visual/panel.spec.ts`).
+- Functional motion only: the working dot and caret blink; hover fades are 90ms. Reduced motion
+  stops the blinking.
+
