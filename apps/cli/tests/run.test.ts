@@ -169,6 +169,22 @@ describe("comu run", () => {
     expect(err).toMatch(/is not a folder/);
   }, 60000);
 
+  it("prints one verification row for an agent task that edits one file", async () => {
+    // The VALIDATE step that ends the plan and the completion gate after it used to verify the same
+    // files twice, and each printed "Not verified" with the same reason.
+    model = new ScriptedModel([write("notes.txt", "rewritten\n"), { text: "Rewrote it." }]);
+    expect(await runCommand(run({ mode: "AGENT", autonomy: "auto", prompt: "rewrite notes.txt" }), deps())).toBe(EXIT.ok);
+    expect(out.match(/Not verified/g)).toHaveLength(1);
+    expect(out).toMatch(/● Task complete/);
+
+    out = "";
+    model = new ScriptedModel([write("notes.txt", "again\n"), { text: "Rewrote it again." }]);
+    await runCommand(run({ mode: "AGENT", autonomy: "auto", prompt: "rewrite notes.txt", json: true }), deps());
+    const events = out.trim().split("\n").map(l => JSON.parse(l));
+    expect(events.filter(e => e.type === "verification.completed")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: "comu.result", status: "completed", verification: "NOT_VERIFIED" });
+  }, 60000);
+
   it("reads the prompt from stdin when none is given", async () => {
     model = new ScriptedModel([{ text: "From stdin." }]);
     await runCommand(run({ prompt: "" }), deps({ stdinText: async () => "summarise the notes\n" }));

@@ -33281,6 +33281,8 @@ ${memoryContext}` : ctx.userPrompt;
           }
         });
         let lastVerification;
+        let verifiedAtToolCall;
+        const currentVerification = () => lastVerification && verifiedAtToolCall === toolCallsCount ? lastVerification : void 0;
         let lastDiagnosis;
         let lastAssistantText;
         const systemPrompt = [
@@ -33367,7 +33369,7 @@ ${memoryContext}` : ctx.userPrompt;
                 ctx,
                 planManager,
                 changeSet,
-                lastVerification,
+                currentVerification(),
                 startTime + waitingMs,
                 steps,
                 runtimeToolCtx,
@@ -33398,6 +33400,7 @@ ${memoryContext}` : ctx.userPrompt;
               toolContext: runtimeToolCtx,
               abortSignal: ctx.abortSignal
             });
+            verifiedAtToolCall = toolCallsCount;
             ctx.onEvent({
               type: "verification.completed",
               eventId: `evt-${Date.now()}`,
@@ -33436,7 +33439,7 @@ ${memoryContext}` : ctx.userPrompt;
                   ctx,
                   planManager,
                   changeSet,
-                  lastVerification,
+                  currentVerification(),
                   startTime + waitingMs,
                   steps,
                   runtimeToolCtx,
@@ -33690,7 +33693,7 @@ Please implement targeted fixes to resolve this failure.`
               ctx,
               planManager,
               changeSet,
-              lastVerification,
+              currentVerification(),
               startTime + waitingMs,
               steps,
               runtimeToolCtx,
@@ -34058,9 +34061,10 @@ ${diagnosticsNote}`;
           this.transition(ctx, "OBSERVING", "Observing results");
         }
       }
-      async evaluateCompletionGate(ctx, planManager, changeSet, lastVerification, startTime, steps, toolCtx, finalText, verification) {
+      async evaluateCompletionGate(ctx, planManager, changeSet, currentVerification, startTime, steps, toolCtx, finalText, verification) {
         this.transition(ctx, "VERIFYING", "Evaluating completion gate and workspace integrity");
-        if (!lastVerification || lastVerification.status !== "PASSED") {
+        let lastVerification = currentVerification;
+        if (!lastVerification) {
           const changedFiles = Array.from(changeSet.changes.keys());
           lastVerification = await this.verificationEngine.runVerification({
             taskId: ctx.taskId,
