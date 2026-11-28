@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Eight engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Nine engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -112,6 +112,13 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   Turn**: every file that turn changed goes back exactly as it was before it, after a preview of
   each file. A file is rebuilt only when two hashes prove it (unchanged since the turn, and back to
   its earlier content); otherwise the whole undo is refused with the reason and nothing is written.
+- **A command line.** `comu run "fix the failing test" -m <model>` runs a task from a terminal or CI
+  on the same runtime as the extension, printing the panel's rows line by line and asking approvals
+  with the diff and numbered answers (Enter is No). With no terminal to ask in it is read only
+  unless `--autonomy auto` is given, and anything needing approval is denied, never assumed.
+  `--json` prints one event per line and a final result; exit codes say done, failed or unverified
+  (`--require-verified`), usage error or interrupted. `comu undo` puts the last turn back and
+  `comu models` says which providers are usable here. Keys come only from the environment.
 - **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
   and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
   conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
@@ -252,7 +259,8 @@ Bring Your Own Key directly to VS Code. COMU does not resell inference credits o
 d:\COMU/
 ├── apps/
 │   ├── vscode-extension/         # VS Code Extension (Presentation, Webview, BYOK Manager)
-│   └── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
+│   ├── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
+│   └── cli/                      # `comu` command line: run, undo, models over the runtime
 ├── packages/
 │   ├── agent-core/               # AgentKernel, Orchestrator, Subagents, State Machine
 │   ├── context-engine/           # Context compilation, WorkingSet tracker, Token budgeting
@@ -312,6 +320,21 @@ Type your prompt in the Composer:
 Refactor the authentication middleware to use JWT tokens with automatic refresh, and add unit tests.
 ```
 Select **Agent** mode and press **Enter**. Watch COMU plan, execute, verify, and present diffs in real-time.
+
+### 5. Or from a terminal
+```bash
+pnpm --filter @comu/cli build
+```
+Set `NVIDIA_API_KEY` (or `OPENAI_API_KEY`, with `OPENAI_BASE_URL` for any OpenAI-compatible
+endpoint) in your environment the way you keep other secrets, or run Ollama. Keys are never
+accepted as arguments.
+```bash
+node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"
+```
+In a terminal COMU asks before each change; in CI it is read only unless you pass
+`--autonomy auto`, and `--json` gives machine-readable events. `comu help` lists every option.
+A folder's session is shared with the extension, so either can continue what the other started.
+The CLI does not start MCP servers yet.
 
 ---
 

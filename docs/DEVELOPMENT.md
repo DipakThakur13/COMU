@@ -74,6 +74,12 @@ The server binds to `http://127.0.0.1:3456` only (or the configured `PORT`) and 
 
 Every task request must carry the target `workspace.rootPath` (absolute, existing directory); the runtime never operates on its own working directory.
 
+`src/main.ts` is the standalone entry: it reads the token, listens and handles `SIGTERM`/`SIGINT`. `src/server.ts` only builds the app (`createRuntimeApp`, `startRuntimeServer`) and starts nothing when imported, so the CLI can embed the runtime without a port being opened. The build still emits `dist/server.js`. After changing anything the runtime bundles, rebuild the extension's copy and check it is fresh:
+```bash
+pnpm --filter "@comu/agent-runtime..." build
+node apps/vscode-extension/scripts/bundle_runtime.js
+```
+
 ### Useful Endpoints:
 - `POST /v1/tasks`: Create and start a task.
 - `GET /v1/tasks/:id/events`: SSE event stream for streaming task events.
@@ -99,3 +105,18 @@ Every task request must carry the target `workspace.rootPath` (absolute, existin
 3. Launch the Extension Development Host by pressing `F5` (or selecting "Run Extension" in the Debug view).
 4. The COMU sidebar will appear in the primary activity bar.
 
+---
+
+## 6. The CLI (`apps/cli`)
+
+`comu` runs the runtime in its own process, on a random loopback port with a fresh token, and drives it over the same HTTP API the extension uses. Nothing in the CLI reimplements the agent: rows are printed from `@comu/ui-state`'s normalizer, so a new event type that gets a row in the panel gets a line in the terminal too.
+
+```bash
+pnpm --filter @comu/cli build          # apps/cli/dist/comu.js, everything bundled
+node apps/cli/dist/comu.js help run
+pnpm vitest run apps/cli               # arguments, rendering, and run/undo/models end to end
+```
+
+The end-to-end tests start the real runtime with a scripted model injected through `createApp`; only the model and the terminal are stand-ins. When changing what is printed, also run the built binary against a real (or local OpenAI-compatible) endpoint, in a pseudo-terminal for the approval prompt: streaming, piping into `head` and Ctrl-C behave differently there than in a test.
+
+What the CLI does not do yet: it starts no MCP servers (the extension sends those to the runtime from VS Code settings and its approvals), and there is no editor to report diagnostics after edits, so none are waited for.

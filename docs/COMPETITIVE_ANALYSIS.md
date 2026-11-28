@@ -13,9 +13,10 @@ verification** it runs itself, with **human approval as a first-class, audited c
 **loopback-only, token-authenticated runtime**. Those are the things the field is most
 criticised for lacking. It trailed badly on the basics that make an agent usable day to day:
 edits that fail on whitespace, no project rules file, no way to find files, no context management
-and broken local-model context. This round closes those five. COMU still trails on reach (VS Code
-only, no CLI), and it has a fraction of the community. Undo, diagnostics after edits and MCP, the
-sixth to eighth blocks, have since landed.
+and broken local-model context. This round closes those five. Undo, diagnostics after edits, MCP
+and a command-line mode, the sixth to ninth blocks, have since landed. COMU still trails on reach
+(VS Code and a line-mode CLI; no full-screen TUI, web or JetBrains client), and it has a fraction of
+the community.
 
 ## The landscape in late 2026
 
@@ -58,9 +59,9 @@ Y = yes, P = partial, N = no. "COMU before" is v0.3.1; "COMU now" is this branch
 | Checkpoints with undo | P (recorded, no restore) | **Y** (hash-proven rewind) | Y (git snapshots) | via agent | Y | P | Y | Y (git) |
 | LSP diagnostics after edits | N | **Y** (VS Code's language services) | N (V1 had it) | via agent | Y | N | P | P (lint) |
 | MCP | N | **Y** (approved per definition) | Y | via agent | Y | Y | Y | N |
-| CLI / headless mode | N | N | Y | via agent | Y | Y | Y | Y |
+| CLI / headless mode | N | **Y** (`comu run`, JSON lines, exit codes) | Y | via agent | Y | Y | Y | Y |
 | OS sandbox for commands | P (allowlist, no shell) | P | N | via agent | N | **Y** | Y | N |
-| Form factor | VS Code | VS Code | TUI, web, desktop, ACP | launcher | VS Code, JetBrains, CLI | TUI, IDE | TUI, IDE, web | CLI |
+| Form factor | VS Code | VS Code, CLI | TUI, web, desktop, ACP | launcher | VS Code, JetBrains, CLI | TUI, IDE | TUI, IDE, web | CLI |
 
 ## Where COMU leads
 
@@ -99,12 +100,12 @@ Done in this round, in order:
 | 6 | Undo a turn: reverse each file's diff, write only when two hashes prove it, all or nothing; rewind from the thread or the command palette | Checkpoints were recorded but nothing could restore from them |
 | 7 | The editor's diagnostics in the result of every write, new problems marked from old, refused by hash if stale, nothing waited for without an editor | The model learnt it broke the build only at final verification |
 | 8 | MCP over stdio and streamable HTTP, tools under COMU's contract, approvals and journal; a workspace's servers run only once approved per definition | Every competitor had it; a repository's own servers are a code-execution risk, so they are gated (decision 0018) |
+| 9 | `comu run`, `comu undo`, `comu models` on the same runtime, in process: the panel's rows in the terminal, numbered approvals, `--json` events, exit codes for CI; read only and approval-denying when there is no terminal | CI and people outside VS Code had no way in; a headless run must never change files nobody agreed to |
 
 Next, in priority order:
 
 | Block | What | Notes |
 |---|---|---|
-| 9 | **Headless CLI** (`comu run`) on the existing runtime, JSON output | For CI and for users outside VS Code |
 | 10 | **Repo map**: a ranked symbol outline in the first prompt | Aider's best idea; cheap with tree-sitter |
 | 11 | **Parallel subagents** and worktree isolation | Keep the single-writer invariant: workers read, the master writes |
 | 12 | **OS sandboxing** for commands (bubblewrap/Landlock, Seatbelt) | Makes auto-approve safe |
