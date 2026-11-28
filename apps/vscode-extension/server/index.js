@@ -22963,8 +22963,268 @@ var require_lib3 = __commonJS({
   }
 });
 
-// ../../packages/shared/dist/index.js
+// ../../packages/sandbox/dist/index.js
 var require_dist = __commonJS({
+  "../../packages/sandbox/dist/index.js"(exports2, module2) {
+    "use strict";
+    var __create2 = Object.create;
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __getProtoOf2 = Object.getPrototypeOf;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export = (target, all) => {
+      for (var name in all)
+        __defProp2(target, name, { get: all[name], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key) && key !== except)
+            __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toESM2 = (mod, isNodeMode, target) => (target = mod != null ? __create2(__getProtoOf2(mod)) : {}, __copyProps2(
+      // If the importer is in node compatibility mode or this is not an ESM
+      // file that has been converted to a CommonJS file using a Babel-
+      // compatible transform (i.e. "__esModule" has not been set), then set
+      // "default" to the CommonJS "module.exports" for node compatibility.
+      isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
+      mod
+    ));
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export(index_exports, {
+      CACHE_DIRS: () => CACHE_DIRS,
+      CREDENTIAL_PATHS: () => CREDENTIAL_PATHS,
+      SOCKET_PATHS: () => SOCKET_PATHS,
+      SOCKET_VARIABLES: () => SOCKET_VARIABLES,
+      buildConfinement: () => buildConfinement2,
+      confineCommand: () => confineCommand,
+      detectSandbox: () => detectSandbox2,
+      isWithin: () => isWithin,
+      seatbeltProfile: () => seatbeltProfile
+    });
+    module2.exports = __toCommonJS(index_exports);
+    var import_node_child_process = require("child_process");
+    var import_node_fs2 = require("fs");
+    var import_node_path2 = __toESM2(require("path"));
+    var PROBE_TIMEOUT_MS = 5e3;
+    var cached;
+    function detectSandbox2(options = {}) {
+      if (!cached || options.refresh) cached = detect();
+      return cached;
+    }
+    async function detect() {
+      if (process.platform === "linux") {
+        const bwrap = process.env.COMU_BWRAP || findOnPath("bwrap");
+        if (!bwrap) {
+          return {
+            available: false,
+            reason: "bubblewrap is not installed, so commands cannot be sandboxed. Install it (apt install bubblewrap, dnf install bubblewrap or pacman -S bubblewrap) and restart COMU."
+          };
+        }
+        const probe = await run(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--", "true"]);
+        if (probe.ok) return { available: true, kind: "bubblewrap", executable: bwrap };
+        return {
+          available: false,
+          reason: `bubblewrap is installed but cannot make a sandbox here (${probe.detail}). Unprivileged user namespaces may be disabled on this system.`
+        };
+      }
+      if (process.platform === "darwin") {
+        const exe = "/usr/bin/sandbox-exec";
+        if (!(0, import_node_fs2.existsSync)(exe)) return { available: false, reason: "sandbox-exec is missing from this Mac, so commands cannot be sandboxed." };
+        const probe = await run(exe, ["-p", "(version 1)(allow default)", "/usr/bin/true"]);
+        if (probe.ok) return { available: true, kind: "seatbelt", executable: exe };
+        return { available: false, reason: `sandbox-exec cannot make a sandbox here (${probe.detail}).` };
+      }
+      return { available: false, reason: `COMU has no sandbox for commands on ${process.platform === "win32" ? "Windows" : process.platform} yet.` };
+    }
+    function findOnPath(name) {
+      for (const dir of (process.env.PATH ?? "").split(import_node_path2.default.delimiter)) {
+        if (!dir) continue;
+        const candidate = import_node_path2.default.join(dir, name);
+        if ((0, import_node_fs2.existsSync)(candidate)) return candidate;
+      }
+      return void 0;
+    }
+    function run(executable, args) {
+      return new Promise((resolve2) => {
+        (0, import_node_child_process.execFile)(executable, args, { timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (error, _stdout, stderr) => {
+          if (!error) return resolve2({ ok: true, detail: "" });
+          const first = String(stderr || error.message).trim().split("\n")[0];
+          resolve2({ ok: false, detail: first.slice(0, 200) || "it exited with an error" });
+        });
+      });
+    }
+    var import_node_fs22 = require("fs");
+    var import_node_os = __toESM2(require("os"));
+    var import_node_path22 = __toESM2(require("path"));
+    var CACHE_DIRS = [
+      ".cache",
+      ".npm",
+      ".pnpm-store",
+      ".local/share/pnpm",
+      ".yarn",
+      ".bun",
+      ".cargo",
+      "go/pkg",
+      ".gradle",
+      ".m2",
+      ".nuget/packages",
+      "Library/Caches"
+    ];
+    var CREDENTIAL_PATHS = [
+      ".ssh",
+      ".gnupg",
+      ".aws",
+      ".azure",
+      ".config/gcloud",
+      ".kube",
+      ".docker",
+      ".netrc",
+      ".npmrc",
+      ".yarnrc.yml",
+      ".pypirc",
+      ".git-credentials",
+      ".config/git/credentials",
+      ".config/gh",
+      ".config/hub",
+      ".cargo/credentials",
+      ".cargo/credentials.toml",
+      ".gradle/gradle.properties",
+      ".m2/settings.xml",
+      ".nuget/NuGet/NuGet.Config",
+      ".terraform.d",
+      ".password-store",
+      ".config/op",
+      "Library/Keychains"
+    ];
+    var SOCKET_PATHS = ["/run/user", "/run/docker.sock", "/var/run/docker.sock", "/run/containerd", "/run/podman", "/run/dbus", "/var/run/dbus", "/run/snapd.socket"];
+    var SOCKET_VARIABLES = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "DBUS_SESSION_BUS_ADDRESS", "DOCKER_HOST"];
+    function buildConfinement2(availability, request) {
+      const home = request.home ?? import_node_os.default.homedir();
+      const workspace = real(request.workspaceRoot);
+      const writable = unique([workspace, ...request.tmpDir ? [real(request.tmpDir)] : [], ...CACHE_DIRS.map((d) => import_node_path22.default.join(home, d)).filter(import_node_fs22.existsSync).map(real)]);
+      const agent = process.env.SSH_AUTH_SOCK;
+      const hidden = unique([
+        ...CREDENTIAL_PATHS.map((p) => import_node_path22.default.join(home, p)),
+        ...request.dataDir ? [request.dataDir] : [],
+        ...SOCKET_PATHS,
+        ...agent ? [agent] : [],
+        ...request.extraHidden ?? []
+      ]).filter(import_node_fs22.existsSync).map(real).filter((h) => !isWithin(workspace, h));
+      return {
+        kind: availability.kind,
+        executable: availability.executable,
+        writable,
+        hidden,
+        network: request.network,
+        ...request.tmpDir ? { tmpDir: real(request.tmpDir) } : {}
+      };
+    }
+    function isWithin(inner, outer) {
+      const rel = import_node_path22.default.relative(outer, inner);
+      return rel === "" || !rel.startsWith("..") && !import_node_path22.default.isAbsolute(rel);
+    }
+    function real(p) {
+      try {
+        return (0, import_node_fs22.realpathSync)(p);
+      } catch {
+        return import_node_path22.default.resolve(p);
+      }
+    }
+    function unique(list) {
+      return [...new Set(list)];
+    }
+    var import_node_fs3 = require("fs");
+    var import_node_os2 = __toESM2(require("os"));
+    var import_node_path3 = __toESM2(require("path"));
+    function confineCommand(sandbox, command, args, cwd) {
+      return sandbox.kind === "bubblewrap" ? bubblewrap(sandbox, command, args, cwd) : seatbelt(sandbox, command, args);
+    }
+    function bubblewrap(sandbox, command, args, cwd) {
+      const argv = [
+        // Everything readable, nothing writable...
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        // ...a temporary folder of its own, gone when the command ends...
+        "--tmpfs",
+        "/tmp"
+      ];
+      for (const dir of sandbox.writable) if ((0, import_node_fs3.existsSync)(dir)) argv.push("--bind", dir, dir);
+      for (const secret of sandbox.hidden) {
+        if (!(0, import_node_fs3.existsSync)(secret)) continue;
+        if ((0, import_node_fs3.statSync)(secret).isDirectory()) argv.push("--tmpfs", secret);
+        else argv.push("--ro-bind", emptyFile(), secret);
+      }
+      if (!sandbox.network) argv.push("--unshare-net");
+      argv.push(
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
+        // The command dies with COMU, and cannot reach the terminal COMU was started from.
+        "--die-with-parent",
+        "--new-session",
+        "--chdir",
+        cwd,
+        "--",
+        command,
+        ...args
+      );
+      return { command: sandbox.executable, args: argv, env: { TMPDIR: "/tmp", COMU_SANDBOX: "bubblewrap" }, unset: SOCKET_VARIABLES };
+    }
+    var empty;
+    function emptyFile() {
+      if (empty && (0, import_node_fs3.existsSync)(empty)) return empty;
+      const dir = (0, import_node_fs3.mkdtempSync)(import_node_path3.default.join(import_node_os2.default.tmpdir(), "comu-sandbox-"));
+      empty = import_node_path3.default.join(dir, "empty");
+      (0, import_node_fs3.writeFileSync)(empty, "");
+      (0, import_node_fs3.chmodSync)(empty, 292);
+      return empty;
+    }
+    function seatbelt(sandbox, command, args) {
+      const params = [];
+      const param = (prefix, value, index) => {
+        params.push("-D", `${prefix}${index}=${value}`);
+        return `(param "${prefix}${index}")`;
+      };
+      const writable = sandbox.writable.map((dir, i) => `(subpath ${param("WRITABLE_", dir, i)})`);
+      const hidden = sandbox.hidden.map((p, i) => {
+        const isDir = (0, import_node_fs3.existsSync)(p) && (0, import_node_fs3.statSync)(p).isDirectory();
+        return `(${isDir ? "subpath" : "literal"} ${param("HIDDEN_", p, i)})`;
+      });
+      return {
+        command: sandbox.executable,
+        args: ["-p", seatbeltProfile(writable, hidden, sandbox.network), ...params, command, ...args],
+        env: { ...sandbox.tmpDir ? { TMPDIR: sandbox.tmpDir } : {}, COMU_SANDBOX: "seatbelt" },
+        unset: SOCKET_VARIABLES
+      };
+    }
+    function seatbeltProfile(writable, hidden, network) {
+      const lines = [
+        "(version 1)",
+        "(allow default)",
+        "(deny file-write*)",
+        `(allow file-write* ${[...writable, '(literal "/dev/null")', '(literal "/dev/zero")', '(literal "/dev/tty")', '(literal "/dev/dtracehelper")', '(subpath "/dev/fd")', '(regex #"^/dev/ttys[0-9]+$")'].join(" ")})`
+      ];
+      if (!network) {
+        lines.push("(deny network*)", '(allow network* (remote ip "localhost:*"))', '(allow network-bind (local ip "localhost:*"))');
+      }
+      if (hidden.length > 0) lines.push(`(deny file-read* file-write* ${hidden.join(" ")})`);
+      return lines.join("\n");
+    }
+  }
+});
+
+// ../../packages/shared/dist/index.js
+var require_dist2 = __commonJS({
   "../../packages/shared/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -23057,7 +23317,7 @@ var require_dist = __commonJS({
 });
 
 // ../../packages/tool-core/dist/index.js
-var require_dist2 = __commonJS({
+var require_dist3 = __commonJS({
   "../../packages/tool-core/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -23100,7 +23360,7 @@ var require_dist2 = __commonJS({
       throwIfAborted: () => throwIfAborted
     });
     module2.exports = __toCommonJS(index_exports);
-    var import_shared = require_dist();
+    var import_shared = require_dist2();
     function throwIfAborted(signal, toolName) {
       if (signal?.aborted) {
         throw new import_shared.TaskCancelledError(`${toolName} was cancelled before it started`);
@@ -23129,7 +23389,7 @@ var require_dist2 = __commonJS({
     }
     var path = __toESM2(require("path"));
     var fs = __toESM2(require("fs"));
-    var import_shared2 = require_dist();
+    var import_shared2 = require_dist2();
     function isInsideWorkspace(target, root) {
       const resolvedRoot = path.resolve(root);
       const resolvedTarget = path.resolve(target);
@@ -23159,7 +23419,7 @@ var require_dist2 = __commonJS({
       }
       return targetPath;
     }
-    var import_shared3 = require_dist();
+    var import_shared3 = require_dist2();
     var ToolRegistry2 = class {
       tools = /* @__PURE__ */ new Map();
       register(tool) {
@@ -23179,7 +23439,7 @@ var require_dist2 = __commonJS({
         return Array.from(this.tools.values());
       }
     };
-    var import_shared4 = require_dist();
+    var import_shared4 = require_dist2();
     var CanonicalToolCallParser = class {
       /**
        * Parses and validates a potential tool call.
@@ -25273,7 +25533,7 @@ var require_libcjs = __commonJS({
 });
 
 // ../../packages/diff-engine/dist/index.js
-var require_dist3 = __commonJS({
+var require_dist4 = __commonJS({
   "../../packages/diff-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -25612,7 +25872,7 @@ var require_dist3 = __commonJS({
 });
 
 // ../../tools/filesystem/dist/index.js
-var require_dist4 = __commonJS({
+var require_dist5 = __commonJS({
   "../../tools/filesystem/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -25655,7 +25915,7 @@ var require_dist4 = __commonJS({
     module2.exports = __toCommonJS(index_exports);
     var path = __toESM2(require("path"));
     var fs = __toESM2(require("fs"));
-    var import_shared = require_dist();
+    var import_shared = require_dist2();
     function resolveAndVerifyPath2(requestPath, workspaceRoot) {
       const root = path.resolve(workspaceRoot);
       let targetPath = requestPath;
@@ -25683,8 +25943,8 @@ var require_dist4 = __commonJS({
       }
       return targetPath;
     }
-    var import_tool_core2 = require_dist2();
-    var import_shared2 = require_dist();
+    var import_tool_core2 = require_dist3();
+    var import_shared2 = require_dist2();
     var fs2 = __toESM2(require("fs/promises"));
     var ReadFileTool2 = {
       name: "read_file",
@@ -25743,8 +26003,8 @@ var require_dist4 = __commonJS({
         }
       }
     };
-    var import_tool_core22 = require_dist2();
-    var import_shared3 = require_dist();
+    var import_tool_core22 = require_dist3();
+    var import_shared3 = require_dist2();
     var fs3 = __toESM2(require("fs/promises"));
     var ListDirectoryTool2 = {
       name: "list_directory",
@@ -25778,8 +26038,8 @@ var require_dist4 = __commonJS({
         }
       }
     };
-    var import_tool_core3 = require_dist2();
-    var import_shared4 = require_dist();
+    var import_tool_core3 = require_dist3();
+    var import_shared4 = require_dist2();
     var fs4 = __toESM2(require("fs/promises"));
     var path2 = __toESM2(require("path"));
     var GetWorkspaceTreeTool2 = {
@@ -25855,8 +26115,8 @@ var require_dist4 = __commonJS({
         }
       }
     };
-    var import_tool_core4 = require_dist2();
-    var import_shared5 = require_dist();
+    var import_tool_core4 = require_dist3();
+    var import_shared5 = require_dist2();
     var fs5 = __toESM2(require("fs/promises"));
     var crypto = __toESM2(require("crypto"));
     var path3 = __toESM2(require("path"));
@@ -25934,11 +26194,11 @@ var require_dist4 = __commonJS({
         }
       }
     };
-    var import_tool_core5 = require_dist2();
-    var import_shared6 = require_dist();
+    var import_tool_core5 = require_dist3();
+    var import_shared6 = require_dist2();
     var fs6 = __toESM2(require("fs/promises"));
     var crypto2 = __toESM2(require("crypto"));
-    var import_diff_engine3 = require_dist3();
+    var import_diff_engine3 = require_dist4();
     var EditFileTool2 = {
       name: "edit_file",
       description: "Replaces text in an existing file. Each edit's oldText must identify exactly one place in the file (include a few surrounding lines to make it unique), unless replaceAll is set. Copy oldText from the file as read; small whitespace, indentation and line-ending differences are tolerated, but the code itself must match. Edits apply in order, and either all apply or none do.",
@@ -26010,7 +26270,7 @@ var require_dist4 = __commonJS({
 });
 
 // ../../packages/context-engine/dist/index.js
-var require_dist5 = __commonJS({
+var require_dist6 = __commonJS({
   "../../packages/context-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -26041,7 +26301,7 @@ var require_dist5 = __commonJS({
       estimateTokens: () => estimateTokens
     });
     module2.exports = __toCommonJS(index_exports);
-    var import_tool_core2 = require_dist2();
+    var import_tool_core2 = require_dist3();
     var ContextEngine = class {
       constructor(executor) {
         this.executor = executor;
@@ -26323,7 +26583,7 @@ ${text.slice(text.length - tail)}`;
 });
 
 // ../../packages/repo-map/dist/index.js
-var require_dist6 = __commonJS({
+var require_dist7 = __commonJS({
   "../../packages/repo-map/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -27185,7 +27445,7 @@ var require_dist6 = __commonJS({
       const order = files.map((f, i) => ({ f, r: rank[i] })).sort((a, b) => b.r - a.r || (a.f < b.f ? -1 : 1));
       return { definitions: ranked, files: order.map((o) => o.f) };
     }
-    var import_context_engine = require_dist5();
+    var import_context_engine = require_dist6();
     var MAX_BARE_FILES = 100;
     function renderMap(ranking, tags, maxTokens) {
       const empty = { text: "", tokens: 0, filesShown: 0, symbolsShown: 0 };
@@ -27340,7 +27600,7 @@ var require_dist6 = __commonJS({
 });
 
 // ../../tools/search/dist/index.js
-var require_dist7 = __commonJS({
+var require_dist8 = __commonJS({
   "../../tools/search/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -27381,9 +27641,9 @@ var require_dist7 = __commonJS({
       walk: () => walk
     });
     module2.exports = __toCommonJS(index_exports);
-    var import_tool_core2 = require_dist2();
-    var import_tool_core3 = require_dist2();
-    var import_tool_filesystem3 = require_dist4();
+    var import_tool_core2 = require_dist3();
+    var import_tool_core3 = require_dist3();
+    var import_tool_filesystem3 = require_dist5();
     var fs = __toESM2(require("fs/promises"));
     var path = __toESM2(require("path"));
     var IGNORED_DIRS = /* @__PURE__ */ new Set([
@@ -27565,7 +27825,7 @@ var require_dist7 = __commonJS({
         };
       }
     };
-    var import_shared = require_dist();
+    var import_shared = require_dist2();
     var defaultBackend = new NodeRecursiveSearchBackend2();
     var SearchTextTool2 = {
       name: "search_text",
@@ -27591,9 +27851,9 @@ var require_dist7 = __commonJS({
         }
       }
     };
-    var import_tool_core32 = require_dist2();
-    var import_tool_filesystem22 = require_dist4();
-    var import_shared2 = require_dist();
+    var import_tool_core32 = require_dist3();
+    var import_tool_filesystem22 = require_dist5();
+    var import_shared2 = require_dist2();
     var fs2 = __toESM2(require("fs/promises"));
     var path2 = __toESM2(require("path"));
     var MAX_FILES = 200;
@@ -27669,10 +27929,10 @@ var require_dist7 = __commonJS({
       }
       return true;
     }
-    var import_tool_core4 = require_dist2();
-    var import_tool_filesystem32 = require_dist4();
-    var import_shared3 = require_dist();
-    var import_repo_map = require_dist6();
+    var import_tool_core4 = require_dist3();
+    var import_tool_filesystem32 = require_dist5();
+    var import_shared3 = require_dist2();
+    var import_repo_map = require_dist7();
     var fs3 = __toESM2(require("fs/promises"));
     var path3 = __toESM2(require("path"));
     var MAX_FILES2 = 40;
@@ -28168,6 +28428,7 @@ var require_process_manager = __commonJS({
     var child_process_1 = require("child_process");
     var env_sanitizer_1 = require_env_sanitizer();
     var executable_resolver_1 = require_executable_resolver();
+    var sandbox_1 = require_dist();
     var ProcessManager = class {
       async start(plan, options = {}) {
         const {
@@ -28177,8 +28438,12 @@ var require_process_manager = __commonJS({
           maxStderrBytes = 1024 * 1024,
           // 1MB
           maxCombinedOutputBytes = 2 * 1024 * 1024,
-          abortSignal
+          abortSignal,
+          sandbox
         } = options;
+        if (sandbox?.kind === "refuse") {
+          return Promise.reject(new Error(`SANDBOX_REQUIRED: ${sandbox.reason}`));
+        }
         return new Promise((resolve2) => {
           let isTimedOut = false;
           let isCancelled = false;
@@ -28188,8 +28453,16 @@ var require_process_manager = __commonJS({
           let stdoutData = Buffer.alloc(0);
           let stderrData = Buffer.alloc(0);
           const startTime = Date.now();
-          const env = env_sanitizer_1.EnvSanitizer.sanitize(process.env);
-          const target = (0, executable_resolver_1.buildSpawnTarget)(plan.executable, plan.args, env);
+          let env = env_sanitizer_1.EnvSanitizer.sanitize(process.env);
+          let target = (0, executable_resolver_1.buildSpawnTarget)(plan.executable, plan.args, env);
+          const confined = sandbox && (sandbox.kind === "bubblewrap" || sandbox.kind === "seatbelt") ? sandbox : void 0;
+          if (confined) {
+            const wrapped = (0, sandbox_1.confineCommand)(confined, target.command, target.args, plan.cwd);
+            target = { ...target, command: wrapped.command, args: wrapped.args };
+            env = { ...env, ...wrapped.env };
+            for (const name of wrapped.unset)
+              delete env[name];
+          }
           const child = (0, child_process_1.spawn)(target.command, target.args, {
             cwd: plan.cwd,
             env,
@@ -28216,7 +28489,8 @@ var require_process_manager = __commonJS({
               cancelled: isCancelled,
               stdoutTruncated,
               stderrTruncated,
-              combinedOutputTruncated
+              combinedOutputTruncated,
+              ...confined ? { sandbox: confined.kind } : {}
             });
           };
           const killProcessTree = () => {
@@ -28332,11 +28606,12 @@ var require_terminal_tool = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.TerminalTool = void 0;
-    var tool_core_1 = require_dist2();
+    var tool_core_1 = require_dist3();
     var policy_1 = require_policy();
     var process_manager_1 = require_process_manager();
     var output_sanitizer_1 = require_output_sanitizer();
     var path_1 = require("path");
+    var SANDBOX_SYMPTOMS = /Read-only file system|EROFS|ENETUNREACH|EAI_AGAIN|ENOTFOUND|getaddrinfo|Network is unreachable|Could not resolve host|Temporary failure in name resolution|network request failed|Name or service not known/i;
     var TerminalTool2 = class {
       name = "execute_command";
       description = "Executes a development command in the terminal. The command must be an approved safe development command (e.g. npm, tsc, python). Shell injection or arbitrary execution is prohibited. Do NOT use shell operators like && or >.";
@@ -28356,6 +28631,10 @@ var require_terminal_tool = __commonJS({
           cwd: {
             type: "string",
             description: "Working directory relative to the workspace root. Defaults to the root if omitted."
+          },
+          outsideSandbox: {
+            type: "boolean",
+            description: "Run outside COMU's sandbox. Only for a command that cannot work inside it (it needs the network, or to write outside the workspace). The user is asked every time, in every mode."
           }
         },
         required: ["executable", "args"]
@@ -28382,13 +28661,20 @@ var require_terminal_tool = __commonJS({
         if (decision.decision !== "ALLOW") {
           throw new Error(`COMMAND_DENIED: ${decision.reason} (Category: ${decision.category})`);
         }
+        const confinement = context.sandbox;
+        const outside = args.outsideSandbox === true;
+        if (confinement?.kind === "refuse" && !outside) {
+          throw new Error(`SANDBOX_REQUIRED: ${confinement.reason} A command can still run unconfined with outsideSandbox: true, which asks the user.`);
+        }
+        const sandbox = !outside && confinement && (confinement.kind === "bubblewrap" || confinement.kind === "seatbelt") ? confinement : void 0;
         const result = await this.processManager.start(plan, {
           timeoutMs: context.limits.maxCommandTimeoutMs || 3e4,
           // 30 seconds default
           maxStdoutBytes: context.limits.maxStdoutBytes || 1024 * 1024,
           maxStderrBytes: context.limits.maxStderrBytes || 1024 * 1024,
           maxCombinedOutputBytes: context.limits.maxCombinedOutputBytes || 2 * 1024 * 1024,
-          abortSignal: context.abortSignal
+          abortSignal: context.abortSignal,
+          sandbox
         });
         if (result.timedOut) {
           throw new Error(`COMMAND_TIMEOUT: Process timed out. stdout: ${result.stdout} stderr: ${result.stderr}`);
@@ -28396,7 +28682,14 @@ var require_terminal_tool = __commonJS({
         if (result.cancelled) {
           throw new Error(`COMMAND_CANCELLED: Process was cancelled.`);
         }
-        return output_sanitizer_1.OutputSanitizer.sanitizeResult(result);
+        const sanitized = output_sanitizer_1.OutputSanitizer.sanitizeResult(result);
+        if (outside && confinement && confinement.kind !== "none")
+          sanitized.outsideSandbox = true;
+        if (sandbox && sanitized.exitCode !== 0 && SANDBOX_SYMPTOMS.test(`${sanitized.stderr}
+${sanitized.stdout}`)) {
+          sanitized.sandboxNote = `This ran in COMU's sandbox: the workspace is writable, the rest of the file system read-only${sandbox.network ? "" : ", and there is no network"}. If it failed for that reason and the command really needs it, run it again with outsideSandbox: true; the user is asked.`;
+        }
+        return sanitized;
       }
     };
     exports2.TerminalTool = TerminalTool2;
@@ -28404,7 +28697,7 @@ var require_terminal_tool = __commonJS({
 });
 
 // ../../tools/terminal/dist/index.js
-var require_dist8 = __commonJS({
+var require_dist9 = __commonJS({
   "../../tools/terminal/dist/index.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
@@ -28440,9 +28733,9 @@ var require_git_runner = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GitRunner = void 0;
-    var tool_core_1 = require_dist2();
-    var shared_1 = require_dist();
-    var terminal_1 = require_dist8();
+    var tool_core_1 = require_dist3();
+    var shared_1 = require_dist2();
+    var terminal_1 = require_dist9();
     var GitRunner = class _GitRunner {
       static policy = new terminal_1.CommandPolicy();
       static processManager = new terminal_1.ProcessManager();
@@ -29097,7 +29390,7 @@ var require_git_push_tool = __commonJS({
 });
 
 // ../../tools/git/dist/index.js
-var require_dist9 = __commonJS({
+var require_dist10 = __commonJS({
   "../../tools/git/dist/index.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
@@ -29341,8 +29634,8 @@ var require_validation_tools = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.RunTypecheckTool = exports2.RunLinterTool = exports2.RunBuildTool = exports2.RunTestsTool = void 0;
-    var tool_core_1 = require_dist2();
-    var terminal_1 = require_dist8();
+    var tool_core_1 = require_dist3();
+    var terminal_1 = require_dist9();
     var command_resolver_1 = require_command_resolver();
     var BaseValidationTool = class {
       name;
@@ -29378,12 +29671,25 @@ var require_validation_tools = __commonJS({
         if (decision.decision !== "ALLOW") {
           throw new Error(`COMMAND_DENIED: Validation command denied by policy. Reason: ${decision.reason}`);
         }
+        if (context.sandbox?.kind === "refuse") {
+          return {
+            validatorId: this.name,
+            name: this.target,
+            status: "UNAVAILABLE",
+            exitCode: null,
+            stdout: "",
+            stderr: `Not run: ${context.sandbox.reason}`,
+            durationMs: 0,
+            outputTruncated: false
+          };
+        }
         const result = await this.processManager.start(plan, {
           timeoutMs: context.limits.maxCommandTimeoutMs || 6e4,
           maxStdoutBytes: context.limits.maxStdoutBytes || 512 * 1024,
           maxStderrBytes: context.limits.maxStderrBytes || 512 * 1024,
           maxCombinedOutputBytes: context.limits.maxCombinedOutputBytes || 1024 * 1024,
-          abortSignal: context.abortSignal
+          abortSignal: context.abortSignal,
+          sandbox: context.sandbox
         });
         const sanitized = terminal_1.OutputSanitizer.sanitizeResult(result);
         let status = "PASS";
@@ -29445,7 +29751,7 @@ var require_validation_tools = __commonJS({
 });
 
 // ../../tools/validation/dist/index.js
-var require_dist10 = __commonJS({
+var require_dist11 = __commonJS({
   "../../tools/validation/dist/index.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
@@ -29473,7 +29779,7 @@ var require_dist10 = __commonJS({
 });
 
 // ../../tools/web-docs/dist/index.js
-var require_dist11 = __commonJS({
+var require_dist12 = __commonJS({
   "../../tools/web-docs/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -29580,7 +29886,7 @@ var require_dist11 = __commonJS({
         return { valid: true, url: parsed };
       }
     };
-    var import_tool_core2 = require_dist2();
+    var import_tool_core2 = require_dist3();
     var WebDocsTool2 = class _WebDocsTool {
       name = "web_docs";
       description = "Fetch official documentation content safely from allowed documentation domains.";
@@ -29802,7 +30108,7 @@ ${decoded.trim()}
 });
 
 // ../../packages/model-core/dist/index.js
-var require_dist12 = __commonJS({
+var require_dist13 = __commonJS({
   "../../packages/model-core/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -29839,7 +30145,7 @@ var require_dist12 = __commonJS({
       toNativeTools: () => toNativeTools
     });
     module2.exports = __toCommonJS(index_exports);
-    var import_shared = require_dist();
+    var import_shared = require_dist2();
     var ModelRequestManager = class {
       constructor(provider, onEvent, config) {
         this.provider = provider;
@@ -30219,7 +30525,7 @@ var require_dist12 = __commonJS({
         return sanitized;
       }
     };
-    var import_shared2 = require_dist();
+    var import_shared2 = require_dist2();
     var OpenAICompatibleProvider2 = class _OpenAICompatibleProvider {
       id = "openai";
       name = "OpenAI-Compatible";
@@ -30682,7 +30988,7 @@ ${joinedThoughts}` : joinedThoughts;
       }
     };
     var import_node_crypto2 = require("crypto");
-    var import_shared3 = require_dist();
+    var import_shared3 = require_dist2();
     var DEFAULT_OLLAMA_CONTEXT = 32768;
     var UNKNOWN_MODEL_CONTEXT = 8192;
     function parseShowResponse(data) {
@@ -31046,7 +31352,7 @@ ${joinedThoughts}` : joinedThoughts;
 });
 
 // ../../packages/protocol/dist/index.js
-var require_dist13 = __commonJS({
+var require_dist14 = __commonJS({
   "../../packages/protocol/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -31078,7 +31384,7 @@ var require_dist13 = __commonJS({
 });
 
 // ../../packages/planning-engine/dist/index.js
-var require_dist14 = __commonJS({
+var require_dist15 = __commonJS({
   "../../packages/planning-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -31622,7 +31928,7 @@ var require_dist14 = __commonJS({
 });
 
 // ../../packages/verification-engine/dist/index.js
-var require_dist15 = __commonJS({
+var require_dist16 = __commonJS({
   "../../packages/verification-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -31905,7 +32211,7 @@ var require_dist15 = __commonJS({
 });
 
 // ../../packages/diagnostics-engine/dist/index.js
-var require_dist16 = __commonJS({
+var require_dist17 = __commonJS({
   "../../packages/diagnostics-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -32126,7 +32432,7 @@ ${stderr}`;
 });
 
 // ../../packages/repair-engine/dist/index.js
-var require_dist17 = __commonJS({
+var require_dist18 = __commonJS({
   "../../packages/repair-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -32238,7 +32544,7 @@ var require_dist17 = __commonJS({
         this.attempts.delete(taskId);
       }
     };
-    var import_diagnostics_engine = require_dist16();
+    var import_diagnostics_engine = require_dist17();
     var RepairEngine2 = class {
       tracker;
       defaultLimits = DEFAULT_REPAIR_LIMITS;
@@ -32334,7 +32640,7 @@ var require_dist17 = __commonJS({
 });
 
 // ../../packages/agent-core/dist/index.js
-var require_dist18 = __commonJS({
+var require_dist19 = __commonJS({
   "../../packages/agent-core/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -32533,13 +32839,20 @@ var require_dist18 = __commonJS({
     var init_repo_map = __esm({
       "src/repo_map.ts"() {
         "use strict";
-        import_repo_map2 = require_dist6();
+        import_repo_map2 = require_dist7();
         MIN_REPO_MAP_TOKENS = 256;
         WINDOW_SHARE = 1 / 16;
         WORKER_MAP_TOKENS = 1024;
         MAX_OPEN_FILES = 20;
       }
     });
+    function sandboxGuide(sandbox) {
+      if (!sandbox || sandbox.kind === "none") return "";
+      if (sandbox.kind === "refuse") {
+        return ` Commands do not run on this task: it requires a sandbox and this machine has none (${sandbox.reason}). If the work needs a command, say so; outsideSandbox: true asks the user to run one unconfined.`;
+      }
+      return ` Commands, and the project's checks, run in an operating-system sandbox: the workspace is writable, the rest of the file system read-only, your credentials hidden${sandbox.network ? "" : ", and there is no network (loopback works)"}. If a command fails because it needs the network or to write outside the workspace, run it again with outsideSandbox: true; the user is asked every time, so say why it is needed.`;
+    }
     function buildTaskSystemPrompt(input) {
       return joinSections(buildTaskSystemPromptSections(input));
     }
@@ -32565,9 +32878,13 @@ var require_dist18 = __commonJS({
       if (rules) out.push(rules);
       if (input.session) out.push(sessionSection(input.session));
       if (input.repoMap) out.push(repoMapSection(input.repoMap));
-      const guides = TOOL_GUIDE.filter((g) => g.names.some((n) => offered.has(n))).map(
-        (g) => g.names.includes("read_file") && input.repoMap && offered.has("read_file") ? `- ${g.guide} The repository map above gives each definition's line: read_file with a range starting there lands on it.` : `- ${g.guide}`
-      );
+      const guides = TOOL_GUIDE.filter((g) => g.names.some((n) => offered.has(n))).map((g) => {
+        if (g.names.includes("read_file") && input.repoMap && offered.has("read_file")) {
+          return `- ${g.guide} The repository map above gives each definition's line: read_file with a range starting there lands on it.`;
+        }
+        if (g.names.includes("execute_command")) return `- ${g.guide}${sandboxGuide(input.sandbox)}`;
+        return `- ${g.guide}`;
+      });
       if (input.tools.some((n) => n.startsWith("mcp__"))) {
         guides.push(
           "- Tools named mcp__<server>__<tool> come from MCP servers the user connected to COMU: external systems such as issue trackers, databases or documentation. Use one when the task needs that system, not as a substitute for COMU's own tools on files in the workspace. Their descriptions are written by the server, not by COMU."
@@ -32917,7 +33234,7 @@ var require_dist18 = __commonJS({
     var init_model_intent_classifier = __esm({
       "src/interaction/model_intent_classifier.ts"() {
         "use strict";
-        import_model_core2 = require_dist12();
+        import_model_core2 = require_dist13();
         VALID_MODES = ["CHAT", "ASK", "PLAN", "AGENT", "AMBIGUOUS"];
         INTENT_CLASSIFIER_SYSTEM_PROMPT = [
           "You classify a developer's message to an AI software engineer inside VS Code into exactly one interaction mode.",
@@ -33040,9 +33357,9 @@ var require_dist18 = __commonJS({
         init_intent_router();
         init_clarification_handler();
         init_model_intent_classifier();
-        import_protocol2 = require_dist13();
-        import_model_core22 = require_dist12();
-        import_shared = require_dist();
+        import_protocol2 = require_dist14();
+        import_model_core22 = require_dist13();
+        import_shared = require_dist2();
         import_path2 = require("path");
         init_system_prompt();
         init_project_rules();
@@ -33485,7 +33802,7 @@ var require_dist18 = __commonJS({
       }
       return { valid: true };
     }
-    var import_diff_engine3 = require_dist3();
+    var import_diff_engine3 = require_dist4();
     var import_path3 = require("path");
     var MAX_DIFF_CHARS = 2e4;
     var SHORT_COMMAND_ARGS = 6;
@@ -33512,8 +33829,10 @@ var require_dist18 = __commonJS({
         return this.options.autonomy;
       }
       /** Does this tool call need a human decision under the current autonomy level? */
-      requiresApproval(tool) {
+      requiresApproval(tool, args) {
         if (tool.requiresApproval === "always") return true;
+        const confined = this.options.sandbox !== void 0 && this.options.sandbox !== "none";
+        if (tool.name === "execute_command" && confined && _ApprovalGate.isOutsideSandbox(args)) return true;
         if (this.options.autonomy !== "ask") return false;
         return tool.capabilities.includes("write") || tool.capabilities.includes("execute");
       }
@@ -33530,13 +33849,17 @@ var require_dist18 = __commonJS({
        * `npm run build` and `npm run deploy` are distinct grants. Long argument vectors keep the first
        * two arguments and the count, which still separates subcommands.
        */
-      static commandKey(executable, args) {
+      static commandKey(executable, args, outsideSandbox = false) {
+        const prefix = outsideSandbox ? "cmd-outside:" : "cmd:";
         const exe = String(executable || "").trim().toLowerCase().split(/[/\\]/).pop() || "";
         const list = Array.isArray(args) ? args.map((a) => String(a).trim()).filter((a) => a.length > 0) : [];
         if (list.length <= SHORT_COMMAND_ARGS) {
-          return `cmd:${[exe, ...list].join(" ")}`;
+          return `${prefix}${[exe, ...list].join(" ")}`;
         }
-        return `cmd:${[exe, ...list.slice(0, 2)].join(" ")} (+${list.length - 2} more args)`;
+        return `${prefix}${[exe, ...list.slice(0, 2)].join(" ")} (+${list.length - 2} more args)`;
+      }
+      static isOutsideSandbox(args) {
+        return !!args && typeof args === "object" && args.outsideSandbox === true;
       }
       /** Every grant key that would cover this call, most specific first. */
       static matchingKeys(payload) {
@@ -33554,7 +33877,7 @@ var require_dist18 = __commonJS({
           return keys;
         }
         if (payload.command) {
-          return [_ApprovalGate.commandKey(payload.command.executable, payload.command.args)];
+          return [_ApprovalGate.commandKey(payload.command.executable, payload.command.args, payload.command.outsideSandbox === true)];
         }
         if (payload.kind === "git_push") {
           return [];
@@ -33576,8 +33899,9 @@ var require_dist18 = __commonJS({
           return options;
         }
         if (payload.command) {
-          const key = _ApprovalGate.commandKey(payload.command.executable, payload.command.args);
-          return [{ key, label: `Approve this exact command for this session` }];
+          const outside = payload.command.outsideSandbox === true;
+          const key = _ApprovalGate.commandKey(payload.command.executable, payload.command.args, outside);
+          return [{ key, label: outside ? "Approve this exact command outside the sandbox for this session" : "Approve this exact command for this session" }];
         }
         if (payload.kind === "git_push") {
           return [];
@@ -33612,11 +33936,18 @@ var require_dist18 = __commonJS({
           const executable = String(a.executable ?? "");
           const argv = Array.isArray(a.args) ? a.args.map((x) => String(x)) : [];
           const cwd = (0, import_path3.resolve)(this.options.workspaceRoot, typeof a.cwd === "string" && a.cwd ? a.cwd : ".");
+          const outside = _ApprovalGate.isOutsideSandbox(a) && this.options.sandbox !== void 0 && this.options.sandbox !== "none";
+          const inside = this.options.sandbox === "bubblewrap" || this.options.sandbox === "seatbelt" ? this.options.sandbox : void 0;
           payload = {
             kind: "command",
             tool: tool.name,
-            summary: `Run ${[executable, ...argv].join(" ")}`.trim(),
-            command: { executable, args: argv, cwd },
+            summary: `Run ${[executable, ...argv].join(" ")}${outside ? " outside the sandbox" : ""}`.trim(),
+            command: {
+              executable,
+              args: argv,
+              cwd,
+              ...outside ? { outsideSandbox: true } : inside ? { sandbox: inside } : {}
+            },
             scopes: []
           };
         } else if (tool.name === "git_push") {
@@ -33814,7 +34145,7 @@ var require_dist18 = __commonJS({
           decision: decision.reason,
           scopeKey: decision.scopeKey,
           path: payload.file?.path,
-          command: payload.command ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd } : void 0
+          command: payload.command ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd, ...payload.command.outsideSandbox ? { outsideSandbox: true } : {} } : void 0
         });
       }
       static describe(payload) {
@@ -33828,20 +34159,20 @@ var require_dist18 = __commonJS({
         return payload.summary;
       }
     };
-    var import_model_core3 = require_dist12();
-    var import_shared2 = require_dist();
-    var import_tool_core2 = require_dist2();
-    var import_planning_engine2 = require_dist14();
-    var import_verification_engine2 = require_dist15();
-    var import_diagnostics_engine = require_dist16();
-    var import_repair_engine2 = require_dist17();
+    var import_model_core3 = require_dist13();
+    var import_shared2 = require_dist2();
+    var import_tool_core2 = require_dist3();
+    var import_planning_engine2 = require_dist15();
+    var import_verification_engine2 = require_dist16();
+    var import_diagnostics_engine = require_dist17();
+    var import_repair_engine2 = require_dist18();
     var import_node_fs2 = require("fs");
     var import_node_path2 = __toESM2(require("path"));
-    var import_diff_engine22 = require_dist3();
+    var import_diff_engine22 = require_dist4();
     var import_node_fs4 = require("fs");
     var import_node_os = __toESM2(require("os"));
     var import_node_path4 = __toESM2(require("path"));
-    var import_repo_map = require_dist6();
+    var import_repo_map = require_dist7();
     var ScratchCopyError = class extends Error {
     };
     var NEVER_COPIED = /* @__PURE__ */ new Set([
@@ -34310,13 +34641,13 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
       if (!rel || rel.startsWith("..") || import_node_path2.default.isAbsolute(rel)) return void 0;
       return rel.split(import_node_path2.default.sep).join("/");
     }
-    var import_context_engine = require_dist5();
+    var import_context_engine = require_dist6();
     init_system_prompt();
     init_project_rules();
     init_repo_map();
     var import_node_fs42 = require("fs");
     var import_node_path42 = __toESM2(require("path"));
-    var import_diff_engine32 = require_dist3();
+    var import_diff_engine32 = require_dist4();
     var MAX_PROPOSAL_DIFF_CHARS = 12e3;
     var MAX_SUMMARY_CHARS = 6e3;
     function delegateToolDefinition(allowedTypes) {
@@ -34639,6 +34970,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           checkpoint: ctx.checkpoint,
           diagnostics: ctx.diagnostics,
           repoMap: ctx.repoMap,
+          sandbox: ctx.sandbox,
           workspaceRoot: ctx.workspaceRoot,
           workspaceId: ctx.workspaceId,
           limits: ctx.limits,
@@ -34660,6 +34992,17 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           timestamp: (/* @__PURE__ */ new Date()).toISOString()
         });
         this.transition(ctx, "STARTING", "Initializing task", contract);
+        if (ctx.sandbox) {
+          const s = ctx.sandbox;
+          ctx.onEvent({
+            type: "task.sandbox",
+            eventId: `evt-${Date.now()}-sandbox`,
+            taskId: ctx.taskId,
+            timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+            sandbox: s.kind,
+            ..."reason" in s ? { reason: s.reason } : { network: s.network, hidden: s.hidden.length }
+          });
+        }
         const changeSet = this.diffEngine.createChangeSet(ctx.taskId);
         const toolCtx = {
           taskId: ctx.taskId,
@@ -34668,7 +35011,10 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           permissions: permissionsFromContract(contract),
           // One cancellation mechanism, always present: an orchestrator context without a signal gets
           // one that never aborts rather than a tool silently losing the ability to stop.
-          abortSignal: ctx.abortSignal ?? (0, import_tool_core2.neverAborted)()
+          abortSignal: ctx.abortSignal ?? (0, import_tool_core2.neverAborted)(),
+          // Every command the task runs, the model's and the checks', in the task's sandbox. The
+          // verification context below inherits it, and so do workers.
+          ...ctx.sandbox ? { sandbox: ctx.sandbox } : {}
         };
         const runtimeToolCtx = {
           ...toolCtx,
@@ -34688,7 +35034,8 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           hasHumanObserver: ctx.hasHumanObserver,
           observerGraceMs: ctx.limits.approvalObserverGraceMs,
           timeoutMs: ctx.limits.approvalTimeoutMs ?? 10 * 60 * 1e3,
-          createUnifiedDiff: (path4, original, proposed) => this.diffEngine.createUnifiedDiff(path4, original, proposed)
+          createUnifiedDiff: (path4, original, proposed) => this.diffEngine.createUnifiedDiff(path4, original, proposed),
+          ...ctx.sandbox ? { sandbox: ctx.sandbox.kind } : {}
         });
         const toolsEnabled = contract.mode !== "CHAT" && contract.mode !== "PLAN";
         const validateContract = (toolName, capabilities) => validateTaskContract(contract, toolName, capabilities);
@@ -34799,7 +35146,8 @@ ${memoryContext}` : ctx.userPrompt;
             expectedMutation: contract.expectedMutation,
             session: ctx.session,
             projectRules: loadProjectRules(ctx.workspaceRoot),
-            repoMap
+            repoMap,
+            sandbox: ctx.sandbox
           }),
           ctx.systemPrompt?.trim()
         ].filter(Boolean).join("\n\n");
@@ -35341,7 +35689,7 @@ Please implement targeted fixes to resolve this failure.`
                   } catch {
                     registeredTool = void 0;
                   }
-                  if (registeredTool && approvalGate.requiresApproval(registeredTool)) {
+                  if (registeredTool && approvalGate.requiresApproval(registeredTool, tc.arguments)) {
                     const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: baselineExists, content: baselineContent });
                     const covered = approvalGate.findGrant(payload);
                     if (!covered) {
@@ -36050,7 +36398,7 @@ ${diagnosticsNote}`;
 });
 
 // ../../packages/memory-engine/dist/index.js
-var require_dist19 = __commonJS({
+var require_dist20 = __commonJS({
   "../../packages/memory-engine/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -36575,7 +36923,7 @@ var require_dist19 = __commonJS({
 });
 
 // ../../providers/nvidia/dist/index.js
-var require_dist20 = __commonJS({
+var require_dist21 = __commonJS({
   "../../providers/nvidia/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -36602,8 +36950,8 @@ var require_dist20 = __commonJS({
       NvidiaProvider: () => NvidiaProvider2
     });
     module2.exports = __toCommonJS(index_exports);
-    var import_shared2 = require_dist();
-    var import_shared = require_dist();
+    var import_shared2 = require_dist2();
+    var import_shared = require_dist2();
     var NVIDIA_MODELS = [
       {
         id: "deepseek-ai/deepseek-v4-pro-0813",
@@ -37270,7 +37618,7 @@ ${joinedThoughts}` : joinedThoughts;
 });
 
 // ../../packages/session-store/dist/index.js
-var require_dist21 = __commonJS({
+var require_dist22 = __commonJS({
   "../../packages/session-store/dist/index.js"(exports2, module2) {
     "use strict";
     var __create2 = Object.create;
@@ -68020,7 +68368,7 @@ var require_limit = __commonJS({
 });
 
 // ../../node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/index.js
-var require_dist22 = __commonJS({
+var require_dist23 = __commonJS({
   "../../node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/index.js"(exports2, module2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -68071,7 +68419,7 @@ var require_ajv_provider = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.AjvJsonSchemaValidator = void 0;
     var ajv_1 = __importDefault(require_ajv());
-    var ajv_formats_1 = __importDefault(require_dist22());
+    var ajv_formats_1 = __importDefault(require_dist23());
     function createDefaultAjvInstance() {
       const ajv = new ajv_1.default({
         strict: false,
@@ -70832,7 +71180,7 @@ var require_auth2 = __commonJS({
 });
 
 // ../../node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/dist/index.cjs
-var require_dist23 = __commonJS({
+var require_dist24 = __commonJS({
   "../../node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/dist/index.cjs"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -71020,7 +71368,7 @@ var require_stream = __commonJS({
   "../../node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/dist/stream.cjs"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var index = require_dist23();
+    var index = require_dist24();
     var EventSourceParserStream = class extends TransformStream {
       constructor({ onError, onRetry, onComment, maxBufferSize } = {}) {
         let parser;
@@ -71473,7 +71821,7 @@ var require_streamableHttp = __commonJS({
 });
 
 // ../../tools/mcp/dist/index.js
-var require_dist24 = __commonJS({
+var require_dist25 = __commonJS({
   "../../tools/mcp/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -71516,7 +71864,7 @@ var require_dist24 = __commonJS({
     function displayName(name) {
       return name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64);
     }
-    var import_shared = require_dist();
+    var import_shared = require_dist2();
     var MAX_RESULT_CHARS = 1e5;
     function resultText(result) {
       const parts = [];
@@ -71559,7 +71907,7 @@ var require_dist24 = __commonJS({
     var import_stdio = require_stdio2();
     var import_streamableHttp = require_streamableHttp();
     var import_types = require_types4();
-    var import_tool_core2 = require_dist2();
+    var import_tool_core2 = require_dist3();
     var MAX_DESCRIPTION_CHARS = 1024;
     var MAX_STDERR_TAIL = 2e3;
     var keyOf = (config) => (0, import_node_crypto22.createHash)("sha256").update(JSON.stringify(config)).digest("hex");
@@ -71739,22 +72087,24 @@ var import_crypto = require("crypto");
 var import_cors = __toESM(require_lib3());
 var import_path = require("path");
 var import_fs = require("fs");
-var import_tool_core = __toESM(require_dist2());
-var import_tool_filesystem2 = __toESM(require_dist4());
-var import_tool_search = __toESM(require_dist7());
-var import_terminal = __toESM(require_dist8());
-var import_git = __toESM(require_dist9());
-var import_validation = __toESM(require_dist10());
-var import_tool_web_docs = __toESM(require_dist11());
-var import_agent_core = __toESM(require_dist18());
-var import_planning_engine = __toESM(require_dist14());
-var import_verification_engine = __toESM(require_dist15());
-var import_repair_engine = __toESM(require_dist17());
-var import_diff_engine2 = __toESM(require_dist3());
-var import_memory_engine = __toESM(require_dist19());
-var import_provider_nvidia = __toESM(require_dist20());
-var import_model_core = __toESM(require_dist12());
-var import_protocol = __toESM(require_dist13());
+var import_os = require("os");
+var import_sandbox = __toESM(require_dist());
+var import_tool_core = __toESM(require_dist3());
+var import_tool_filesystem2 = __toESM(require_dist5());
+var import_tool_search = __toESM(require_dist8());
+var import_terminal = __toESM(require_dist9());
+var import_git = __toESM(require_dist10());
+var import_validation = __toESM(require_dist11());
+var import_tool_web_docs = __toESM(require_dist12());
+var import_agent_core = __toESM(require_dist19());
+var import_planning_engine = __toESM(require_dist15());
+var import_verification_engine = __toESM(require_dist16());
+var import_repair_engine = __toESM(require_dist18());
+var import_diff_engine2 = __toESM(require_dist4());
+var import_memory_engine = __toESM(require_dist20());
+var import_provider_nvidia = __toESM(require_dist21());
+var import_model_core = __toESM(require_dist13());
+var import_protocol = __toESM(require_dist14());
 
 // src/event_store.ts
 var InMemoryTaskEventStore = class {
@@ -71783,13 +72133,13 @@ var InMemoryTaskEventStore = class {
 };
 
 // src/server.ts
-var import_session_store2 = __toESM(require_dist21());
+var import_session_store2 = __toESM(require_dist22());
 
 // src/undo.ts
 var import_node_crypto = require("crypto");
 var import_node_fs = require("fs");
-var import_diff_engine = __toESM(require_dist3());
-var import_tool_filesystem = __toESM(require_dist4());
+var import_diff_engine = __toESM(require_dist4());
+var import_tool_filesystem = __toESM(require_dist5());
 var REDACTED = "[redacted credential]";
 var sha256 = (text) => (0, import_node_crypto.createHash)("sha256").update(text).digest("hex");
 function chooseTurn(session, taskId) {
@@ -72027,10 +72377,10 @@ function sanitise(list) {
 }
 
 // src/server.ts
-var import_tool_mcp = __toESM(require_dist24());
+var import_tool_mcp = __toESM(require_dist25());
 
 // src/session_turns.ts
-var import_session_store = __toESM(require_dist21());
+var import_session_store = __toESM(require_dist22());
 var VERIFICATIONS = /* @__PURE__ */ new Set(["PASSED", "FAILED", "PARTIAL", "UNAVAILABLE", "NOT_VERIFIED"]);
 function turnFromTask(task) {
   const events = task.events;
@@ -72119,6 +72469,33 @@ function countLines(diff) {
 }
 
 // src/server.ts
+var SANDBOX_MODES = ["auto", "required", "off"];
+function resolveSandboxRequest(raw, defaults = {}) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const mode = r.mode ?? defaults.mode ?? "auto";
+  if (!SANDBOX_MODES.includes(mode)) {
+    return { ok: false, message: `sandbox.mode must be one of ${SANDBOX_MODES.join(", ")} (received ${JSON.stringify(r.mode)}).` };
+  }
+  const network = r.network ?? defaults.network ?? false;
+  if (typeof network !== "boolean") return { ok: false, message: `sandbox.network must be true or false (received ${JSON.stringify(r.network)}).` };
+  return { ok: true, mode, network };
+}
+async function confinementFor(workspaceRoot, mode, network, hide) {
+  const none = () => void 0;
+  if (mode === "off") return { confinement: { kind: "none", reason: "The sandbox is turned off in settings." }, cleanup: none };
+  const availability = await (0, import_sandbox.detectSandbox)();
+  if (!availability.available) {
+    return { confinement: mode === "required" ? { kind: "refuse", reason: availability.reason } : { kind: "none", reason: availability.reason }, cleanup: none };
+  }
+  const tmpDir = availability.kind === "seatbelt" ? (0, import_fs.mkdtempSync)((0, import_path.join)((0, import_os.tmpdir)(), "comu-task-")) : void 0;
+  const [dataDir, ...extraHidden] = hide;
+  return {
+    confinement: (0, import_sandbox.buildConfinement)(availability, { workspaceRoot, network, dataDir, extraHidden, ...tmpDir ? { tmpDir } : {} }),
+    cleanup: () => {
+      if (tmpDir) (0, import_fs.rmSync)(tmpDir, { recursive: true, force: true });
+    }
+  };
+}
 var DEFAULT_REPO_MAP_TOKENS = 2048;
 var MAX_REPO_MAP_TOKENS = 16384;
 var MAX_EDITOR_FILES = 50;
@@ -72738,6 +73115,10 @@ function createRuntimeApp(options = {}) {
       return res.status(400).json({ error: "INVALID_REPO_MAP", code: "INVALID_REPO_MAP", message: repoMapResolution.message });
     }
     const repoMapTokens = repoMapResolution.maxTokens;
+    const sandboxResolution = resolveSandboxRequest(taskReq.sandbox, options.sandbox);
+    if (!sandboxResolution.ok) {
+      return res.status(400).json({ error: "INVALID_SANDBOX", code: "INVALID_SANDBOX", message: sandboxResolution.message });
+    }
     const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const controller = new AbortController();
     taskControllers.set(taskId, controller);
@@ -72805,9 +73186,12 @@ function createRuntimeApp(options = {}) {
         console.error(`[Task ${taskId}] the turn could not be recorded in the session: ${e?.message || e}`);
       }
     };
+    let releaseSandbox = () => void 0;
     const runTask = async () => {
       try {
         const model = providerFactory(selection, runtimeConfig.providers);
+        const sandbox = await confinementFor(workspaceRoot, sandboxResolution.mode, sandboxResolution.network, [(0, import_path.dirname)((0, import_session_store2.defaultBaseDir)()), ...options.sessionStoreDir ? [options.sessionStoreDir] : []]);
+        releaseSandbox = sandbox.cleanup;
         const mcpTools = mcp.tools();
         const taskRegistry = mcpTools.length > 0 ? new import_tool_core.ToolRegistry() : registry;
         if (mcpTools.length > 0) {
@@ -72843,6 +73227,7 @@ function createRuntimeApp(options = {}) {
           diagnostics: diagnosticsHub.sourceFor(workspaceRoot),
           // A ranked outline of the repository for the first prompt, focused by what the editor shows.
           repoMap: repoMapTokens > 0 ? { maxTokens: repoMapTokens, cacheDir: repoMapCacheDir, editor: editorFiles(taskReq.editor) } : void 0,
+          sandbox: sandbox.confinement,
           checkpoint: (entry) => {
             try {
               (0, import_session_store2.recordCheckpoint)(workspaceRoot, taskId, { ...entry, path: (0, import_session_store2.relativePath)(workspaceRoot, entry.path) }, { baseDir: options.sessionStoreDir });
@@ -72881,6 +73266,7 @@ function createRuntimeApp(options = {}) {
         scheduleCleanup();
       } finally {
         subagentManager.forgetTask(taskId);
+        releaseSandbox();
       }
     };
     setTimeout(() => {
