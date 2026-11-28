@@ -8,10 +8,6 @@ var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __commonJS = (cb, mod) => function __require() {
   return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
 };
-var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
-};
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
     for (let key of __getOwnPropNames(from))
@@ -28,7 +24,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
-var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // ../../node_modules/.pnpm/depd@2.0.0/node_modules/depd/index.js
 var require_depd = __commonJS({
@@ -19872,7 +19867,7 @@ var require_ipaddr = __commonJS({
           return ipaddr.IPv6.parse("::ffff:" + this.toString());
         };
         IPv4.prototype.prefixLengthFromSubnetMask = function() {
-          var cidr, i, k, octet, stop, zeros, zerotable;
+          var cidr, i, k, octet, stop2, zeros, zerotable;
           zerotable = {
             0: 8,
             128: 7,
@@ -19885,16 +19880,16 @@ var require_ipaddr = __commonJS({
             255: 0
           };
           cidr = 0;
-          stop = false;
+          stop2 = false;
           for (i = k = 3; k >= 0; i = k += -1) {
             octet = this.octets[i];
             if (octet in zerotable) {
               zeros = zerotable[octet];
-              if (stop && zeros !== 0) {
+              if (stop2 && zeros !== 0) {
                 return null;
               }
               if (zeros !== 8) {
-                stop = true;
+                stop2 = true;
               }
               cidr += zeros;
             } else {
@@ -20079,7 +20074,7 @@ var require_ipaddr = __commonJS({
           return new ipaddr.IPv4([high >> 8, high & 255, low >> 8, low & 255]);
         };
         IPv6.prototype.prefixLengthFromSubnetMask = function() {
-          var cidr, i, k, part, stop, zeros, zerotable;
+          var cidr, i, k, part, stop2, zeros, zerotable;
           zerotable = {
             0: 16,
             32768: 15,
@@ -20100,16 +20095,16 @@ var require_ipaddr = __commonJS({
             65535: 0
           };
           cidr = 0;
-          stop = false;
+          stop2 = false;
           for (i = k = 7; k >= 0; i = k += -1) {
             part = this.parts[i];
             if (part in zerotable) {
               zeros = zerotable[part];
-              if (stop && zeros !== 0) {
+              if (stop2 && zeros !== 0) {
                 return null;
               }
               if (zeros !== 16) {
-                stop = true;
+                stop2 = true;
               }
               cidr += zeros;
             } else {
@@ -22976,7 +22971,7 @@ var require_dist = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -22988,9 +22983,9 @@ var require_dist = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       BaseError: () => BaseError,
       ModelError: () => ModelError,
       PermissionError: () => PermissionError,
@@ -23012,7 +23007,7 @@ var require_dist = __commonJS({
       UnsupportedModelError: () => UnsupportedModelError,
       WorkspaceError: () => WorkspaceError
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var BaseError = class extends Error {
       constructor(message) {
         super(message);
@@ -23071,7 +23066,7 @@ var require_dist2 = __commonJS({
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -23091,9 +23086,9 @@ var require_dist2 = __commonJS({
       isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
       mod
     ));
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       CanonicalToolCallParser: () => CanonicalToolCallParser,
       ToolExecutor: () => ToolExecutor2,
       ToolRegistry: () => ToolRegistry2,
@@ -23104,7 +23099,7 @@ var require_dist2 = __commonJS({
       resolveAndVerifyPath: () => resolveAndVerifyPath2,
       throwIfAborted: () => throwIfAborted
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_shared = require_dist();
     function throwIfAborted(signal, toolName) {
       if (signal?.aborted) {
@@ -25287,7 +25282,7 @@ var require_dist3 = __commonJS({
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -25307,15 +25302,15 @@ var require_dist3 = __commonJS({
       isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
       mod
     ));
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       ComuDiffEngine: () => ComuDiffEngine2,
       EditMatchError: () => EditMatchError,
       applyEdit: () => applyEdit,
       reverseUnifiedDiff: () => reverseUnifiedDiff2
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var diff = __toESM2(require_libcjs());
     var ComuDiffEngine2 = class {
       createChangeSet(taskId, workspaceId) {
@@ -25616,7 +25611,7 @@ var require_dist4 = __commonJS({
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -25636,9 +25631,9 @@ var require_dist4 = __commonJS({
       isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
       mod
     ));
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       CreateFileTool: () => CreateFileTool2,
       EditFileTool: () => EditFileTool2,
       GetWorkspaceTreeTool: () => GetWorkspaceTreeTool2,
@@ -25647,7 +25642,7 @@ var require_dist4 = __commonJS({
       WriteFileTool: () => WriteFileTool2,
       resolveAndVerifyPath: () => resolveAndVerifyPath2
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var path = __toESM2(require("path"));
     var fs = __toESM2(require("fs"));
     var import_shared = require_dist();
@@ -26014,7 +26009,7 @@ var require_dist5 = __commonJS({
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -26034,9 +26029,9 @@ var require_dist5 = __commonJS({
       isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
       mod
     ));
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       FindFilesTool: () => FindFilesTool2,
       IGNORED_DIRS: () => IGNORED_DIRS,
       NodeRecursiveSearchBackend: () => NodeRecursiveSearchBackend2,
@@ -26044,7 +26039,7 @@ var require_dist5 = __commonJS({
       compileGlob: () => compileGlob,
       walk: () => walk
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_tool_core2 = require_dist2();
     var import_tool_core3 = require_dist2();
     var import_tool_filesystem3 = require_dist4();
@@ -28070,7 +28065,7 @@ var require_dist9 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -28082,13 +28077,13 @@ var require_dist9 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       DomainPolicy: () => DomainPolicy,
       WebDocsTool: () => WebDocsTool2
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var DomainPolicy = class {
       static ALLOWED_DOMAINS = [
         "developer.mozilla.org",
@@ -28399,7 +28394,7 @@ var require_dist10 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -28411,9 +28406,9 @@ var require_dist10 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       ASTRA_CAPABILITY_PROFILE: () => ASTRA_CAPABILITY_PROFILE2,
       DEFAULT_OLLAMA_CONTEXT: () => DEFAULT_OLLAMA_CONTEXT,
       DEFAULT_OPENAI_CAPABILITY_PROFILE: () => DEFAULT_OPENAI_CAPABILITY_PROFILE,
@@ -28428,7 +28423,7 @@ var require_dist10 = __commonJS({
       toNativeMessages: () => toNativeMessages,
       toNativeTools: () => toNativeTools
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_shared = require_dist();
     var ModelRequestManager = class {
       constructor(provider, onEvent, config) {
@@ -29643,7 +29638,7 @@ var require_dist11 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -29655,13 +29650,13 @@ var require_dist11 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       TASK_AUTONOMY_LEVELS: () => TASK_AUTONOMY_LEVELS2,
       TASK_MODES: () => TASK_MODES2
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var TASK_MODES2 = ["AUTO", "CHAT", "ASK", "PLAN", "AGENT"];
     var TASK_AUTONOMY_LEVELS2 = ["readonly", "ask", "auto"];
   }
@@ -29675,7 +29670,7 @@ var require_dist12 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -29687,14 +29682,14 @@ var require_dist12 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       PlanStateManager: () => PlanStateManager,
       PlanValidator: () => PlanValidator,
       TaskPlanner: () => TaskPlanner2
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var VALID_STEP_TYPES = /* @__PURE__ */ new Set([
       "INVESTIGATE",
       "IMPLEMENT",
@@ -30219,7 +30214,7 @@ var require_dist13 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -30231,16 +30226,16 @@ var require_dist13 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       ResultAggregator: () => ResultAggregator,
       VerificationEngine: () => VerificationEngine2,
       VerificationPolicy: () => VerificationPolicy,
       WorkspaceIntegrityVerifier: () => WorkspaceIntegrityVerifier,
       isTestFile: () => isTestFile
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var DOC_FILE = /\.(md|txt|rst)$/i;
     function isTestFile(path) {
       const p = path.replace(/\\/g, "/");
@@ -30502,7 +30497,7 @@ var require_dist14 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -30514,15 +30509,15 @@ var require_dist14 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       Diagnostician: () => Diagnostician,
       EvidenceExtractor: () => EvidenceExtractor,
       FailureClassifier: () => FailureClassifier,
       FingerprintGenerator: () => FingerprintGenerator
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_crypto2 = require("crypto");
     var FingerprintGenerator = class {
       static createFailureFingerprint(failureType, affectedFiles, errorSignature) {
@@ -30723,7 +30718,7 @@ var require_dist15 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -30735,15 +30730,15 @@ var require_dist15 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       AttemptTracker: () => AttemptTracker,
       DEFAULT_REPAIR_LIMITS: () => DEFAULT_REPAIR_LIMITS,
       RepairEngine: () => RepairEngine2,
       RepairPolicy: () => RepairPolicy
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var DEFAULT_REPAIR_LIMITS = {
       maxRepairAttempts: 3,
       maxValidationRuns: 6,
@@ -30931,7 +30926,7 @@ var require_dist16 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -30943,9 +30938,9 @@ var require_dist16 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       ContextEngine: () => ContextEngine,
       WorkingSetManager: () => WorkingSetManager,
       compactMessages: () => compactMessages,
@@ -30954,7 +30949,7 @@ var require_dist16 = __commonJS({
       estimateMessageTokens: () => estimateMessageTokens,
       estimateTokens: () => estimateTokens
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_tool_core2 = require_dist2();
     var ContextEngine = class {
       constructor(executor) {
@@ -31247,7 +31242,7 @@ var require_dist17 = __commonJS({
     var __esm = (fn, res) => function __init() {
       return fn && (res = (0, fn[__getOwnPropNames2(fn)[0]])(fn = 0)), res;
     };
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -31259,7 +31254,7 @@ var require_dist17 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     function loadProjectRules(workspaceRoot, maxChars = MAX_RULES_CHARS) {
       if (!workspaceRoot) return [];
       const found = readAll(workspaceRoot, PRIMARY);
@@ -31791,7 +31786,7 @@ var require_dist17 = __commonJS({
       }
     });
     var agent_kernel_exports = {};
-    __export2(agent_kernel_exports, {
+    __export(agent_kernel_exports, {
       AgentKernel: () => AgentKernel,
       CHAT_SYSTEM_PROMPT: () => CHAT_SYSTEM_PROMPT
     });
@@ -32175,7 +32170,7 @@ var require_dist17 = __commonJS({
       }
     });
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       ALL_TOOL_CAPABILITIES: () => ALL_TOOL_CAPABILITIES,
       AgentKernel: () => AgentKernel,
       AgentOrchestrator: () => AgentOrchestrator2,
@@ -32207,7 +32202,7 @@ var require_dist17 = __commonJS({
       toolAllowedByContract: () => toolAllowedByContract,
       validateTaskContract: () => validateTaskContract
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var ALL_TOOL_CAPABILITIES = ["read", "write", "execute", "network"];
     function permissionsFromContract(contract) {
       const capabilities = {};
@@ -33574,13 +33569,13 @@ Please implement targeted fixes to resolve this failure.`
                   }
                 }
               } else {
-                const stop = describeVerificationStop(lastVerification);
-                const errSummary = stop.message;
+                const stop2 = describeVerificationStop(lastVerification);
+                const errSummary = stop2.message;
                 this.transition(ctx, "FAILED", errSummary);
                 ctx.onEvent({
                   type: "task.failed",
                   error: errSummary,
-                  payload: stop,
+                  payload: stop2,
                   eventId: `evt-${Date.now()}`,
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
@@ -34521,7 +34516,7 @@ var require_dist18 = __commonJS({
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -34541,9 +34536,9 @@ var require_dist18 = __commonJS({
       isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
       mod
     ));
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       MemoryEngine: () => MemoryEngine2,
       MemoryFreshnessManager: () => MemoryFreshnessManager,
       MemoryRanker: () => MemoryRanker,
@@ -34552,7 +34547,7 @@ var require_dist18 = __commonJS({
       MemoryStorage: () => MemoryStorage,
       MemoryTrustManager: () => MemoryTrustManager
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var MemorySanitizer = class {
       static SECRET_PATTERNS = [
         {
@@ -35044,7 +35039,7 @@ var require_dist19 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -35056,14 +35051,14 @@ var require_dist19 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       NVIDIA_MODELS: () => NVIDIA_MODELS,
       NvidiaModelCatalog: () => NvidiaModelCatalog2,
       NvidiaProvider: () => NvidiaProvider2
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_shared2 = require_dist();
     var import_shared = require_dist();
     var NVIDIA_MODELS = [
@@ -35741,7 +35736,7 @@ var require_dist20 = __commonJS({
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __getProtoOf2 = Object.getPrototypeOf;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -35761,9 +35756,9 @@ var require_dist20 = __commonJS({
       isNodeMode || !mod || !mod.__esModule ? __defProp2(target, "default", { value: mod, enumerable: true }) : target,
       mod
     ));
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       LAST_CHANGE_DIFF_CHAR_BUDGET: () => LAST_CHANGE_DIFF_CHAR_BUDGET,
       MAX_DIFF_CHARS_PER_FILE: () => MAX_DIFF_CHARS_PER_FILE,
       MAX_FINAL_TEXT_CHARS: () => MAX_FINAL_TEXT_CHARS,
@@ -35784,7 +35779,7 @@ var require_dist20 = __commonJS({
       relativePath: () => relativePath3,
       sessionFilePath: () => sessionFilePath
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_node_fs2 = __toESM2(require("fs"));
     var import_node_path2 = __toESM2(require("path"));
     var import_node_os = __toESM2(require("os"));
@@ -62874,12 +62869,12 @@ var require_utils3 = __commonJS({
         uriTokens.push(host);
       }
       if (typeof component.port === "number" || typeof component.port === "string") {
-        const port = String(component.port);
-        if (!isPort(port)) {
+        const port2 = String(component.port);
+        if (!isPort(port2)) {
           throw new TypeError("URI port is malformed.");
         }
         uriTokens.push(":");
-        uriTokens.push(port);
+        uriTokens.push(port2);
       }
       return uriTokens.length ? uriTokens.join("") : void 0;
     }
@@ -69942,7 +69937,7 @@ var require_dist23 = __commonJS({
     var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
     var __getOwnPropNames2 = Object.getOwnPropertyNames;
     var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export2 = (target, all) => {
+    var __export = (target, all) => {
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
@@ -69954,9 +69949,9 @@ var require_dist23 = __commonJS({
       }
       return to;
     };
-    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
-    __export2(index_exports, {
+    __export(index_exports, {
       MAX_RESULT_CHARS: () => MAX_RESULT_CHARS,
       MAX_TOOL_NAME: () => MAX_TOOL_NAME,
       McpManager: () => McpManager2,
@@ -69965,7 +69960,7 @@ var require_dist23 = __commonJS({
       mcpToolName: () => mcpToolName,
       resultText: () => resultText
     });
-    module2.exports = __toCommonJS2(index_exports);
+    module2.exports = __toCommonJS(index_exports);
     var import_node_crypto2 = require("crypto");
     var MAX_TOOL_NAME = 64;
     var slug = (s) => s.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_{3,}/g, "__") || "x";
@@ -70196,32 +70191,6 @@ var require_dist23 = __commonJS({
 });
 
 // src/server.ts
-var server_exports = {};
-__export(server_exports, {
-  AUTH_HEADER: () => AUTH_HEADER,
-  AUTH_TOKEN_HEADER: () => AUTH_TOKEN_HEADER,
-  DEFAULT_AGENT_LIMITS: () => DEFAULT_AGENT_LIMITS,
-  DEFAULT_ALLOWED_ORIGIN: () => DEFAULT_ALLOWED_ORIGIN,
-  LOOPBACK_HOST: () => LOOPBACK_HOST,
-  asyncRoute: () => asyncRoute,
-  createAuthMiddleware: () => createAuthMiddleware,
-  createLoopbackGuard: () => createLoopbackGuard,
-  createRuntimeApp: () => createRuntimeApp,
-  createToolRegistry: () => createToolRegistry,
-  default: () => server_default,
-  defaultProviderFactory: () => defaultProviderFactory,
-  extractPresentedToken: () => extractPresentedToken,
-  generateRuntimeToken: () => generateRuntimeToken,
-  isLoopbackAddress: () => isLoopbackAddress,
-  jsonErrorHandler: () => jsonErrorHandler,
-  parseMcpServer: () => parseMcpServer,
-  resolveTaskLimits: () => resolveTaskLimits,
-  resolveWorkspaceRoot: () => resolveWorkspaceRoot,
-  safeEqual: () => safeEqual,
-  selectProvider: () => selectProvider,
-  startRuntimeServer: () => startRuntimeServer
-});
-module.exports = __toCommonJS(server_exports);
 var import_express = __toESM(require_express2());
 var import_crypto = require("crypto");
 var import_cors = __toESM(require_lib3());
@@ -70670,9 +70639,9 @@ function jsonErrorHandler(err, _req, res, _next) {
   }
   res.status(500).json({ error: "INTERNAL_ERROR", code: "INTERNAL_ERROR", message });
 }
-function startRuntimeServer(app2, port, host = LOOPBACK_HOST) {
+function startRuntimeServer(app2, port2, host = LOOPBACK_HOST) {
   return new Promise((resolvePromise, reject) => {
-    const server = app2.listen(Number(port), host, () => resolvePromise(server));
+    const server = app2.listen(Number(port2), host, () => resolvePromise(server));
     server.once("error", reject);
   });
 }
@@ -71616,53 +71585,25 @@ function createRuntimeApp(options = {}) {
   app2.use(jsonErrorHandler);
   return app2;
 }
+
+// src/main.ts
 function resolveStartupToken() {
   const fromEnv = process.env.COMU_RUNTIME_TOKEN?.trim();
   if (fromEnv) return fromEnv;
-  if (require.main === module) {
-    const generated = generateRuntimeToken();
-    console.log(`[COMU] COMU_RUNTIME_TOKEN not set; generated session token: ${generated}`);
-    return generated;
-  }
-  return void 0;
+  const generated = generateRuntimeToken();
+  console.log(`[COMU] COMU_RUNTIME_TOKEN not set; generated session token: ${generated}`);
+  return generated;
 }
 var app = createRuntimeApp({ authToken: resolveStartupToken() });
-if (require.main === module) {
-  const stop = () => {
-    void app.locals.mcp?.closeAll().finally(() => process.exit(0));
-  };
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
-  const port = process.env.PORT || 3456;
-  startRuntimeServer(app, port).then(() => console.log(`Agent runtime server listening on http://${LOOPBACK_HOST}:${port} (loopback only, token required)`)).catch((err) => {
-    console.error(`[COMU] Failed to bind runtime on ${LOOPBACK_HOST}:${port}: ${err?.message || err}`);
-    process.exit(1);
-  });
-}
-var server_default = app;
-// Annotate the CommonJS export names for ESM import in node:
-0 && (module.exports = {
-  AUTH_HEADER,
-  AUTH_TOKEN_HEADER,
-  DEFAULT_AGENT_LIMITS,
-  DEFAULT_ALLOWED_ORIGIN,
-  LOOPBACK_HOST,
-  asyncRoute,
-  createAuthMiddleware,
-  createLoopbackGuard,
-  createRuntimeApp,
-  createToolRegistry,
-  defaultProviderFactory,
-  extractPresentedToken,
-  generateRuntimeToken,
-  isLoopbackAddress,
-  jsonErrorHandler,
-  parseMcpServer,
-  resolveTaskLimits,
-  resolveWorkspaceRoot,
-  safeEqual,
-  selectProvider,
-  startRuntimeServer
+var stop = () => {
+  void app.locals.mcp?.closeAll().finally(() => process.exit(0));
+};
+process.once("SIGTERM", stop);
+process.once("SIGINT", stop);
+var port = process.env.PORT || 3456;
+startRuntimeServer(app, port).then(() => console.log(`Agent runtime server listening on http://${LOOPBACK_HOST}:${port} (loopback only, token required)`)).catch((err) => {
+  console.error(`[COMU] Failed to bind runtime on ${LOOPBACK_HOST}:${port}: ${err?.message || err}`);
+  process.exit(1);
 });
 /*! Bundled license information:
 
