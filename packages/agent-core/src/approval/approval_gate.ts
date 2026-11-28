@@ -59,6 +59,7 @@ const SHORT_COMMAND_ARGS = 6;
 /** How a non-exact edit match is described to the person approving it. */
 const ADAPTED: Record<string, string> = {
   "line-endings": "with line endings converted",
+  typography: "reading typographic quotes and dashes as plain ones",
   "trailing-ws": "ignoring trailing whitespace",
   indentation: "re-indented to match the file",
   whitespace: "ignoring whitespace inside lines"

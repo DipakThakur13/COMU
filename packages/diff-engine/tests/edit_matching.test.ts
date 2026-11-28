@@ -19,6 +19,14 @@ describe("applyEdit: strategy cascade", () => {
     expect(r.content).toBe("first\r\nsecond\r\nline three\r\n");
   });
 
+  it("reads typographic quotes and dashes in the file as the plain ones the model wrote", () => {
+    const file = "const msg = \u201CIt\u2019s done \u2013 ship it\u201D;\nconst other = \u201Ckeep\u201D;\n";
+    const r = applyEdit(file, { oldText: 'const msg = "It\'s done - ship it";', newText: 'const msg = "Done";' });
+    expect(r.strategy).toBe("typography");
+    // Only the matched region changes; the rest of the file keeps its typographic quotes.
+    expect(r.content).toBe('const msg = "Done";\nconst other = \u201Ckeep\u201D;\n');
+  });
+
   it("ignores trailing whitespace the model dropped", () => {
     const file = "function f() {   \n  return 1;\t\n}\n";
     const r = applyEdit(file, { oldText: "function f() {\n  return 1;\n}", newText: "function f() {\n  return 2;\n}" });

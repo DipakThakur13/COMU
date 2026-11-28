@@ -10,6 +10,7 @@
  *
  *   exact          byte-for-byte
  *   line-endings   the same, after converting the edit to the file's line endings
+ *   typography     curly quotes, en/em dashes and non-breaking spaces read as their ASCII forms
  *   trailing-ws    whole lines, ignoring trailing whitespace
  *   indentation    whole lines shifted by one uniform indent (relative indentation must agree)
  *   whitespace     whole lines, with runs of whitespace inside a line collapsed
@@ -22,7 +23,7 @@
  * model's next attempt is a correction rather than a guess.
  */
 
-export type MatchStrategy = "exact" | "line-endings" | "trailing-ws" | "indentation" | "whitespace";
+export type MatchStrategy = "exact" | "line-endings" | "typography" | "trailing-ws" | "indentation" | "whitespace";
 
 export interface EditSpec {
   oldText: string;
@@ -73,6 +74,7 @@ export function applyEdit(content: string, edit: EditSpec): AppliedEdit {
   const strategies: Array<[MatchStrategy, () => Region[]]> = [
     ["exact", () => exactRegions(content, edit.oldText, edit.newText)],
     ["line-endings", () => lineEndingRegions(content, edit, eol)],
+    ["typography", () => typographyRegions(content, edit, eol)],
     ["trailing-ws", () => lineRegions(content, edit, eol, sameIgnoringTrailing)],
     ["indentation", () => lineRegions(content, edit, eol, null)],
     ["whitespace", () => lineRegions(content, edit, eol, sameCollapsed)]
@@ -103,6 +105,8 @@ function describe(strategy: MatchStrategy): string {
   switch (strategy) {
     case "line-endings":
       return "with line endings normalised";
+    case "typography":
+      return "with typographic quotes and dashes read as plain ones";
     case "trailing-ws":
       return "ignoring trailing whitespace";
     case "indentation":
@@ -147,6 +151,27 @@ function lineEndingRegions(content: string, edit: EditSpec, eol: string): Region
   const oldText = toEol(edit.oldText);
   if (oldText === edit.oldText) return [];
   return exactRegions(content, oldText, toEol(edit.newText));
+}
+
+/**
+ * One character for one character, so an offset in the folded text is the same offset in the
+ * original, and only the region that matched is replaced: the rest of the file keeps its quotes.
+ */
+const TYPOGRAPHIC: Record<string, string> = {
+  "\u2018": "'", "\u2019": "'", "\u201A": "'", "\u2032": "'",
+  "\u201C": '"', "\u201D": '"', "\u201E": '"', "\u2033": '"',
+  "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+  "\u00A0": " ", "\u2007": " ", "\u202F": " "
+};
+const TYPOGRAPHIC_RE = new RegExp(`[${Object.keys(TYPOGRAPHIC).join("")}]`, "g");
+const foldTypography = (s: string) => s.replace(TYPOGRAPHIC_RE, c => TYPOGRAPHIC[c]);
+
+function typographyRegions(content: string, edit: EditSpec, eol: string): Region[] {
+  const toEol = (s: string) => s.replace(/\r?\n/g, eol);
+  const folded = foldTypography(content);
+  const oldText = foldTypography(toEol(edit.oldText));
+  if (folded === content && oldText === toEol(edit.oldText)) return [];
+  return exactRegions(folded, oldText, toEol(edit.newText));
 }
 
 // ── Whole-line strategies ────────────────────────────────────────────────────
