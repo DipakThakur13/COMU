@@ -34,7 +34,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var require_depd = __commonJS({
   "../../node_modules/.pnpm/depd@2.0.0/node_modules/depd/index.js"(exports2, module2) {
     "use strict";
-    var relative = require("path").relative;
+    var relative2 = require("path").relative;
     module2.exports = depd;
     var basePath = process.cwd();
     function containsNamespace(str, namespace) {
@@ -226,7 +226,7 @@ var require_depd = __commonJS({
       return formatted;
     }
     function formatLocation(callSite) {
-      return relative(basePath, callSite[0]) + ":" + callSite[1] + ":" + callSite[2];
+      return relative2(basePath, callSite[0]) + ":" + callSite[1] + ":" + callSite[2];
     }
     function getStack() {
       var limit = Error.stackTraceLimit;
@@ -21976,7 +21976,7 @@ var require_response = __commonJS({
     var encodeUrl = require_encodeurl();
     var escapeHtml = require_escape_html();
     var http = require("http");
-    var isAbsolute2 = require_utils2().isAbsolute;
+    var isAbsolute3 = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
     var path = require("path");
     var statuses = require_statuses();
@@ -22182,7 +22182,7 @@ var require_response = __commonJS({
         done = options;
         opts = {};
       }
-      if (!opts.root && !isAbsolute2(path2)) {
+      if (!opts.root && !isAbsolute3(path2)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
       var pathname = encodeURI(path2);
@@ -31279,7 +31279,7 @@ var require_dist17 = __commonJS({
     function readAll(root, names) {
       const out = [];
       for (const name of names) {
-        const full = (0, import_node_path.join)(root, name);
+        const full = (0, import_node_path2.join)(root, name);
         try {
           const st = (0, import_node_fs2.statSync)(full);
           if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
@@ -31302,7 +31302,7 @@ var require_dist17 = __commonJS({
       return { id: "project-rules", text: lines.join("\n"), evictable: false };
     }
     var import_node_fs2;
-    var import_node_path;
+    var import_node_path2;
     var PRIMARY;
     var FALLBACK;
     var MAX_RULES_CHARS;
@@ -31311,7 +31311,7 @@ var require_dist17 = __commonJS({
       "src/project_rules.ts"() {
         "use strict";
         import_node_fs2 = require("fs");
-        import_node_path = require("path");
+        import_node_path2 = require("path");
         PRIMARY = ["COMU.md", "AGENTS.md"];
         FALLBACK = ["CLAUDE.md"];
         MAX_RULES_CHARS = 16e3;
@@ -31432,7 +31432,7 @@ var require_dist17 = __commonJS({
           },
           {
             names: ["edit_file", "write_file", "create_file"],
-            guide: "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs."
+            guide: "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs. When COMU runs in an editor, the result of a change may list the problems the editor's language services report in that file: fix the ones your change introduced before moving on."
           },
           {
             names: ["run_tests", "run_typecheck", "run_build", "run_linter"],
@@ -32181,15 +32181,19 @@ var require_dist17 = __commonJS({
       INTENT_CLASSIFIER_SYSTEM_PROMPT: () => INTENT_CLASSIFIER_SYSTEM_PROMPT,
       IntentRouter: () => IntentRouter,
       InteractionManager: () => InteractionManager2,
+      MAX_LISTED_DIAGNOSTICS: () => MAX_LISTED_DIAGNOSTICS,
       MAX_RULES_CHARS: () => MAX_RULES_CHARS,
       ModelIntentClassifier: () => ModelIntentClassifier,
       SubagentManager: () => SubagentManager2,
       buildTaskSystemPrompt: () => buildTaskSystemPrompt,
       buildTaskSystemPromptSections: () => buildTaskSystemPromptSections,
+      compareDiagnostics: () => compareDiagnostics,
+      describeDiagnostics: () => describeDiagnostics,
       describeToolTarget: () => describeToolTarget,
       formatStepSummary: () => formatStepSummary,
       joinSections: () => joinSections,
       loadProjectRules: () => loadProjectRules,
+      orderForReading: () => orderForReading,
       permissionsFromContract: () => permissionsFromContract,
       projectRulesSection: () => projectRulesSection,
       sessionHistory: () => sessionHistory,
@@ -32912,8 +32916,52 @@ var require_dist17 = __commonJS({
     var import_context_engine = require_dist16();
     init_system_prompt();
     init_project_rules();
+    var MAX_LISTED_DIAGNOSTICS = 15;
+    var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
+    function compareDiagnostics(before, after) {
+      const remaining = /* @__PURE__ */ new Map();
+      for (const d of before ?? []) remaining.set(keyOf(d), (remaining.get(keyOf(d)) ?? 0) + 1);
+      const known = before !== void 0;
+      return after.map((d) => {
+        const key = keyOf(d);
+        const left = remaining.get(key) ?? 0;
+        if (known && left > 0) {
+          remaining.set(key, left - 1);
+          return { ...d, introduced: false };
+        }
+        return { ...d, introduced: true };
+      });
+    }
+    function orderForReading(items) {
+      return [...items].sort(
+        (a, b) => Number(b.introduced) - Number(a.introduced) || (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1) || a.line - b.line || a.column - b.column
+      );
+    }
+    function plural(n, word) {
+      return `${n} ${word}${n === 1 ? "" : "s"}`;
+    }
+    function describeDiagnostics(path, items) {
+      if (items.length === 0) return `VS Code reports no problems in ${path} after this change.`;
+      const introduced = items.filter((d) => d.introduced).length;
+      const errors = items.filter((d) => d.severity === "error").length;
+      const warnings = items.length - errors;
+      const counts = [errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(" and ");
+      const lines = [
+        `VS Code reports ${counts} in ${path} after this change${introduced < items.length ? `, ${introduced} of them new` : ""}:`
+      ];
+      const listed = orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS);
+      for (const d of listed) {
+        const origin = d.source ? `${d.source}${d.code ? `(${d.code})` : ""}` : d.code ?? "";
+        lines.push(`- ${d.severity}, line ${d.line}:${d.column}${origin ? `, ${origin}` : ""}: ${d.message.trim()}${d.introduced ? "" : " (already there before this change)"}`);
+      }
+      if (items.length > listed.length) lines.push(`- and ${items.length - listed.length} more.`);
+      lines.push(
+        introduced > 0 ? "Fix the problems this change introduced before you finish. Leave the ones that were already there unless the task is about them." : "None of these is new: they were there before this change."
+      );
+      return lines.join("\n");
+    }
     var import_node_fs22 = require("fs");
-    var import_node_path2 = require("path");
+    var import_node_path22 = require("path");
     var MAX_TOOL_TARGET_CHARS = 160;
     function spokenText(text) {
       const clean = text?.replace(/<(think|thought)>[\s\S]*?<\/\1>/gi, "").trim();
@@ -33063,6 +33111,7 @@ var require_dist17 = __commonJS({
           userPrompt: ctx.userPrompt,
           session: ctx.session,
           checkpoint: ctx.checkpoint,
+          diagnostics: ctx.diagnostics,
           workspaceRoot: ctx.workspaceRoot,
           workspaceId: ctx.workspaceId,
           limits: ctx.limits,
@@ -33737,6 +33786,8 @@ Please implement targeted fixes to resolve this failure.`
                 let baselineContent;
                 let baselineHash;
                 let baselineExists = false;
+                const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : void 0;
+                let diagnosticsNote;
                 if (isMutating) {
                   const targetPath = tc.arguments.path;
                   const existingRecord = changeSet.changes.get(targetPath);
@@ -33750,7 +33801,7 @@ Please implement targeted fixes to resolve this failure.`
                       baselineExists = false;
                     }
                     if (ctx.checkpoint && typeof targetPath === "string") {
-                      const existed = baselineExists || (0, import_node_fs22.existsSync)((0, import_node_path2.resolve)(ctx.workspaceRoot, targetPath));
+                      const existed = baselineExists || (0, import_node_fs22.existsSync)((0, import_node_path22.resolve)(ctx.workspaceRoot, targetPath));
                       ctx.checkpoint({
                         path: targetPath,
                         existed,
@@ -33900,15 +33951,40 @@ Please implement targeted fixes to resolve this failure.`
                       operation,
                       additions: counts.additions,
                       deletions: counts.deletions,
+                      ...finalHash ? { hash: finalHash } : {},
                       eventId: `evt-${Date.now()}`,
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
+                    if (ctx.diagnostics) {
+                      const after = await ctx.diagnostics.afterWrite(targetPath, finalHash, ctx.abortSignal);
+                      if (after) {
+                        const items = compareDiagnostics(diagnosticsBefore, after);
+                        diagnosticsNote = describeDiagnostics(targetPath, items);
+                        if (items.length > 0) {
+                          const errors = items.filter((d) => d.severity === "error").length;
+                          ctx.onEvent({
+                            type: "diagnostics.reported",
+                            path: targetPath,
+                            errors,
+                            warnings: items.length - errors,
+                            introduced: items.filter((d) => d.introduced).length,
+                            items: orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS),
+                            eventId: `evt-${Date.now()}-diag`,
+                            taskId: ctx.taskId,
+                            timestamp: (/* @__PURE__ */ new Date()).toISOString()
+                          });
+                        }
+                      }
+                    }
                   }
                 } else if (toolError) {
                   throw toolError;
                 }
                 toolResultStr = typeof result === "string" ? result : JSON.stringify(result);
+                if (diagnosticsNote) toolResultStr = `${toolResultStr}
+
+${diagnosticsNote}`;
               }
               ctx.onEvent({
                 type: "tool.completed",
@@ -34650,7 +34726,7 @@ var require_dist18 = __commonJS({
       }
     };
     var import_node_fs2 = __toESM2(require("fs"));
-    var import_node_path = __toESM2(require("path"));
+    var import_node_path2 = __toESM2(require("path"));
     var import_node_os = __toESM2(require("os"));
     var import_node_crypto2 = __toESM2(require("crypto"));
     var MemoryStorage = class {
@@ -34662,18 +34738,18 @@ var require_dist18 = __commonJS({
           const platform = import_node_os.default.platform();
           let appDataDir;
           if (platform === "win32") {
-            appDataDir = process.env.LOCALAPPDATA || process.env.APPDATA || import_node_path.default.join(import_node_os.default.homedir(), "AppData", "Local");
+            appDataDir = process.env.LOCALAPPDATA || process.env.APPDATA || import_node_path2.default.join(import_node_os.default.homedir(), "AppData", "Local");
           } else if (platform === "darwin") {
-            appDataDir = import_node_path.default.join(import_node_os.default.homedir(), "Library", "Application Support");
+            appDataDir = import_node_path2.default.join(import_node_os.default.homedir(), "Library", "Application Support");
           } else {
-            appDataDir = process.env.XDG_DATA_HOME || import_node_path.default.join(import_node_os.default.homedir(), ".local", "share");
+            appDataDir = process.env.XDG_DATA_HOME || import_node_path2.default.join(import_node_os.default.homedir(), ".local", "share");
           }
-          this.baseDir = import_node_path.default.join(appDataDir, "comu", "workspaces");
+          this.baseDir = import_node_path2.default.join(appDataDir, "comu", "workspaces");
         }
       }
       getWorkspaceMemoryDir(workspaceId) {
         const safeWorkspaceKey = import_node_crypto2.default.createHash("sha256").update(workspaceId || "default").digest("hex").substring(0, 16);
-        return import_node_path.default.join(this.baseDir, safeWorkspaceKey, "memory");
+        return import_node_path2.default.join(this.baseDir, safeWorkspaceKey, "memory");
       }
       ensureDir(dirPath) {
         if (!import_node_fs2.default.existsSync(dirPath)) {
@@ -34681,14 +34757,14 @@ var require_dist18 = __commonJS({
         }
       }
       atomicWriteFile(filePath, content) {
-        this.ensureDir(import_node_path.default.dirname(filePath));
+        this.ensureDir(import_node_path2.default.dirname(filePath));
         const tempPath = `${filePath}.${Date.now()}.${Math.random().toString(36).substring(2)}.tmp`;
         import_node_fs2.default.writeFileSync(tempPath, content, "utf8");
         import_node_fs2.default.renameSync(tempPath, filePath);
       }
       loadEntries(workspaceId, filename) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
-        const filePath = import_node_path.default.join(memoryDir, filename);
+        const filePath = import_node_path2.default.join(memoryDir, filename);
         if (!import_node_fs2.default.existsSync(filePath)) {
           return [];
         }
@@ -34709,21 +34785,21 @@ var require_dist18 = __commonJS({
       }
       saveEntries(workspaceId, filename, entries) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
-        const filePath = import_node_path.default.join(memoryDir, filename);
+        const filePath = import_node_path2.default.join(memoryDir, filename);
         const content = JSON.stringify(entries, null, 2);
         this.atomicWriteFile(filePath, content);
       }
       appendEpisode(workspaceId, episode) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
         this.ensureDir(memoryDir);
-        const filePath = import_node_path.default.join(memoryDir, "episodes.jsonl");
+        const filePath = import_node_path2.default.join(memoryDir, "episodes.jsonl");
         const line = `${JSON.stringify(episode)}
 `;
         import_node_fs2.default.appendFileSync(filePath, line, "utf8");
       }
       loadEpisodes(workspaceId) {
         const memoryDir = this.getWorkspaceMemoryDir(workspaceId);
-        const filePath = import_node_path.default.join(memoryDir, "episodes.jsonl");
+        const filePath = import_node_path2.default.join(memoryDir, "episodes.jsonl");
         if (!import_node_fs2.default.existsSync(filePath)) {
           return [];
         }
@@ -35684,7 +35760,7 @@ var require_dist20 = __commonJS({
     });
     module2.exports = __toCommonJS2(index_exports);
     var import_node_fs2 = __toESM2(require("fs"));
-    var import_node_path = __toESM2(require("path"));
+    var import_node_path2 = __toESM2(require("path"));
     var import_node_os = __toESM2(require("os"));
     var import_node_crypto2 = __toESM2(require("crypto"));
     var MAX_SESSION_BYTES = 1e6;
@@ -35698,21 +35774,21 @@ var require_dist20 = __commonJS({
       const platform = import_node_os.default.platform();
       let appDataDir;
       if (platform === "win32") {
-        appDataDir = process.env.LOCALAPPDATA || process.env.APPDATA || import_node_path.default.join(import_node_os.default.homedir(), "AppData", "Local");
+        appDataDir = process.env.LOCALAPPDATA || process.env.APPDATA || import_node_path2.default.join(import_node_os.default.homedir(), "AppData", "Local");
       } else if (platform === "darwin") {
-        appDataDir = import_node_path.default.join(import_node_os.default.homedir(), "Library", "Application Support");
+        appDataDir = import_node_path2.default.join(import_node_os.default.homedir(), "Library", "Application Support");
       } else {
-        appDataDir = process.env.XDG_DATA_HOME || import_node_path.default.join(import_node_os.default.homedir(), ".local", "share");
+        appDataDir = process.env.XDG_DATA_HOME || import_node_path2.default.join(import_node_os.default.homedir(), ".local", "share");
       }
-      return import_node_path.default.join(appDataDir, "comu", "workspaces");
+      return import_node_path2.default.join(appDataDir, "comu", "workspaces");
     }
     function normaliseRoot(workspaceRoot) {
-      const resolved = import_node_path.default.resolve(workspaceRoot);
+      const resolved = import_node_path2.default.resolve(workspaceRoot);
       return import_node_os.default.platform() === "win32" ? resolved.toLowerCase() : resolved;
     }
     function sessionFilePath(workspaceRoot, options = {}) {
       const key = import_node_crypto2.default.createHash("sha256").update(normaliseRoot(workspaceRoot)).digest("hex").substring(0, 16);
-      return import_node_path.default.join(options.baseDir ?? defaultBaseDir(), key, "session.json");
+      return import_node_path2.default.join(options.baseDir ?? defaultBaseDir(), key, "session.json");
     }
     function emptyWorkingState() {
       return { goal: "", filesRead: [], filesChanged: [], decisions: [], openQuestions: [], verification: [] };
@@ -35813,7 +35889,7 @@ var require_dist20 = __commonJS({
       }
     }
     function writeSession(file, session) {
-      import_node_fs2.default.mkdirSync(import_node_path.default.dirname(file), { recursive: true, mode: 448 });
+      import_node_fs2.default.mkdirSync(import_node_path2.default.dirname(file), { recursive: true, mode: 448 });
       const temp = `${file}.${process.pid}.${import_node_crypto2.default.randomBytes(4).toString("hex")}.tmp`;
       import_node_fs2.default.writeFileSync(temp, `${JSON.stringify(session, null, 2)}
 `, { encoding: "utf8", mode: 384 });
@@ -35931,8 +36007,8 @@ var require_dist20 = __commonJS({
       return session;
     }
     function relativePath3(workspaceRoot, filePath) {
-      const absolute = import_node_path.default.isAbsolute(filePath) ? filePath : import_node_path.default.join(workspaceRoot, filePath);
-      return import_node_path.default.relative(workspaceRoot, absolute).split(import_node_path.default.sep).join("/");
+      const absolute = import_node_path2.default.isAbsolute(filePath) ? filePath : import_node_path2.default.join(workspaceRoot, filePath);
+      return import_node_path2.default.relative(workspaceRoot, absolute).split(import_node_path2.default.sep).join("/");
     }
     var RECENT_HISTORY_CHAR_BUDGET = 24e3;
     var LAST_CHANGE_DIFF_CHAR_BUDGET = 12e3;
@@ -36079,10 +36155,10 @@ function chooseTurn(session, taskId) {
   const turn = [...session.turns].reverse().find((t) => t.changes.length > 0 && !t.undone);
   return turn ? { turn } : { code: "NOTHING_TO_UNDO", reason: "No turn in this session has changes left to undo." };
 }
-function readWorkspaceFile(workspaceRoot, relative) {
+function readWorkspaceFile(workspaceRoot, relative2) {
   let absolute;
   try {
-    absolute = (0, import_tool_filesystem.resolveAndVerifyPath)(relative, workspaceRoot);
+    absolute = (0, import_tool_filesystem.resolveAndVerifyPath)(relative2, workspaceRoot);
   } catch (e) {
     return { exists: false, error: e?.message || "outside the workspace" };
   }
@@ -36199,6 +36275,107 @@ function executeUndo(workspaceRoot, plan) {
     path: file.path,
     action: file.action === "restore" ? "restored" : file.action === "delete" ? "deleted" : "absent"
   }));
+}
+
+// src/diagnostics_hub.ts
+var import_node_path = require("path");
+var MAX_FILES_PER_REPORT = 500;
+var MAX_DIAGNOSTICS_PER_FILE = 100;
+var MAX_MESSAGE_CHARS = 1e3;
+var DiagnosticsHub = class {
+  workspaces = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Set();
+  firstReportTimeoutMs;
+  settleMs;
+  constructor(options = {}) {
+    this.firstReportTimeoutMs = options.firstReportTimeoutMs ?? 4e3;
+    this.settleMs = options.settleMs ?? 400;
+  }
+  /** Whether an editor has reported for this workspace, and so will answer for its files. */
+  isLive(root) {
+    return this.workspaces.has(root);
+  }
+  report(root, files) {
+    let workspace = this.workspaces.get(root);
+    if (!workspace) {
+      workspace = /* @__PURE__ */ new Map();
+      this.workspaces.set(root, workspace);
+    }
+    const now = Date.now();
+    for (const file of files.slice(0, MAX_FILES_PER_REPORT)) {
+      const path = normalisePath(root, file.path);
+      if (!path) continue;
+      workspace.set(path, {
+        at: now,
+        ...file.contentHash ? { contentHash: file.contentHash } : {},
+        diagnostics: sanitise(file.diagnostics)
+      });
+      for (const listener of this.listeners) listener(root, path);
+    }
+  }
+  /** The source a task in this workspace reads, or undefined when no editor is reporting for it. */
+  sourceFor(root) {
+    if (!this.isLive(root)) return void 0;
+    return {
+      current: (path) => this.workspaces.get(root)?.get(normalisePath(root, path))?.diagnostics,
+      afterWrite: (path, contentHash, signal) => this.waitFor(root, normalisePath(root, path), contentHash, signal)
+    };
+  }
+  waitFor(root, path, contentHash, signal) {
+    if (!contentHash || !path || signal?.aborted) return Promise.resolve(void 0);
+    return new Promise((resolve2) => {
+      let latest;
+      let settle;
+      const finish = () => {
+        clearTimeout(deadline);
+        if (settle) clearTimeout(settle);
+        this.listeners.delete(listener);
+        signal?.removeEventListener("abort", onAbort);
+        resolve2(latest);
+      };
+      const check = () => {
+        const state = this.workspaces.get(root)?.get(path);
+        if (!state || state.contentHash !== contentHash) return;
+        latest = state.diagnostics;
+        if (settle) clearTimeout(settle);
+        settle = setTimeout(finish, this.settleMs);
+      };
+      const listener = (r, p) => {
+        if (r === root && p === path) check();
+      };
+      const onAbort = () => {
+        latest = void 0;
+        finish();
+      };
+      const deadline = setTimeout(finish, this.firstReportTimeoutMs);
+      this.listeners.add(listener);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      check();
+    });
+  }
+};
+function normalisePath(root, raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  const p = raw.trim();
+  const rel = (0, import_node_path.isAbsolute)(p) ? (0, import_node_path.relative)(root, p) : p;
+  const normal = import_node_path.posix.normalize(rel.split("\\").join("/")).replace(/^\.\//, "");
+  return normal.startsWith("../") || normal === ".." ? "" : normal;
+}
+function sanitise(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const d of list.slice(0, MAX_DIAGNOSTICS_PER_FILE)) {
+    if (!d || d.severity !== "error" && d.severity !== "warning" || typeof d.message !== "string") continue;
+    out.push({
+      severity: d.severity,
+      message: d.message.slice(0, MAX_MESSAGE_CHARS),
+      line: Number.isFinite(d.line) && d.line > 0 ? Math.floor(d.line) : 1,
+      column: Number.isFinite(d.column) && d.column > 0 ? Math.floor(d.column) : 1,
+      ...typeof d.source === "string" && d.source ? { source: d.source.slice(0, 40) } : {},
+      ...typeof d.code === "string" || typeof d.code === "number" ? { code: String(d.code).slice(0, 40) } : {}
+    });
+  }
+  return out;
 }
 
 // src/session_turns.ts
@@ -36529,6 +36706,7 @@ function createRuntimeApp(options = {}) {
   const taskChangeSets = /* @__PURE__ */ new Map();
   const taskControllers = /* @__PURE__ */ new Map();
   const finishedTasks = /* @__PURE__ */ new Set();
+  const diagnosticsHub = new DiagnosticsHub(options.diagnostics);
   const taskWorkspaces = /* @__PURE__ */ new Map();
   const sessionContextFor = (workspaceRoot) => {
     try {
@@ -36938,6 +37116,8 @@ function createRuntimeApp(options = {}) {
           session: sessionContextFor(workspaceRoot),
           // Written to the session before the write it precedes. A checkpoint that cannot be written
           // is logged and the change goes ahead: it is data for a later restore, not a gate.
+          // The editor's diagnostics after each write, when an editor is reporting for this workspace.
+          diagnostics: diagnosticsHub.sourceFor(workspaceRoot),
           checkpoint: (entry) => {
             try {
               (0, import_session_store2.recordCheckpoint)(workspaceRoot, taskId, { ...entry, path: (0, import_session_store2.relativePath)(workspaceRoot, entry.path) }, { baseDir: options.sessionStoreDir });
@@ -37209,6 +37389,18 @@ function createRuntimeApp(options = {}) {
       return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: false });
     }
     return res.json({ ok: true, taskId: plan.taskId, userMessage: plan.userMessage, files, recorded: true });
+  });
+  app2.post("/v1/workspace/diagnostics", (req, res) => {
+    const body = req.body || {};
+    const workspace = resolveWorkspaceRoot(body.workspace);
+    if (!workspace.ok) {
+      return res.status(400).json({ error: workspace.code, code: workspace.code, message: workspace.message });
+    }
+    if (!Array.isArray(body.files)) {
+      return res.status(400).json({ error: "INVALID_DIAGNOSTICS", code: "INVALID_DIAGNOSTICS", message: "files must be an array." });
+    }
+    diagnosticsHub.report(workspace.rootPath, body.files);
+    return res.status(204).end();
   });
   app2.get("/v1/tasks/:taskId/subagents", (req, res) => {
     const { taskId } = req.params;
