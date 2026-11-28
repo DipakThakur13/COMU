@@ -143,7 +143,11 @@
         },
         "comu.sandbox.mode": {
           "type": "string",
-          "enum": ["auto", "required", "off"],
+          "enum": [
+            "auto",
+            "required",
+            "off"
+          ],
           "enumDescriptions": [
             "Run commands in the operating system's sandbox when this machine has one (bubblewrap on Linux, Seatbelt on macOS), and unconfined when it does not.",
             "Run commands only in the sandbox: on a machine without one, commands are refused unless you approve running one outside it.",
@@ -222,7 +226,8 @@
     "@comu/provider-nvidia": "workspace:*",
     "eventsource-parser": "^4.1.0",
     "@comu/ui-state": "workspace:*",
-    "@comu/session-store": "workspace:*"
+    "@comu/session-store": "workspace:*",
+    "@comu/mcp-config": "workspace:*"
   },
   "devDependencies": {
     "@types/glob": "^9.0.0",

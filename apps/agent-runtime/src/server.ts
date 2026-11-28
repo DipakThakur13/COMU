@@ -439,13 +439,19 @@ export function parseMcpServer(raw: any): McpServerConfig | string {
     if (raw.args !== undefined && (!Array.isArray(raw.args) || raw.args.some((a: unknown) => typeof a !== 'string'))) {
       return `Server "${name}": args must be a list of strings.`;
     }
+    if (raw.scope !== undefined && raw.scope !== 'user' && raw.scope !== 'workspace') return `Server "${name}": scope must be "user" or "workspace".`;
+    if (raw.sandbox !== undefined && typeof raw.sandbox !== 'boolean') return `Server "${name}": sandbox must be true or false.`;
+    if (raw.network !== undefined && typeof raw.network !== 'boolean') return `Server "${name}": network must be true or false.`;
     return {
       name,
       type: 'stdio',
       command: raw.command,
       ...(raw.args ? { args: raw.args } : {}),
       ...(stringRecord(raw.env) ? { env: stringRecord(raw.env) } : {}),
-      ...(typeof raw.cwd === 'string' && isAbsolute(raw.cwd) ? { cwd: raw.cwd } : {})
+      ...(typeof raw.cwd === 'string' && isAbsolute(raw.cwd) ? { cwd: raw.cwd } : {}),
+      ...(raw.scope ? { scope: raw.scope } : {}),
+      ...(typeof raw.sandbox === 'boolean' ? { sandbox: raw.sandbox } : {}),
+      ...(typeof raw.network === 'boolean' ? { network: raw.network } : {})
     };
   }
   if (raw.type === 'http') {
@@ -1392,7 +1398,13 @@ app.post('/v1/config/mcp', asyncRoute(async (req, res) => {
     }
     configs.push(parsed);
   }
-  return res.json({ servers: await mcp.configure(configs) });
+  // How stdio servers are confined: the same modes as tasks' commands, the workspace folders they
+  // may write, and COMU's own data hidden from them.
+  const sandbox = resolveSandboxRequest(req.body?.sandbox, options.sandbox);
+  if (!sandbox.ok) return res.status(400).json({ error: 'INVALID_SANDBOX', code: 'INVALID_SANDBOX', message: sandbox.message });
+  const roots = Array.isArray(req.body?.workspaceRoots) ? req.body.workspaceRoots.filter((r: unknown): r is string => typeof r === 'string' && isAbsolute(r)) : [];
+  const hide = [dirname(defaultBaseDir()), ...(options.sessionStoreDir ? [options.sessionStoreDir] : [])];
+  return res.json({ servers: await mcp.configure(configs, { mode: sandbox.mode, workspaceRoots: roots, hide }) });
 }));
 
 app.get('/v1/mcp/servers', (req, res) => {

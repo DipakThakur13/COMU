@@ -256,7 +256,20 @@ export interface ChangeCreatedEvent extends AgentEventBase {
  * apps/vscode-extension/src/mcp).
  */
 export type McpServerConfig =
-  | { name: string; type: "stdio"; command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
+  | {
+      name: string;
+      type: "stdio";
+      command: string;
+      args?: string[];
+      env?: Record<string, string>;
+      cwd?: string;
+      /** Where it was declared: the person's own settings, or the workspace (the repository). */
+      scope?: "user" | "workspace";
+      /** false: run unconfined. Honoured only for a server in the person's own settings. */
+      sandbox?: boolean;
+      /** false: no network in its sandbox. Servers have the network by default: most bridge to one. */
+      network?: boolean;
+    }
   | { name: string; type: "http"; url: string; headers?: Record<string, string> };
 
 export interface McpServerStatus {
@@ -265,6 +278,10 @@ export interface McpServerStatus {
   status: "connecting" | "connected" | "failed";
   error?: string;
   tools: Array<{ name: string; title?: string; readOnly: boolean }>;
+  /** The sandbox a stdio server runs in, when it runs in one. */
+  sandbox?: "bubblewrap" | "seatbelt";
+  /** Why a stdio server runs unconfined, when it does. */
+  unconfined?: string;
 }
 
 /** Where a tool comes from, when it is not one of COMU's own. */

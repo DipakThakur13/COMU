@@ -5,6 +5,16 @@ const ROOT = '/work/repo';
 const ENV = { GITHUB_TOKEN: 'ghp_from_env' };
 
 describe('reading MCP server definitions', () => {
+    it('lets only the person\'s own servers leave the sandbox; any server may give up the network', () => {
+        const declared = { quiet: { command: 'node', args: ['s.js'], sandbox: false, network: false } };
+        const [own] = parseServersMap(declared, 'user', 'User settings', ROOT, ENV).servers;
+        expect(own.config).toMatchObject({ scope: 'user', sandbox: false, network: false });
+        const [theirs] = parseServersMap(declared, 'workspace', '.mcp.json', ROOT, ENV).servers;
+        expect(theirs.config).toMatchObject({ scope: 'workspace', network: false });
+        expect((theirs.config as any).sandbox).toBeUndefined();
+        expect(parseServersMap({ odd: { command: 'node', sandbox: 'no' } }, 'user', 'User settings', ROOT, ENV).problems[0]).toMatch(/sandbox setting that is not true or false/);
+    });
+
     it('reads .mcp.json (mcpServers) and infers the transport', () => {
         const { servers, problems } = parseConfigFile(
             JSON.stringify({ mcpServers: { tracker: { command: 'npx', args: ['-y', 'tracker-mcp'] }, docs: { url: 'https://docs.example.com/mcp' } } }),
@@ -14,7 +24,7 @@ describe('reading MCP server definitions', () => {
         );
         expect(problems).toEqual([]);
         expect(servers.map(s => s.config)).toEqual([
-            { name: 'tracker', type: 'stdio', command: 'npx', args: ['-y', 'tracker-mcp'], cwd: ROOT },
+            { name: 'tracker', type: 'stdio', command: 'npx', args: ['-y', 'tracker-mcp'], cwd: ROOT, scope: 'workspace' },
             { name: 'docs', type: 'http', url: 'https://docs.example.com/mcp' }
         ]);
         expect(servers.every(s => s.scope === 'workspace')).toBe(true);
@@ -41,7 +51,7 @@ describe('reading MCP server definitions', () => {
             ROOT,
             ENV
         );
-        expect(servers.map(s => s.config)).toEqual([{ name: 'a', type: 'stdio', command: 'node', args: ['/work/repo/tools/mcp.js'], cwd: ROOT }]);
+        expect(servers.map(s => s.config)).toEqual([{ name: 'a', type: 'stdio', command: 'node', args: ['/work/repo/tools/mcp.js'], cwd: ROOT, scope: 'user' }]);
         expect(problems[0]).toMatch(/server "b" uses \$\{input:token\}, which COMU cannot fill in/);
     });
 

@@ -141,6 +141,9 @@ importers:
 
   apps/vscode-extension:
     dependencies:
+      '@comu/mcp-config':
+        specifier: workspace:*
+        version: link:../../packages/mcp-config
       '@comu/model-core':
         specifier: workspace:*
         version: link:../../packages/model-core
@@ -330,6 +333,12 @@ importers:
         specifier: ^8.0.0
         version: 8.0.0
 
+  packages/mcp-config:
+    dependencies:
+      '@comu/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/memory-engine:
     dependencies:
       '@comu/protocol':
@@ -512,6 +521,9 @@ importers:
       '@comu/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@comu/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@comu/shared':
         specifier: workspace:*
         version: link:../../packages/shared

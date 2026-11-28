@@ -38,6 +38,8 @@ export interface ConfinementRequest {
   tmpDir?: string;
   /** More paths to hide. Test seam. */
   extraHidden?: string[];
+  /** More folders to keep writable, besides the workspace: an MCP server's other workspace folders. */
+  extraWritable?: string[];
 }
 
 /** Build caches under the home folder that commands may write. */
@@ -93,7 +95,12 @@ export const SOCKET_VARIABLES = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_IN
 export function buildConfinement(availability: Extract<SandboxAvailability, { available: true }>, request: ConfinementRequest): Extract<CommandConfinement, { kind: "bubblewrap" | "seatbelt" }> {
   const home = request.home ?? os.homedir();
   const workspace = real(request.workspaceRoot);
-  const writable = unique([workspace, ...(request.tmpDir ? [real(request.tmpDir)] : []), ...CACHE_DIRS.map(d => path.join(home, d)).filter(existsSync).map(real)]);
+  const writable = unique([
+    workspace,
+    ...(request.extraWritable ?? []).filter(existsSync).map(real),
+    ...(request.tmpDir ? [real(request.tmpDir)] : []),
+    ...CACHE_DIRS.map(d => path.join(home, d)).filter(existsSync).map(real)
+  ]);
   // A credential folder that holds the workspace would hide the workspace itself: never hidden.
   const agent = process.env.SSH_AUTH_SOCK;
   const hidden = unique([

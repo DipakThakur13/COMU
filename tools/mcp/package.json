@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@comu/protocol": "workspace:*",
+    "@comu/sandbox": "workspace:*",
     "@comu/shared": "workspace:*",
     "@comu/tool-core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",

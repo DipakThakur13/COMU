@@ -10,8 +10,15 @@ import {
     trustKey
 } from './mcp_config';
 
+export interface McpRunOptions {
+    /** How stdio servers are confined: comu.sandbox.mode. */
+    sandbox: { mode: 'auto' | 'required' | 'off' };
+    /** The workspace folders, which servers may write. */
+    workspaceRoots: string[];
+}
+
 interface McpClient {
-    configureMcp(servers: McpServerConfig[]): Promise<McpServerStatus[]>;
+    configureMcp(servers: McpServerConfig[], options?: McpRunOptions): Promise<McpServerStatus[]>;
     getMcpServers(): Promise<McpServerStatus[]>;
 }
 
@@ -38,7 +45,7 @@ export class McpController implements vscode.Disposable {
     ) {
         this.disposables.push(
             vscode.workspace.onDidChangeConfiguration(e => {
-                if (e.affectsConfiguration('comu.mcp')) void this.sync();
+                if (e.affectsConfiguration('comu.mcp') || e.affectsConfiguration('comu.sandbox')) void this.sync();
             }),
             vscode.workspace.onDidGrantWorkspaceTrust(() => void this.sync()),
             vscode.workspace.onDidChangeWorkspaceFolders(() => void this.sync())
@@ -65,7 +72,7 @@ export class McpController implements vscode.Disposable {
 
         let status: McpServerStatus[];
         try {
-            status = await this.client.configureMcp(decided.run);
+            status = await this.client.configureMcp(decided.run, this.runOptions());
         } catch (e: any) {
             this.log(`[MCP] The runtime could not be configured: ${e?.message || e}`);
             return undefined;
@@ -95,8 +102,8 @@ export class McpController implements vscode.Disposable {
         const items: vscode.QuickPickItem[] = [
             ...status.map(s => ({
                 label: `${s.status === 'connected' ? '$(pass)' : s.status === 'failed' ? '$(error)' : '$(sync)'} ${s.name}`,
-                description: s.status === 'connected' ? `${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : s.status,
-                detail: s.status === 'failed' ? s.error : s.tools.map(t => t.name).join(', ') || undefined
+                description: `${s.status === 'connected' ? `${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : s.status}${s.sandbox ? ' · sandboxed' : s.unconfined ? ' · not sandboxed' : ''}`,
+                detail: s.status === 'failed' ? s.error : [s.unconfined ? `Not sandboxed: ${s.unconfined}` : '', s.tools.map(t => t.name).join(', ')].filter(Boolean).join(' · ') || undefined
             })),
             ...decided.pending.map(s => ({ label: `$(question) ${s.name}`, description: `waiting for your approval (${s.source})`, detail: describeDeclared(s) })),
             ...decided.blocked.map(b => ({ label: `$(circle-slash) ${b.server.name}`, description: `not started: ${b.reason}`, detail: describeDeclared(b.server) }))
@@ -148,6 +155,14 @@ export class McpController implements vscode.Disposable {
             this.prompting = false;
         }
         await this.sync();
+    }
+
+    private runOptions(): McpRunOptions {
+        const mode = vscode.workspace.getConfiguration('comu').get<string>('sandbox.mode', 'auto');
+        return {
+            sandbox: { mode: mode === 'required' || mode === 'off' ? mode : 'auto' },
+            workspaceRoots: (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.fsPath)
+        };
     }
 
     private async readSources(): Promise<{ servers: DeclaredServer[]; roots: Map<DeclaredServer, string>; problems: string[] }> {

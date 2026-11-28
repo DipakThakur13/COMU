@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildConfinement, confineCommand, detectSandbox } from "@comu/sandbox";
+import type { CommandConfinement } from "@comu/tool-core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -20,7 +25,23 @@ import { interpretResult, McpCallResult } from "./result.js";
  * A stdio server is started with a minimal environment (the SDK's safe list: PATH, HOME and the
  * like) plus what its definition sets, never the runtime's own: the runtime holds the session token,
  * and no credential reaches a process COMU starts unless the person put it in that server's env.
+ *
+ * And in the operating system's sandbox, as commands are (decision 0021): a server is a program
+ * that keeps running, often fetched by `npx -y` from a definition a repository wrote. It can read the
+ * file system but not the person's credentials or agent sockets, and write only its own folder, the
+ * workspace folders, caches and a private /tmp. It keeps the network unless its definition says
+ * otherwise, since most servers exist to reach one. A server in the person's own settings may opt out
+ * (`"sandbox": false`); a server a workspace declares cannot.
  */
+
+/** How stdio servers are confined; the same modes as a task's commands. */
+export interface McpSandboxSettings {
+  mode: "auto" | "required" | "off";
+  /** The workspace folders, writable for servers besides their own folder. */
+  workspaceRoots?: string[];
+  /** Hidden from servers besides credentials: COMU's own data. */
+  hide?: string[];
+}
 
 export interface McpManagerOptions {
   /** How long a server may take to start and answer initialize. */
@@ -49,19 +70,25 @@ interface Connection {
   tools: McpToolInfo[];
   stderrTail: string;
   closing: boolean;
+  confinement?: CommandConfinement;
+  /** A private temporary folder, for a sandbox that does not make its own. */
+  tmpDir?: string;
 }
 
 /** Descriptions are the server's words in the model's prompt: bounded, and marked as the server's. */
 const MAX_DESCRIPTION_CHARS = 1024;
 const MAX_STDERR_TAIL = 2000;
 
-const keyOf = (config: McpServerConfig) => createHash("sha256").update(JSON.stringify(config)).digest("hex");
+/** A server's identity: its definition, and for a stdio server how it is confined (a change restarts it). */
+const keyOf = (config: McpServerConfig, sandbox?: McpSandboxSettings) =>
+  createHash("sha256").update(JSON.stringify({ config, sandbox: config.type === "stdio" ? sandbox : undefined })).digest("hex");
 
 export class McpManager {
   private readonly connections = new Map<string, Connection>();
   private readonly connectTimeoutMs: number;
   private readonly callTimeoutMs: number;
   private readonly clientInfo: { name: string; version: string };
+  private sandbox?: McpSandboxSettings;
 
   constructor(options: McpManagerOptions = {}) {
     this.connectTimeoutMs = options.connectTimeoutMs ?? 15_000;
@@ -73,7 +100,8 @@ export class McpManager {
    * Makes the connected set match `configs`: servers no longer listed, or whose definition changed,
    * are stopped; new ones are started. Resolves once every new server has connected or failed.
    */
-  async configure(configs: McpServerConfig[]): Promise<McpServerStatus[]> {
+  async configure(configs: McpServerConfig[], sandbox?: McpSandboxSettings): Promise<McpServerStatus[]> {
+    this.sandbox = sandbox;
     const wanted = new Map<string, McpServerConfig>();
     for (const config of configs) {
       const name = displayName(config.name);
@@ -82,7 +110,7 @@ export class McpManager {
 
     for (const [name, connection] of this.connections) {
       const next = wanted.get(name);
-      if (!next || keyOf(next) !== connection.key) {
+      if (!next || keyOf(next, this.sandbox) !== connection.key) {
         await this.close(connection);
         this.connections.delete(name);
       }
@@ -91,7 +119,7 @@ export class McpManager {
     const starting: Array<Promise<void>> = [];
     for (const [name, config] of wanted) {
       if (this.connections.has(name)) continue;
-      const connection: Connection = { config, key: keyOf(config), status: "connecting", tools: [], stderrTail: "", closing: false };
+      const connection: Connection = { config, key: keyOf(config, this.sandbox), status: "connecting", tools: [], stderrTail: "", closing: false };
       this.connections.set(name, connection);
       starting.push(this.connect(connection));
     }
@@ -105,7 +133,9 @@ export class McpManager {
       type: c.config.type,
       status: c.status,
       ...(c.error ? { error: c.error } : {}),
-      tools: c.tools.map(t => ({ name: t.name, ...(t.title ? { title: t.title } : {}), readOnly: t.annotations?.readOnlyHint === true }))
+      tools: c.tools.map(t => ({ name: t.name, ...(t.title ? { title: t.title } : {}), readOnly: t.annotations?.readOnlyHint === true })),
+      ...(c.confinement?.kind === "bubblewrap" || c.confinement?.kind === "seatbelt" ? { sandbox: c.confinement.kind } : {}),
+      ...(c.confinement?.kind === "none" ? { unconfined: c.confinement.reason } : {})
     }));
   }
 
@@ -166,6 +196,12 @@ export class McpManager {
 
   private async connect(connection: Connection): Promise<void> {
     try {
+      connection.confinement = await this.confine(connection);
+      if (connection.confinement?.kind === "refuse") {
+        connection.status = "failed";
+        connection.error = `Not started: it must run in a sandbox, and ${connection.confinement.reason.charAt(0).toLowerCase()}${connection.confinement.reason.slice(1)}`;
+        return;
+      }
       const transport = this.transportFor(connection);
       connection.transport = transport;
       const client = new Client(this.clientInfo, { capabilities: {} });
@@ -189,13 +225,47 @@ export class McpManager {
     }
   }
 
+  /** How a stdio server is confined, or why it is not; undefined for an HTTP server. */
+  private async confine(connection: Connection): Promise<CommandConfinement | undefined> {
+    const { config } = connection;
+    const settings = this.sandbox;
+    if (config.type !== "stdio" || !settings) return undefined;
+    if (settings.mode === "off") return { kind: "none", reason: "The sandbox is turned off in settings." };
+    if (config.sandbox === false && config.scope === "user") return { kind: "none", reason: "Turned off for this server in your settings." };
+    const availability = await detectSandbox();
+    if (!availability.available) return settings.mode === "required" ? { kind: "refuse", reason: availability.reason } : { kind: "none", reason: availability.reason };
+    if (availability.kind === "seatbelt" || !(config.cwd ?? settings.workspaceRoots?.[0])) {
+      connection.tmpDir = mkdtempSync(path.join(os.tmpdir(), "comu-mcp-"));
+    }
+    const [dataDir, ...extraHidden] = settings.hide ?? [];
+    return buildConfinement(availability, {
+      workspaceRoot: config.cwd ?? settings.workspaceRoots?.[0] ?? connection.tmpDir!,
+      extraWritable: settings.workspaceRoots ?? [],
+      network: config.network !== false,
+      ...(dataDir ? { dataDir } : {}),
+      extraHidden,
+      ...(availability.kind === "seatbelt" && connection.tmpDir ? { tmpDir: connection.tmpDir } : {})
+    });
+  }
+
   private transportFor(connection: Connection): Transport {
     const { config } = connection;
     if (config.type === "stdio") {
+      let command = config.command;
+      let args = config.args ?? [];
+      const env: Record<string, string> = { ...getDefaultEnvironment(), ...(config.env ?? {}) };
+      const sandbox = connection.confinement;
+      if (sandbox && (sandbox.kind === "bubblewrap" || sandbox.kind === "seatbelt")) {
+        const wrapped = confineCommand(sandbox, command, args, config.cwd ?? process.cwd());
+        command = wrapped.command;
+        args = wrapped.args;
+        Object.assign(env, wrapped.env);
+        for (const name of wrapped.unset) delete env[name];
+      }
       const transport = new StdioClientTransport({
-        command: config.command,
-        args: config.args ?? [],
-        env: { ...getDefaultEnvironment(), ...(config.env ?? {}) },
+        command,
+        args,
+        env,
         ...(config.cwd ? { cwd: config.cwd } : {}),
         stderr: "pipe"
       });
@@ -237,6 +307,10 @@ export class McpManager {
       await connection.transport?.close();
     } catch {
       // already gone
+    }
+    if (connection.tmpDir) {
+      rmSync(connection.tmpDir, { recursive: true, force: true });
+      connection.tmpDir = undefined;
     }
   }
 }

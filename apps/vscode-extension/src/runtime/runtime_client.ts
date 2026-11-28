@@ -108,11 +108,11 @@ export class RuntimeClient {
     }
 
     /** Replaces the set of MCP servers the runtime connects to, and answers with their status. */
-    public async configureMcp(servers: McpServerConfig[]): Promise<McpServerStatus[]> {
+    public async configureMcp(servers: McpServerConfig[], options?: { sandbox: { mode: string }; workspaceRoots: string[] }): Promise<McpServerStatus[]> {
         const res = await fetch(`${this.baseUrl}/v1/config/mcp`, {
             method: 'POST',
             headers: await this.getHeaders(),
-            body: JSON.stringify({ servers })
+            body: JSON.stringify({ servers, ...(options ?? {}) })
         });
         const data = (await res.json().catch(() => ({}))) as { servers?: McpServerStatus[]; message?: string };
         if (!res.ok) throw new Error(data.message || `Failed to configure MCP servers: ${res.status}`);
