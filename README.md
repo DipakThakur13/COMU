@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/comu-logo-inverse.svg">
+    <img src="brand/comu-logo.svg" alt="COMU" height="56">
+  </picture>
+</p>
+
 # COMU — Open AI Software Engineering Workspace
 
 <p align="center">
@@ -32,7 +39,7 @@
 
 ---
 
-## 📌 Release summary (v0.3.1, preview)
+## Release summary (v0.3.1, preview)
 
 | Component | Specification | Status |
 | :--- | :--- | :--- |
@@ -69,14 +76,41 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ---
 
-## 🏢 Organization & Author
+## Since 0.3.1
+
+Five engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
+
+- **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
+  quotes and dashes, trailing whitespace, a uniform indentation shift (re-indenting the
+  replacement) and collapsed whitespace. Every relaxed match must be unique or the edit is refused;
+  `replaceAll` covers renames; a miss names the closest region and the first line that differs.
+  The approval card previews edits with the same matcher, so the diff shown is the diff that lands.
+- **Project instructions.** `COMU.md` and `AGENTS.md` at the workspace root (or `CLAUDE.md`) go into
+  the prompt, bounded and ranked below the user's request.
+- **Finding things.** A `find_files` glob tool, and `search_text` scoped by directory and file glob.
+- **Long tasks fit.** Before each request the conversation is fitted to the model's window,
+  deterministically and oldest-first, never touching the current request or tool-call pairing;
+  each compaction is journaled as `context.compacted`.
+- **Local models that work.** Ollama is reached through its native `/api/chat` with a real context
+  window (32k by default, `comu.ollama.contextLength` to change it) instead of the daemon's 4k
+  default; `/api/show` supplies each model's window and capabilities, and a model without tool
+  support is refused before an agent task with a sentence saying which models work.
+- **Instrument**, a new design language: a new mark and lockup, an app icon and activity-bar glyph,
+  COMU's own icon set in place of Codicons, and a panel restyled in square geometry, monospace
+  legends and one signal colour reserved for live work. See
+  [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md) and [brand/](brand/).
+
+---
+
+## Organization & Author
 
 COMU is created by **Dipak Kumar** and sponsored by **[Boswas Group](https://www.boswas.co.in)**.  
 It is **100% open-source software** under the permissive **MIT License**, open for developers worldwide to use, inspect, fork, and contribute.
 
 ---
 
-## 🌟 The Vision: Beyond Chatbots
+## The Vision: Beyond Chatbots
 
 Current AI coding assistants treat AI as a simple chatbot in a side panel. When an autonomous coding task runs, developers are left asking:
 - *What is the AI actually doing right now?*
@@ -104,19 +138,13 @@ COMU is engineered to answer the **6 Fundamental Engineering Questions** in real
 
 ---
 
-## ⚡ Core Features & Capabilities
+## Core Features & Capabilities
 
 ### 1. The Engineering Workspace Interface
-- **Workspace Navigation Tabs**:
-  - **Overview (`📊`)**: High-level task KPI dashboard, execution duration ticker, plan completion summary, and Completion Gate banner.
-  - **Plan (`📋`)**: Live checklist of structured plan steps with real-time status badges (`PENDING`, `ACTIVE`, `COMPLETED`, `FAILED`, `BLOCKED`).
-  - **Activity (`⚡`)**: The signature activity timeline displaying user messages, tool executions, terminal commands, verification runs, and expandable inline details.
-  - **Changes (`Δ`)**: Complete ChangeSet breakdown showing created and modified files with single-click native VS Code side-by-side diff viewers.
-  - **Verification (`🛡️`)**: Detailed matrix of automated test runs, linters, typechecks, diagnostics, and self-repair attempts.
-  - **Memory (`🧠`)**: Workspace conventions, lessons learned, and verified project patterns.
-  - **Workers (`🤖`)**: Active subagents (Research Worker, Verification Worker) collaborating on multi-step workflows.
-- **Context Drawer (`🗂`)**:
-  - Displays the active working set: current active file, recently inspected files, modified files, active diagnostics, and token context estimates.
+- **Two surfaces, and a drawer**:
+  - **Activity**: the signature timeline of user messages, tool calls, commands, verification runs and outcomes, with expandable detail.
+  - **Changes**: the ChangeSet, created and modified files, each opening VS Code's side-by-side diff.
+  - **Drawer**: Overview (duration, plan, completion gate), Verification (checks and repair attempts), Workers (subagents), Memory (verified conventions and lessons) and Context (the working set: active file, files read and changed, diagnostics, token estimate). Each appears only when it has content.
 - **Mode-Aware Composer** (the selected mode travels with the task request and is honoured as-is; only **Auto** classifies):
   - **Auto**: Classifies intent with a deterministic fast path (politeness prefixes ignored), falls back to a cheap model classification when the rules cannot decide, and only asks a clarification question (as an inline input card) when the model is genuinely uncertain.
   - **Agent**: Full autonomous multi-step execution, testing, and self-repair.
@@ -134,7 +162,7 @@ The panel is a React 18 + TypeScript application (`apps/webview`) built by Vite,
 - **Token-level streaming**: the assistant's reply renders as it is generated (`model.token_delta`), with worker turns kept on their own channel so they never interleave into the main stream.
 - **Live cost and usage**: tokens and, where the model has a published price, spend, both of which the runtime previously computed and discarded. A model with no published price shows tokens only rather than an invented figure.
 - **Virtualised activity timeline**: thousands of events render a bounded number of rows; earlier activity beyond the runtime's own 5000-event ceiling is elided with an explicit affordance rather than lost silently.
-- **Every colour resolves from a VS Code theme variable**, enforced by a test, so light, dark and high contrast are all correct. Icons are inline Codicons drawing with `currentColor`; no emoji.
+- **Every colour resolves from a VS Code theme variable**, enforced by a test, so light, dark and high contrast are all correct. Icons are COMU's own set, drawn on one 16-unit grid and inlined, drawing with `currentColor`; status differs by shape as well as colour; no emoji.
 - **Strict CSP**: the host document is generated in TypeScript with a per-load nonce, so `script-src` needs no `unsafe-inline` and `connect-src` is gone entirely.
 - **Standalone harness** at `http://127.0.0.1:3000` replaying recorded fixtures in any theme at any panel width, so the interface can be built without reloading an extension host.
 - **Approval card** showing the actual diff, the exact argument vector for a command, and separately labelled grant scopes, with a countdown that states in words that expiry means denial.
@@ -201,7 +229,7 @@ Bring Your Own Key directly to VS Code. COMU does not resell inference credits o
 
 ---
 
-## 🏗️ Architecture & Monorepo Structure
+## Architecture & Monorepo Structure
 
 ```
 d:\COMU/
@@ -234,7 +262,7 @@ d:\COMU/
 
 ---
 
-## 🚀 Quick Start Guide
+## Quick Start Guide
 
 ### 1. Install the VS Code Extension
 Install the packaged extension directly into VS Code:
@@ -270,7 +298,7 @@ Select **Agent** mode and press **Enter**. Watch COMU plan, execute, verify, and
 
 ---
 
-## 🧪 Testing & Quality Assurance
+## Testing & Quality Assurance
 
 Everything passes, including the VS Code integration suite, which 0.3.0 reported as failing. That
 report was wrong: the launcher was being run from inside a VS Code extension host, whose
@@ -312,7 +340,7 @@ cd apps/vscode-extension && npx @vscode/vsce package --no-dependencies
 ### Toolchain notes
 - `package.json` pins `confbox` to `0.1.8` through `pnpm.overrides`. `confbox@0.1.9` (a transitive dependency of `vitest` via `local-pkg` → `pkg-types`) was unpublished from npm on 2026-09-03 while still recorded in the lockfile, which made every dependency re-resolution fail. `0.1.8` is the last published `0.1.x` release and satisfies `pkg-types`' range. Remove the override once `vitest` (or `pkg-types`) moves to a range that no longer resolves to the unpublished version, then run `pnpm install` and confirm the lockfile no longer mentions `0.1.9`.
 
-## 📜 License & Community
+## License & Community
 
 - **License**: [MIT License](LICENSE)
 - **Author**: **Dipak Kumar**
