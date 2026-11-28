@@ -452,6 +452,17 @@ export class AgentOrchestrator {
     });
 
     let lastVerification: VerificationResult | undefined;
+    /** How many tool calls had been made when lastVerification was taken. */
+    let verifiedAtToolCall: number | undefined;
+    /*
+     * The last verification, while it still describes the workspace: no tool has run since it was
+     * taken. Any tool may have changed what it saw (a write, a command, a subagent, an MCP server's
+     * tool), so after one the answer is that there is no current verification. The completion gate
+     * asks this, not whether the last one passed: a VALIDATE step that ends the plan was verified a
+     * moment ago, and checking it again verified nothing new while reporting it twice.
+     */
+    const currentVerification = () =>
+      lastVerification && verifiedAtToolCall === toolCallsCount ? lastVerification : undefined;
     let lastDiagnosis: FailureDiagnosis | undefined;
     let lastAssistantText: string | undefined;
 
@@ -566,7 +577,7 @@ export class AgentOrchestrator {
             ctx,
             planManager,
             changeSet,
-            lastVerification,
+            currentVerification(),
             startTime + waitingMs,
             steps,
             runtimeToolCtx,
@@ -601,6 +612,7 @@ export class AgentOrchestrator {
           toolContext: runtimeToolCtx,
           abortSignal: ctx.abortSignal
         });
+        verifiedAtToolCall = toolCallsCount;
 
         ctx.onEvent({
           type: "verification.completed",
@@ -645,7 +657,7 @@ export class AgentOrchestrator {
               ctx,
               planManager,
               changeSet,
-              lastVerification,
+              currentVerification(),
               startTime + waitingMs,
               steps,
               runtimeToolCtx,
@@ -936,7 +948,7 @@ export class AgentOrchestrator {
           ctx,
           planManager,
           changeSet,
-          lastVerification,
+          currentVerification(),
           startTime + waitingMs,
           steps,
           runtimeToolCtx,
@@ -1355,7 +1367,7 @@ export class AgentOrchestrator {
     ctx: OrchestratorContext,
     planManager: PlanStateManager,
     changeSet: ChangeSet,
-    lastVerification: VerificationResult | undefined,
+    currentVerification: VerificationResult | undefined,
     startTime: number,
     steps: number,
     toolCtx: any,
@@ -1364,8 +1376,15 @@ export class AgentOrchestrator {
   ): Promise<AgentResult> {
     this.transition(ctx, "VERIFYING", "Evaluating completion gate and workspace integrity");
 
-    // Run final verification if not already passed
-    if (!lastVerification || lastVerification.status !== "PASSED") {
+    /*
+     * The gate judges the workspace as it stands. A verification taken since the last tool call is
+     * already that judgement, whatever it said, and is used as it is: running the same checks over
+     * the same files again is the same work twice, and it reached every interface as a second,
+     * identical row. Without one (no VALIDATE step ran, or something ran after it) the checks run
+     * here, and that includes after a pass: a pass from before a later change is not a pass of it.
+     */
+    let lastVerification = currentVerification;
+    if (!lastVerification) {
       const changedFiles = Array.from(changeSet.changes.keys());
       lastVerification = await this.verificationEngine.runVerification({
         taskId: ctx.taskId,
