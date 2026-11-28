@@ -13,6 +13,7 @@ import { getEditorContext } from '../workspace/editor_context';
 import { openDiff } from '../diff/diff_viewer';
 import { ProviderManager } from './provider_manager';
 import { ReplicaPublisher } from '../sessions/replica_publisher';
+import type { DiagnosticsPublisher } from '../workspace/diagnostics_publisher';
 import { buildReactWebviewHtml } from '../webview/react_host';
 
 export class ChatViewProvider implements vscode.WebviewViewProvider {
@@ -21,6 +22,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     /** Authoritative session state for the React interface. Idle while the flag is off. */
     private readonly replica = new ReplicaPublisher();
     private threadRestored = false;
+    private diagnostics?: DiagnosticsPublisher;
+    /** The workspace folder the current task runs in, for resolving the paths its events name. */
+    private taskRoot?: string;
 
     constructor(
         private readonly _extensionUri: vscode.Uri,
@@ -206,8 +210,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         const added = this.sessionStore.addEvent(event);
         if (added) {
             this.replica.publish(event);
+            // A task changed a file: have the editor's language service analyse it, so the task hears
+            // what it broke while it can still act on it.
+            if (event?.type === 'change.created' && typeof event.path === 'string') {
+                void this.diagnostics?.analyse(event.path, this.taskRoot);
+            }
         }
         return added;
+    }
+
+    /** Publishes the editor's diagnostics to the runtime. Set by the extension on activation. */
+    public setDiagnosticsPublisher(publisher: DiagnosticsPublisher) {
+        this.diagnostics = publisher;
     }
 
     public setConnectionState(connected: boolean) {
@@ -298,6 +312,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 editor: editorCtx
             });
 
+            this.taskRoot = workspaceCtx.rootPath;
             this.sessionStore.startNewTask(taskInfo.taskId, prompt, modelId, mode);
             this.replica.beginTask({
                 taskId: taskInfo.taskId,

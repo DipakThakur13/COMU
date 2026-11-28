@@ -213,9 +213,10 @@ function Subject({ item, onOpenFile }: { item: ActivityItem; onOpenFile?: (path:
 }
 
 /** Whether a row has anything to show when opened, and what. */
-function detailOf(entry: ActivityEntry): "output" | "checks" | "matches" | "text" | undefined {
+function detailOf(entry: ActivityEntry): "output" | "checks" | "matches" | "problems" | "text" | undefined {
   if (isActivityGroup(entry)) return undefined;
   const details = entry.details as Record<string, unknown> | undefined;
+  if (Array.isArray(details?.problems) && (details?.problems as unknown[]).length > 0) return "problems";
   if (entry.category === "COMMAND_OUTPUT" && (details?.stdout || details?.stderr)) return "output";
   if (entry.category === "VALIDATION" && Array.isArray(details?.checks) && (details?.checks as unknown[]).length > 0) return "checks";
   if (Array.isArray(details?.matches) && (details?.matches as unknown[]).length > 0) return "matches";
@@ -254,6 +255,38 @@ function RowDetail({
           </button>
         ) : null}
       </p>
+    );
+  }
+
+  if (kind === "problems") {
+    const path = details?.path as string | undefined;
+    return (
+      <ul className={styles.checkList}>
+        {(details?.problems as Array<{ severity: string; message: string; line: number; column: number; source?: string; code?: string; introduced?: boolean }>).map(
+          (problem, index) => (
+            <li key={`${problem.line}-${problem.column}-${index}`} className={styles.checkItem}>
+              <Icon
+                name={problem.severity === "error" ? "error" : "warning"}
+                size={11}
+                className={problem.severity === "error" ? styles.statusError : styles.statusWarn}
+              />
+              {path && onOpenFile ? (
+                <button type="button" className={styles.groupItemLink} title={`${path}:${problem.line}`} onClick={() => onOpenFile(path)}>
+                  {problem.line}:{problem.column}
+                </button>
+              ) : (
+                <span className={styles.checkStatus}>
+                  {problem.line}:{problem.column}
+                </span>
+              )}
+              <span className={styles.checkName} title={problem.message}>
+                {problem.message}
+              </span>
+              <span className={styles.checkStatus}>{problem.introduced === false ? "already there" : problem.source ?? ""}</span>
+            </li>
+          )
+        )}
+      </ul>
     );
   }
 

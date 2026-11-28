@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { SecretManager } from './security/secrets';
 import { RuntimeClient } from './runtime/runtime_client';
 import { HealthMonitor } from './runtime/health_monitor';
+import { DiagnosticsPublisher } from './workspace/diagnostics_publisher';
 import { SSEClient } from './runtime/sse_client';
 import { TaskSessionStore } from './sessions/task_session_store';
 import { ChatViewProvider } from './providers/chat_provider';
@@ -56,12 +57,22 @@ export function activate(context: vscode.ExtensionContext) {
 
   chatProvider = new ChatViewProvider(context.extensionUri, runtimeClient, sessionStore, sseClient, providerManager);
 
+  // The editor's diagnostics, for the runtime to pass to the model after each write.
+  const diagnosticsPublisher = new DiagnosticsPublisher(
+      runtimeClient,
+      () => vscode.workspace.getConfiguration('comu').get<boolean>('diagnostics.afterEdits', true)
+  );
+  context.subscriptions.push(diagnosticsPublisher);
+  chatProvider.setDiagnosticsPublisher(diagnosticsPublisher);
+
   const healthMonitor = new HealthMonitor(runtimeClient, async (connected) => {
       sessionStore.setOffline(!connected);
       chatProvider.setConnectionState(connected);
       if (connected) {
           const config = await providerManager.getRawConfig();
           await runtimeClient.pushConfig(config);
+          // A runtime that has just started knows nothing about this editor: say it is here.
+          await diagnosticsPublisher.hello();
       }
   });
 

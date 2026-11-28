@@ -71,3 +71,25 @@ describe("an undone turn in the thread", () => {
     expect(view.undone?.at).toBe("2026-11-28T10:05:00.000Z");
   });
 });
+
+describe("problems the editor reported after a change", () => {
+  const reported = (extra: Record<string, unknown>) =>
+    reduceEvent(changeTurn(createInitialSessionState(), "t1"), ev("t1", "diagnostics.reported", { path: "src/a.ts", ...extra }));
+
+  it("is a row of its own, red when the change introduced an error", () => {
+    const s = reported({ errors: 1, warnings: 1, introduced: 1, items: [{ severity: "error", message: "Cannot find name 'foo'.", line: 2, column: 5, introduced: true }] });
+    const row = s.activity.find(e => e.title === "Problems in a.ts") as any;
+    expect(row).toMatchObject({ status: "failed", verb: "Problems in", subject: "a.ts", metric: "1 error, 1 warning · 1 new" });
+    expect(row.details.problems).toHaveLength(1);
+  });
+
+  it("is amber, and says so, when every problem was already there", () => {
+    const row = reported({ errors: 2, warnings: 0, introduced: 0, items: [] }).activity.find(e => e.title === "Problems in a.ts") as any;
+    expect(row).toMatchObject({ status: "warning", metric: "2 errors, none new" });
+  });
+
+  it("adds no row for a clean file", () => {
+    const s = reported({ errors: 0, warnings: 0, introduced: 0, items: [] });
+    expect(s.activity.some(e => e.title.startsWith("Problems in"))).toBe(false);
+  });
+});

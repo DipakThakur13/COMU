@@ -120,6 +120,11 @@
           "type": "string",
           "default": "",
           "description": "Model the composer starts with, as a full model id such as nvidia/nemotron-3.5-lightning-30b-a3b. Empty means choose one in the composer before the first task."
+        },
+        "comu.diagnostics.afterEdits": {
+          "type": "boolean",
+          "default": true,
+          "description": "After COMU changes a file, wait briefly for VS Code's language services (TypeScript, Pylance, ESLint and others) to report problems in it, and tell the model, so it can fix what it broke before moving on. Problems that were already there are marked as such."
         }
       }
     }

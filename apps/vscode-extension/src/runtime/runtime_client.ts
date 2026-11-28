@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TaskRequest } from '@comu/protocol';
+import { TaskRequest, WorkspaceDiagnosticsReport } from '@comu/protocol';
 
 export interface HealthStatus {
     status: 'connected' | 'disconnected' | 'starting';
@@ -105,6 +105,18 @@ export class RuntimeClient {
             files: Array.isArray(data.files) ? data.files : [],
             recorded: data.recorded
         };
+    }
+
+    /** Tells the runtime what the editor's language services report. Fire and forget for the caller. */
+    public async pushDiagnostics(report: WorkspaceDiagnosticsReport): Promise<void> {
+        const res = await fetch(`${this.baseUrl}/v1/workspace/diagnostics`, {
+            method: 'POST',
+            headers: await this.getHeaders(),
+            body: JSON.stringify(report)
+        });
+        if (!res.ok) {
+            throw new Error(`Failed to report diagnostics: ${res.status}`);
+        }
     }
 
     public async cancelTask(taskId: string): Promise<void> {

@@ -187,6 +187,32 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
       };
     }
 
+    // What the editor found in a file just after COMU changed it. A clean file is not news.
+    case "diagnostics.reported": {
+      const errors = Number(event.errors) || 0;
+      const warnings = Number(event.warnings) || 0;
+      if (errors + warnings === 0) return null;
+      const introduced = Number(event.introduced) || 0;
+      const name = basename(event.path);
+      const counts = [errors ? `${errors} ${errors === 1 ? "error" : "errors"}` : "", warnings ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : ""]
+        .filter(Boolean)
+        .join(", ");
+      return {
+        id,
+        category: "DIAGNOSIS",
+        toolCategory: "Diagnosis",
+        level: "substance",
+        // Red only for an error this change introduced; problems that were already there are not its fault.
+        status: errors > 0 && introduced > 0 ? "failed" : "warning",
+        title: `Problems in ${name}`,
+        verb: "Problems in",
+        subject: name,
+        metric: introduced > 0 && introduced < errors + warnings ? `${counts} · ${introduced} new` : introduced === 0 ? `${counts}, none new` : counts,
+        timestamp,
+        details: { path: event.path, problems: Array.isArray(event.items) ? event.items : [] }
+      };
+    }
+
     case "diagnosis.created": {
       const diagnosis = event.diagnosis || {};
       return {

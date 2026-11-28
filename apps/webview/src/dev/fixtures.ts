@@ -330,6 +330,21 @@ const memories: WorkspaceMemoryEntry[] = [
   }
 ];
 
+/** A write the editor found problems in: one the change introduced, one that was already there. */
+const problemsTail: AgentEvent[] = [
+  e("change.created", { path: "src/auth/login.ts", operation: "MODIFY", additions: 12, deletions: 3, hash: "fixture-hash" }),
+  e("diagnostics.reported", {
+    path: "src/auth/login.ts",
+    errors: 1,
+    warnings: 1,
+    introduced: 1,
+    items: [
+      { severity: "error", message: "Cannot find name 'rateLimit'. Did you mean 'RateLimit'?", line: 8, column: 19, source: "ts", code: "2552", introduced: true },
+      { severity: "warning", message: "'req' is declared but its value is never read.", line: 14, column: 40, source: "ts", code: "6133", introduced: false }
+    ]
+  })
+];
+
 export const FIXTURES: Fixture[] = [
   {
     id: "idle",
@@ -342,6 +357,12 @@ export const FIXTURES: Fixture[] = [
     label: "Running",
     description: "A task mid-flight with a plan, grouped reads and text streaming in.",
     events: [...startup, ...streamingTail]
+  },
+  {
+    id: "problems",
+    label: "Problems after a write",
+    description: "VS Code reported an error the change introduced, and a warning that was already there.",
+    events: [...startup, ...problemsTail]
   },
   {
     id: "approval",
