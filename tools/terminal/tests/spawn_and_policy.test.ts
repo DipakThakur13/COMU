@@ -121,7 +121,14 @@ describe("Executable resolution", () => {
 
   it("routes a batch shim through cmd with the whole line quoted verbatim", () => {
     const env = { ...process.env, PATH: "", ComSpec: "C:\\Windows\\System32\\cmd.exe" };
-    const target = buildSpawnTarget("C:\\Program Files\\nodejs\\npm.cmd", ["run", "build"], env);
+    // Windows rules on every OS, and a shim that exists by construction rather than only on a
+    // machine with Node installed at this exact path. A real shim on disk going through real cmd is
+    // covered end to end, on Windows, in quoting_adversarial.test.ts.
+    const shim = "C:\\Program Files\\nodejs\\npm.cmd";
+    const target = buildSpawnTarget(shim, ["run", "build"], env, {
+      platform: "win32",
+      isFile: file => file === shim
+    });
     expect(target.viaCmd).toBe(true);
     expect(target.verbatim).toBe(true);
     expect(target.command).toBe("C:\\Windows\\System32\\cmd.exe");
