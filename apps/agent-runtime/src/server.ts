@@ -6,7 +6,7 @@ import { resolve, isAbsolute } from 'path';
 import { statSync, realpathSync } from 'fs';
 import { ToolRegistry, ToolExecutor } from '@comu/tool-core';
 import { ReadFileTool, ListDirectoryTool, GetWorkspaceTreeTool, CreateFileTool, WriteFileTool, EditFileTool } from '@comu/tool-filesystem';
-import { SearchTextTool, NodeRecursiveSearchBackend } from '@comu/tool-search';
+import { SearchTextTool, NodeRecursiveSearchBackend, FindFilesTool } from '@comu/tool-search';
 import { TerminalTool } from '@comu/terminal';
 import { GitStatusTool, GitDiffTool, GitCreateBranchTool, GitStageFilesTool, GitCommitTool, GitPushTool } from '@comu/git';
 import { RunTestsTool, RunBuildTool, RunLinterTool, RunTypecheckTool } from '@comu/validation';
@@ -308,6 +308,7 @@ export function createToolRegistry(): ToolRegistry {
   registry.register(ReadFileTool);
   registry.register(ListDirectoryTool);
   registry.register(GetWorkspaceTreeTool);
+  registry.register(FindFilesTool);
   registry.register(CreateFileTool);
   registry.register(WriteFileTool);
   registry.register(EditFileTool);

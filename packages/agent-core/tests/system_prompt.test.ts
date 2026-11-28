@@ -109,3 +109,12 @@ describe("the orchestrator sends it", () => {
     expect(sent.trimEnd().endsWith("HOST ADDITION")).toBe(true);
   });
 });
+
+describe("what a tool call is about", () => {
+  it("names the query of a search, not the directory it was narrowed to", async () => {
+    const { describeToolTarget } = await import("../src/orchestrator.js");
+    expect(describeToolTarget("search_text", { query: "refreshToken", path: "src", include: "*.ts" })).toBe("refreshToken");
+    expect(describeToolTarget("find_files", { pattern: "*.test.ts", path: "src" })).toBe("*.test.ts in src");
+    expect(describeToolTarget("find_files", { pattern: "**/*.py" })).toBe("**/*.py");
+  });
+});

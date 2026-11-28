@@ -80,6 +80,11 @@ export function describeToolTarget(tool: string, args: any): string | undefined 
     raw = [args.executable, ...(Array.isArray(args.args) ? args.args : [])].filter(Boolean).join(" ");
   } else if (tool === "delegate_subtask") {
     raw = args.goal ?? args.type;
+  } else if (tool === "search_text") {
+    // The query is what was searched for; a path or include only narrows where.
+    raw = args.query;
+  } else if (tool === "find_files") {
+    raw = args.path ? `${args.pattern} in ${args.path}` : args.pattern;
   } else {
     raw = args.path ?? args.query ?? args.pattern ?? args.directory ?? args.url;
   }

@@ -43,14 +43,14 @@ export interface PromptSection {
 /** When to reach for each tool, grouped the way a person would choose between them. */
 const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   {
-    names: ["get_workspace_tree", "list_directory", "search_text", "read_file"],
+    names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "read_file"],
     guide:
-      "Finding your way: get_workspace_tree for the layout, list_directory for one folder, search_text to find where a symbol or string is used, read_file to read a file. Search before reading many files, and read a file before you change it."
+      "Finding your way: get_workspace_tree for the layout, list_directory for one folder, find_files to locate files by name pattern (\"*.test.ts\", \"src/**/*.py\"), search_text to find where a symbol or string is used (narrow it with path and include), read_file to read a file or a line range of one. Search before reading many files, and read a file before you change it."
   },
   {
     names: ["edit_file", "write_file", "create_file"],
     guide:
-      "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact), write_file to replace a file's whole content, create_file for a new file the task needs."
+      "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs."
   },
   {
     names: ["run_tests", "run_typecheck", "run_build", "run_linter"],
