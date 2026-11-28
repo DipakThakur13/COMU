@@ -13,7 +13,7 @@ import { RepairEngine } from "@comu/repair-engine";
 import { InteractionManager } from "./interaction_manager.js";
 import { MemoryEngine } from "@comu/memory-engine";
 import { SubagentManager } from "./subagent_manager.js";
-import { WorkingSetManager, WorkingSet } from "@comu/context-engine";
+import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
 import { loadProjectRules } from "./project_rules.js";
 import { existsSync } from "node:fs";
@@ -406,6 +406,9 @@ export class AgentOrchestrator {
     // Earlier turns go in as the messages they were, so a correction in this turn lands against what
     // the model actually said last time rather than against a description of it.
     const messages: ModelMessage[] = [...sessionHistory(ctx.session), { role: "user", content: initialPrompt }];
+    // Where the current request sits. Compaction never shortens it, and may move it forward by
+    // dropping earlier session turns in front of it.
+    let requestIndex = messages.length - 1;
 
     // Defence in depth: a read-only task is never even offered a mutating tool. Enforcement below
     // catches the model naming one anyway.
@@ -806,6 +809,33 @@ export class AgentOrchestrator {
         this.requestManager = new ModelRequestManager(this.model, ctx.onEvent, {
           modelRequestTimeoutMs: ctx.limits.modelRequestTimeoutMs
         });
+      }
+
+      /*
+       * Fit the conversation to the model's window before asking. Without this a long task grew
+       * until the provider refused it, and a local model with a 32k window lost its prompt within
+       * a few files. Deterministic and oldest-first; see @comu/context-engine compaction.
+       */
+      const contextWindow = this.model.getCapabilities?.().maxContextTokens;
+      if (contextWindow && contextWindow > 0) {
+        const compaction = compactMessages(messages, {
+          budgetTokens: conversationBudget(contextWindow, systemPrompt, tools),
+          protectIndex: requestIndex
+        });
+        if (compaction.compacted) {
+          messages.splice(0, messages.length, ...compaction.messages);
+          requestIndex -= compaction.dropped;
+          ctx.onEvent({
+            type: "context.compacted",
+            eventId: `evt-${Date.now()}-ctx`,
+            taskId: ctx.taskId,
+            timestamp: new Date().toISOString(),
+            tokensBefore: compaction.tokensBefore,
+            tokensAfter: compaction.tokensAfter,
+            budgetTokens: conversationBudget(contextWindow, systemPrompt, tools),
+            elided: compaction.elided
+          });
+        }
       }
 
       let response;

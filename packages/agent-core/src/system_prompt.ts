@@ -30,9 +30,9 @@ export interface SystemPromptInput {
 /**
  * One part of a system prompt, and whether it may be dropped to make room.
  *
- * Nothing is dropped yet: there is no token budget until Stage 2. The flag exists now so that the
- * compaction work cannot quietly evict the session's working state, which is marked not evictable
- * here, where it is built.
+ * The system prompt is sent whole on every request; what compaction shortens is the conversation
+ * after it (@comu/context-engine compaction). The flag records which sections a future budget for
+ * the prompt itself may drop: the session's working state and the project's instructions never.
  */
 export interface PromptSection {
   id: string;

@@ -253,6 +253,23 @@ export interface AgentLimitReachedEvent extends AgentEventBase {
   limit: string;
 }
 
+/**
+ * The conversation was shortened to fit the model's context window before a request.
+ *
+ * Older tool output and long earlier messages were replaced by short notes saying what they were.
+ * Recorded so that "the model forgot what it read" is visible in the journal, not inferred.
+ */
+export interface ContextCompactedEvent extends AgentEventBase {
+  type: "context.compacted";
+  /** Estimated tokens of the conversation before and after, excluding the system prompt and tools. */
+  tokensBefore: number;
+  tokensAfter: number;
+  /** What the conversation had to fit in: the window less the system prompt, tools and a reply. */
+  budgetTokens: number;
+  /** How many messages were shortened or dropped. */
+  elided: number;
+}
+
 export interface CommandStartedEvent extends AgentEventBase {
   type: "command.started";
   commandId: string;
@@ -707,6 +724,7 @@ export type AgentEvent =
   | TaskFailedEvent
   | TaskCancelledEvent
   | AgentLimitReachedEvent
+  | ContextCompactedEvent
   | CommandStartedEvent
   | CommandCompletedEvent
   | CommandFailedEvent
