@@ -4,9 +4,10 @@
   to { transform: rotate(360deg); }
 }
 
+/* A terminal caret: on for most of the cycle, off briefly. */
 @keyframes comu-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  0%, 62% { opacity: 1; }
+  63%, 100% { opacity: 0; }
 }
 
 @keyframes comu-shimmer {

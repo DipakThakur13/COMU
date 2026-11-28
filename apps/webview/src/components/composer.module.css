@@ -18,8 +18,8 @@
   flex: 1;
   min-width: 0;
   max-height: 160px;
-  padding: var(--comu-space-2);
-  border: 1px solid var(--vscode-input-border, var(--comu-border));
+  padding: var(--comu-space-2) 10px;
+  border: 1px solid var(--vscode-input-border, var(--comu-border-strong));
   border-radius: var(--comu-radius-md);
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
@@ -31,6 +31,11 @@
 
 .input::placeholder {
   color: var(--comu-text-muted);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--comu-focus);
 }
 
 /*
@@ -48,13 +53,18 @@
 .control {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  padding: 0 var(--comu-space-1);
+  height: 24px;
+  padding: 0 6px;
   border: 1px solid var(--comu-border);
   border-radius: var(--comu-radius-sm);
-  background: var(--comu-surface-raised);
+  background: transparent;
   color: var(--comu-text-muted);
+}
+
+.control:hover {
+  border-color: var(--comu-border-strong);
 }
 
 .control select {
@@ -87,10 +97,10 @@
   background: var(--comu-tint-warn);
 }
 
+/* Asking is the safe default: stated plainly in ink, not in the signal colour reserved for live work. */
 .autonomy[data-level="ask"] {
-  color: var(--comu-status-running);
-  border-color: color-mix(in srgb, var(--comu-status-running) 45%, transparent);
-  background: var(--comu-tint-accent);
+  color: var(--comu-text);
+  border-color: var(--comu-border-strong);
 }
 
 .autonomy[data-level="readonly"] {

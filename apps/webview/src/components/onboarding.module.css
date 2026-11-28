@@ -1,14 +1,17 @@
 /*
  * The empty state. Sized for a 280px sidebar first: the old hero was built for a wide editor tab
  * and pushed the composer off-screen at real panel width.
+ *
+ * Instrument language: set left, like the first page of a manual. The lockup, one sentence, the
+ * loop COMU runs as an indexed legend, and the suggestions as a ruled index rather than buttons.
  */
 
 .wrap {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--comu-space-4);
-  padding: var(--comu-space-4) var(--comu-space-3);
+  gap: var(--comu-space-5);
+  padding: var(--comu-space-5) var(--comu-space-4) var(--comu-space-4);
   min-width: 0;
   overflow-y: auto;
 }
@@ -16,28 +19,61 @@
 .hero {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--comu-space-1);
-  text-align: center;
-}
-
-.heroIcon {
-  color: var(--comu-text-muted);
+  align-items: flex-start;
+  gap: var(--comu-space-3);
 }
 
 .title {
   margin: 0;
-  font-size: var(--comu-text-lg);
-  font-weight: 600;
-  color: var(--comu-text);
-  letter-spacing: 0.02em;
+  line-height: 0;
 }
 
 .subtitle {
   margin: 0;
-  max-width: 34ch;
+  max-width: 38ch;
   color: var(--comu-text-muted);
   font-size: var(--comu-text-sm);
+  line-height: var(--comu-line);
+}
+
+/* 01 Plan  02 Change  03 Verify: what every task goes through, in the data face. */
+.loop {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--comu-space-1) var(--comu-space-4);
+  margin: 0;
+  padding-top: var(--comu-space-3);
+  border-top: 1px solid var(--comu-border);
+  width: 100%;
+}
+
+.loop > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.loop dt,
+.loop dd {
+  margin: 0;
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
+  letter-spacing: var(--comu-label-tracking);
+  text-transform: uppercase;
+}
+
+.loop dt {
+  color: var(--comu-text-faint);
+}
+
+.loop dd {
+  color: var(--comu-text);
+  font-weight: 600;
+}
+
+/* The last step is the one COMU exists for. */
+.loop > div:last-child dd {
+  color: var(--comu-signal);
 }
 
 /* ── Setup ──────────────────────────────────────────────────────────────── */
@@ -48,8 +84,8 @@
   gap: var(--comu-space-2);
   padding: var(--comu-space-3);
   border: 1px solid var(--comu-border);
+  border-left: var(--comu-rail) solid var(--comu-status-waiting);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
   min-width: 0;
 }
 
@@ -64,6 +100,7 @@
   margin: 0;
   color: var(--comu-text-muted);
   font-size: var(--comu-text-xs);
+  line-height: var(--comu-line);
 }
 
 .setupActions {
@@ -72,7 +109,7 @@
   gap: var(--comu-space-2);
 }
 
-/* ── Suggestions ────────────────────────────────────────────────────────── */
+/* ── Suggestions: a ruled index ─────────────────────────────────────────── */
 
 .suggestions {
   display: flex;
@@ -83,39 +120,59 @@
 
 .suggestionsTitle {
   margin: 0;
-  font-size: var(--comu-text-xs);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
   font-weight: 600;
+  letter-spacing: var(--comu-label-tracking);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--comu-text-muted);
 }
 
 .chips {
   display: flex;
   flex-direction: column;
-  gap: var(--comu-space-1);
   margin: 0;
   padding: 0;
   list-style: none;
+  border-top: 1px solid var(--comu-border);
   min-width: 0;
 }
 
+.chips li {
+  border-bottom: 1px solid var(--comu-border);
+}
+
 .chip {
-  display: block;
+  display: flex;
+  align-items: baseline;
+  gap: var(--comu-space-3);
   width: 100%;
-  padding: var(--comu-space-2);
-  border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-sm);
-  background: var(--comu-surface-raised);
+  padding: 9px var(--comu-space-1) 9px 0;
+  border: none;
+  background: transparent;
   color: var(--comu-text);
   font-size: var(--comu-text-sm);
   text-align: left;
-  transition: background var(--comu-motion-fast) var(--comu-ease);
+  transition:
+    background var(--comu-motion-fast) var(--comu-ease),
+    padding var(--comu-motion-base) var(--comu-ease);
+}
+
+.chipIndex {
+  flex-shrink: 0;
+  color: var(--comu-text-faint);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
+  letter-spacing: var(--comu-label-tracking);
 }
 
 .chip:hover {
   background: var(--comu-hover);
-  border-color: var(--comu-border-strong);
+  padding-left: var(--comu-space-2);
+}
+
+.chip:hover .chipIndex {
+  color: var(--comu-signal);
 }
 
 .chip:focus-visible {

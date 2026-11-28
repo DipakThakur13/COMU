@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LiveStatus } from "@comu/ui-state";
-import { Icon } from "../primitives/index.js";
+import { Caret } from "../primitives/index.js";
 import styles from "./activity.module.css";
 
 /**
@@ -25,7 +25,7 @@ export function LiveStatusLine({ live }: { live: LiveStatus }) {
 
   return (
     <div className={styles.live} role="status" aria-live="polite">
-      <Icon name="sync" size={12} spin className={styles.statusRunning} />
+      <Caret className={styles.liveCaret} />
       <span className={styles.liveLabel}>{live.label}</span>
       {seconds > 0 ? <span className={styles.liveElapsed}>{formatSeconds(seconds)}</span> : null}
     </div>

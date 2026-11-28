@@ -1,5 +1,5 @@
 import type { ProviderConfig } from "@comu/protocol";
-import { Button, Icon } from "./primitives/index.js";
+import { BrandLockup, Button } from "./primitives/index.js";
 import styles from "./onboarding.module.css";
 
 /**
@@ -39,11 +39,17 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
   return (
     <div className={styles.wrap}>
       <div className={styles.hero}>
-        <Icon name="agent" size={22} className={styles.heroIcon} />
-        <h2 className={styles.title}>COMU</h2>
+        <h2 className={styles.title}>
+          <BrandLockup height={26} />
+        </h2>
         <p className={styles.subtitle}>
           Describe a change. COMU plans it, makes it, and verifies it, asking before it writes.
         </p>
+        <dl className={styles.loop} aria-label="How a task runs">
+          <div><dt>01</dt><dd>Plan</dd></div>
+          <div><dt>02</dt><dd>Change</dd></div>
+          <div><dt>03</dt><dd>Verify</dd></div>
+        </dl>
       </div>
 
       {needsSetup ? (
@@ -69,7 +75,7 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
       <section className={styles.suggestions}>
         <h3 className={styles.suggestionsTitle}>Try asking for</h3>
         <ul className={styles.chips}>
-          {SUGGESTIONS.map(suggestion => (
+          {SUGGESTIONS.map((suggestion, index) => (
             <li key={suggestion.label}>
               <button
                 type="button"
@@ -77,6 +83,9 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
                 title={suggestion.prompt}
                 onClick={() => onSuggest(suggestion.prompt)}
               >
+                <span className={styles.chipIndex} aria-hidden="true">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
                 {suggestion.label}
               </button>
             </li>

@@ -92,6 +92,7 @@
 
 /* The row's one measurement. Never rendered when there is nothing to measure. */
 .rowMetric {
+  font-variant-numeric: tabular-nums;
   flex: none;
   font-size: var(--comu-text-xs);
   font-family: var(--comu-font-mono);
@@ -160,31 +161,30 @@
   display: flex;
   align-items: flex-start;
   gap: var(--comu-space-2);
-  margin: var(--comu-space-2) var(--comu-space-2);
-  padding: var(--comu-space-2);
+  margin: var(--comu-space-3);
+  padding: var(--comu-space-3);
   border: 1px solid var(--comu-border);
+  /* Status is carried by the rail on the leading edge, and by the icon's shape. */
+  border-left: var(--comu-rail) solid var(--comu-text-muted);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
+  background: transparent;
 }
 
 .outcome[data-status="failed"] {
-  border-color: color-mix(in srgb, var(--comu-status-error) 55%, var(--comu-border));
+  border-left-color: var(--comu-status-error);
   background: var(--comu-tint-error);
 }
 
 .outcome[data-status="completed"] {
-  border-color: color-mix(in srgb, var(--comu-status-ok) 45%, var(--comu-border));
-  background: var(--comu-tint-ok);
+  border-left-color: var(--comu-status-ok);
 }
 
 .outcome[data-status="warning"] {
-  border-color: color-mix(in srgb, var(--comu-status-warn) 45%, var(--comu-border));
-  background: var(--comu-tint-warn);
+  border-left-color: var(--comu-status-warn);
 }
 
 .outcome[data-status="pending"] {
-  border-color: color-mix(in srgb, var(--comu-status-waiting) 45%, var(--comu-border));
-  background: var(--comu-tint-waiting);
+  border-left-color: var(--comu-status-waiting);
 }
 
 .outcomeIcon {
@@ -222,11 +222,15 @@
   display: flex;
   align-items: center;
   gap: var(--comu-space-2);
-  padding: var(--comu-space-1) var(--comu-space-3);
+  padding: 6px var(--comu-space-3);
   border-top: 1px solid var(--comu-border);
-  background: var(--comu-surface-raised);
+  background: var(--comu-surface);
   font-size: var(--comu-text-xs);
   color: var(--comu-text-muted);
+}
+
+.liveCaret {
+  color: var(--comu-signal);
 }
 
 .liveLabel {
@@ -240,31 +244,36 @@
 .liveElapsed {
   flex: none;
   font-family: var(--comu-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Assistant message ──────────────────────────────────────────── */
 .rowMessage {
-  padding: var(--comu-space-2) var(--comu-space-3);
-  background: var(--comu-surface-raised);
+  padding: var(--comu-space-2) var(--comu-space-3) var(--comu-space-3);
 }
 
 /* ── User message: opens a turn ─────────────────────────────────── */
 /* Set apart from the work below it by space above and a rule, not by a new surface: the thread is
    one column, read top to bottom. */
 .rowUser {
-  padding: var(--comu-space-2) var(--comu-space-3);
-  margin-top: var(--comu-space-3);
-  border-left: 2px solid var(--comu-text-muted);
+  padding: var(--comu-space-1) var(--comu-space-3) var(--comu-space-1) calc(var(--comu-space-3) - var(--comu-rail));
+  margin: var(--comu-space-4) 0 var(--comu-space-2);
+  border-left: var(--comu-rail) solid var(--comu-text);
 }
 
 .userLabel {
-  font-size: var(--comu-text-xs);
+  margin-bottom: 3px;
   color: var(--comu-text-muted);
-  margin-bottom: var(--comu-space-1);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
+  font-weight: 600;
+  letter-spacing: var(--comu-label-tracking);
+  text-transform: uppercase;
 }
 
 .userText {
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-md);
+  font-weight: 500;
   color: var(--comu-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -279,12 +288,12 @@
 
 .caret {
   display: inline-block;
-  width: 6px;
-  height: 1em;
-  margin-left: 2px;
+  width: 7px;
+  height: 1.05em;
+  margin-left: 3px;
   vertical-align: text-bottom;
-  background: var(--comu-status-running);
-  animation: comu-blink 1s step-end infinite;
+  background: var(--comu-signal);
+  animation: comu-blink var(--comu-blink) step-end infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

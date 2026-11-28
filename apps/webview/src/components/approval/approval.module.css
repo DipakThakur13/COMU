@@ -4,8 +4,12 @@
   gap: var(--comu-space-2);
   margin: var(--comu-space-2) var(--comu-space-2) var(--comu-space-3);
   padding: var(--comu-space-3);
-  border: 1px solid var(--comu-status-waiting);
-  border-left-width: 3px;
+  /*
+   * A gate across the stream: hairline frame, a heavy rule on top in the waiting colour. The card
+   * is the one place the stream stops for a person, so it is the one place with a top rule.
+   */
+  border: 1px solid var(--comu-border-strong);
+  border-top: 3px solid var(--comu-status-waiting);
   border-radius: var(--comu-radius-md);
   background: var(--comu-tint-waiting);
   min-width: 0;
@@ -19,6 +23,7 @@
 /* A push leaves the machine, so it never looks like an ordinary write. */
 .pushCard {
   border-color: var(--comu-status-error);
+  border-top-color: var(--comu-status-error);
   background: var(--comu-tint-error);
 }
 
@@ -40,16 +45,22 @@
 .kind {
   flex: 1;
   margin: 0;
-  font-size: var(--comu-text-xs);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--comu-label-tracking);
   text-transform: uppercase;
-  color: var(--comu-text-muted);
+  color: var(--comu-status-waiting);
+}
+
+.pushCard .kind {
+  color: var(--comu-status-error);
 }
 
 .countdown {
   font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--comu-text-muted);
   white-space: nowrap;
 }
@@ -219,8 +230,8 @@
  * unattractive and asks again before it applies.
  */
 .primary {
-  border-color: color-mix(in srgb, var(--comu-accent) 60%, transparent);
-  background: var(--comu-tint-accent);
+  border-color: var(--comu-text);
+  background: transparent;
   color: var(--comu-text);
 }
 

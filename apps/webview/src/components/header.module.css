@@ -1,8 +1,8 @@
 .header {
   display: flex;
   flex-direction: column;
-  gap: var(--comu-space-1);
-  padding: var(--comu-space-2) var(--comu-space-3);
+  gap: 6px;
+  padding: 10px var(--comu-space-3) var(--comu-space-2);
   border-bottom: 1px solid var(--comu-border);
   background: var(--comu-surface);
 }
@@ -29,7 +29,9 @@
 
 /* One line of facts, each of them real. Wraps rather than overflowing a narrow panel. */
 .metrics {
+  font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--comu-text-muted);
   overflow-wrap: break-word;
 }

@@ -1,36 +1,50 @@
-/* ── Button ─────────────────────────────────────────────────────── */
+/* ── Button ───────────────────────────────────────────────────────
+ * Square, hairline, monochrome. The primary is ink on paper inverted; the signal colour is never
+ * a button, so it keeps meaning "live".
+ */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--comu-space-1);
-  min-height: 24px;
-  padding: 0 var(--comu-space-2);
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--comu-radius-sm);
   font-size: var(--comu-text-sm);
+  font-weight: 500;
   white-space: nowrap;
-  transition: background var(--comu-motion-fast) var(--comu-ease);
+  transition:
+    background var(--comu-motion-fast) var(--comu-ease),
+    border-color var(--comu-motion-fast) var(--comu-ease),
+    color var(--comu-motion-fast) var(--comu-ease);
+}
+
+.button:disabled {
+  opacity: 0.45;
 }
 
 .primary {
   background: var(--comu-accent);
   color: var(--comu-text-on-accent);
-  border-color: var(--comu-border-strong);
+  border-color: var(--comu-accent);
+  font-weight: 600;
 }
 
 .primary:hover:not(:disabled) {
   background: var(--comu-accent-hover);
+  border-color: var(--comu-accent-hover);
 }
 
 .secondary {
   background: var(--comu-secondary);
   color: var(--comu-secondary-text);
-  border-color: var(--comu-border);
+  border-color: var(--comu-border-strong);
 }
 
 .secondary:hover:not(:disabled) {
   background: var(--comu-secondary-hover);
+  border-color: var(--comu-text-muted);
 }
 
 .danger {
@@ -54,47 +68,75 @@
 }
 
 .iconOnly {
-  min-width: 24px;
+  min-width: 26px;
   padding: 0;
 }
 
 .small {
-  min-height: 20px;
+  min-height: 22px;
+  padding: 0 8px;
   font-size: var(--comu-text-xs);
 }
 
-/* ── StatusPill ─────────────────────────────────────────────────── */
+/* ── StatusPill: a tag, read like an instrument's legend ───────────
+ * Rectangular, monospace, upper case. The leading node carries the state's shape; the colour
+ * repeats it for those who see it.
+ */
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--comu-space-1);
-  padding: 1px var(--comu-space-2);
+  gap: 6px;
+  height: 20px;
+  padding: 0 7px 0 6px;
   border: 1px solid currentColor;
-  border-radius: var(--comu-radius-pill);
-  font-size: var(--comu-text-xs);
-  line-height: 1.5;
-  /* Status text like "WAITING FOR USER" must never break inside itself. */
+  border-radius: var(--comu-radius-tag);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
+  font-weight: 600;
+  letter-spacing: var(--comu-label-tracking);
+  text-transform: uppercase;
+  line-height: 1;
+  /* Status text like "WAITING FOR YOU" must never break inside itself. */
   white-space: nowrap;
 }
 
 .pillRunning { color: var(--comu-status-running); background: var(--comu-tint-accent); }
-.pillOk { color: var(--comu-status-ok); background: var(--comu-tint-ok); }
-.pillWarn { color: var(--comu-status-warn); background: var(--comu-tint-warn); }
+.pillOk { color: var(--comu-status-ok); background: transparent; }
+.pillWarn { color: var(--comu-status-warn); background: transparent; }
 .pillError { color: var(--comu-status-error); background: var(--comu-tint-error); }
 .pillWaiting { color: var(--comu-status-waiting); background: var(--comu-tint-waiting); }
-.pillIdle { color: var(--comu-text-muted); background: transparent; }
+.pillIdle { color: var(--comu-text-muted); background: transparent; border-color: var(--comu-border-strong); }
 
-/* ── Badge ──────────────────────────────────────────────────────── */
+/* ── Caret: the block from the mark ─────────────────────────────── */
+.caret {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 5px;
+  height: 10px;
+  background: currentColor;
+  animation: comu-blink var(--comu-blink) step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    animation: none;
+  }
+}
+
+/* ── Badge: a count, in the data face ───────────────────────────── */
 .badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-width: 16px;
   height: 16px;
-  padding: 0 5px;
-  border-radius: var(--comu-radius-pill);
+  padding: 0 4px;
+  border-radius: var(--comu-radius-tag);
   background: var(--vscode-badge-background);
   color: var(--vscode-badge-foreground);
-  font-size: var(--comu-text-xs);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
+  font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
 }
@@ -151,7 +193,8 @@
 .boundary {
   margin: var(--comu-space-2);
   padding: var(--comu-space-3);
-  border: 1px solid var(--comu-status-error);
+  border: 1px solid var(--comu-border);
+  border-left: var(--comu-rail) solid var(--comu-status-error);
   border-radius: var(--comu-radius-md);
   background: var(--comu-tint-error);
   color: var(--comu-text);
@@ -183,4 +226,15 @@
   .spin {
     animation: none;
   }
+}
+
+/* ── Brand ──────────────────────────────────────────────────────── */
+.brand {
+  display: block;
+  flex-shrink: 0;
+  color: var(--comu-text);
+}
+
+.brandCaret {
+  fill: var(--comu-signal);
 }

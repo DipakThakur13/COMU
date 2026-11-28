@@ -282,7 +282,7 @@
   max-width: 100%;
   padding: 2px var(--comu-space-2);
   border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-pill);
+  border-radius: var(--comu-radius-tag);
   background: var(--comu-surface-sunken);
   color: var(--comu-text-muted);
   font-family: var(--comu-font-mono);

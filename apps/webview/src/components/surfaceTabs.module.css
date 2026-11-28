@@ -1,29 +1,43 @@
+/*
+ * The surfaces, as an index: monospace legends, the active one ruled in ink. Signal is reserved for
+ * live work, so a tab never uses it.
+ */
 .tabs {
   display: flex;
+  gap: var(--comu-space-4);
+  padding: 0 var(--comu-space-3);
   border-bottom: 1px solid var(--comu-border);
   background: var(--comu-surface);
 }
 
 .tab {
   display: flex;
-  flex: 1;
   align-items: center;
-  justify-content: center;
-  gap: var(--comu-space-1);
-  padding: var(--comu-space-2) var(--comu-space-2);
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 9px 0 8px;
   border-bottom: 2px solid transparent;
   color: var(--comu-text-muted);
-  font-size: var(--comu-text-sm);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-label-size);
+  font-weight: 600;
+  letter-spacing: var(--comu-label-tracking);
+  text-transform: uppercase;
   /* Labels never drop: an unlabelled icon row is the defect this replaces. */
   white-space: nowrap;
+  transition: color var(--comu-motion-fast) var(--comu-ease);
 }
 
 .tab:hover {
-  background: var(--comu-hover);
   color: var(--comu-text);
 }
 
+.tab:focus-visible {
+  outline: 1px solid var(--comu-focus);
+  outline-offset: 2px;
+}
+
 .active {
-  border-bottom-color: var(--comu-accent);
+  border-bottom-color: var(--comu-text);
   color: var(--comu-text);
 }
