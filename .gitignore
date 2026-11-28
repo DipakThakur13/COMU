@@ -21,3 +21,6 @@ benchmarks/results/*.console.log
 benchmarks/results/*.lock
 # The wrapper a detached launch writes for itself; regenerated on every launch.
 benchmarks/results/*.launch.cmd
+
+# The repository map's parser, copied beside each bundle on every build (packages/repo-map/scripts).
+apps/vscode-extension/server/tree-sitter/

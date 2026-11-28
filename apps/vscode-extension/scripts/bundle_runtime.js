@@ -82,6 +82,19 @@ function main() {
 
   const aheadSeconds = Math.round((bundleBuilt.getTime() - newest.mtimeMs) / 1000);
   console.log(`[bundle]   FRESH: built ${aheadSeconds}s after the newest source file.`);
+
+  // The repository map's parser is WebAssembly loaded beside the bundle (see @comu/repo-map). Copied
+  // on every build, never committed; the bundle without it maps nothing and says why.
+  const { copyGrammars } = require(path.join(repoRoot, 'packages', 'repo-map', 'scripts', 'copy_grammars.js'));
+  const grammarDir = path.join(extensionRoot, 'server', 'tree-sitter');
+  const files = copyGrammars(grammarDir);
+  const missing = files.filter(f => !fs.existsSync(path.join(grammarDir, f)));
+  if (missing.length > 0) {
+    console.error(`[bundle] The tree-sitter grammars were not all copied: ${missing.join(', ')}.`);
+    process.exit(1);
+  }
+  const grammarBytes = files.reduce((n, f) => n + fs.statSync(path.join(grammarDir, f)).size, 0);
+  console.log(`[bundle]   tree-sitter    ${files.length} files, ${(grammarBytes / 1024 / 1024).toFixed(1)} MB in server/tree-sitter`);
   console.log('');
 }
 
