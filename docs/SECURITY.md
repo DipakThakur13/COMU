@@ -53,6 +53,20 @@ All terminal actions are governed by `CommandPolicy` and managed by `ProcessMana
 - **Output Bounds**: Process standard output and standard error are capped to prevent memory exhaustion and buffer overflows.
 - **Timeout & Cleanup**: Commands enforce strict execution timeouts and propagate process tree termination upon cancellation.
 
+### 4.1 The operating-system sandbox
+
+The policy above decides *which* programs run. It cannot decide what a program does once it runs, and the programs that matter most are the project's own: `npm test` runs whatever the repository's `package.json` says. So every command a task runs (the model's `execute_command`, and the check runners `run_tests`, `run_build`, `run_linter` and `run_typecheck`, including those a verification worker runs) is also confined by the operating system, in `@comu/sandbox` (decision 0021):
+
+- **Linux: bubblewrap. macOS: Seatbelt (`sandbox-exec`).** Detected per process by running the sandbox once with fixed arguments; when there is none, the reason is recorded (`task.sandbox`) and given in plain words (not installed and how to install it, user namespaces disabled, no sandbox on Windows yet).
+- **File system**: everything readable; writable only at the workspace, a private temporary folder, and the build caches that exist (`~/.cache`, `~/.npm`, `~/.cargo`, `~/.gradle`, `~/.m2` and the like, which compilers and test runners fail without).
+- **Credentials**: hidden. SSH and GPG keys, cloud and container credentials, registry tokens (`~/.npmrc`, `~/.pypirc`, Cargo's), git credential stores, password stores, and COMU's own data (sessions hold whole conversations). A command sees an empty folder or an empty file in their place.
+- **Sockets**: a read-only file system does not stop a connection to a Unix socket, and the SSH agent signs with the user's keys while Docker's socket is the whole machine. The per-user runtime folder, the container engines' sockets, the system bus and `SSH_AUTH_SOCK`'s target are hidden, and the variables pointing at agents and buses are removed. Sockets in `/tmp` are out of reach because the sandbox has a `/tmp` of its own.
+- **Network**: off by default (`comu.sandbox.network` turns it on). Loopback works.
+- **Process**: separate PID, IPC and UTS namespaces; the command dies with COMU and cannot reach COMU's terminal; a timeout kills it with everything it started.
+- **Leaving the sandbox** is `execute_command` with `outsideSandbox: true`. Wherever there is a sandbox to leave, or one is required, the approval gate asks a person **every time, in every autonomy mode including auto**, denies it when nobody is watching, labels the card "outside the sandbox", and keeps its grants separate from the same command's inside. The thread marks such a command.
+- **Modes**: `comu.sandbox.mode` is `auto` (sandbox when available, unconfined and said why when not), `required` (commands refused without a sandbox; checks report unavailable) or `off`.
+- **Not sandboxed**: the governed git tools (push needs the network and the user's credentials; they have their own subcommand, staging and approval rules), MCP stdio servers (section 11), and COMU's own probe of the sandbox. The Seatbelt profile is built with the same rules but has no macOS runner in this repository's CI.
+
 ---
 
 ## 5. Human Interaction Security

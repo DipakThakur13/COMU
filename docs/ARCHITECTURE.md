@@ -73,6 +73,7 @@ The platform architecture follows a layered design ensuring strict security boun
 - `@comu/tool-filesystem`: Safe file operations (`read_file`, `write_file`, `edit_file`, `list_directory`, `get_workspace_tree`) enforcing workspace root confinement and path traversal defenses.
 - `@comu/tool-search`: Workspace grep and file search (`search_text`).
 - `@comu/terminal`: Controlled terminal tool (`run_command`), `CommandPolicy` enforcement, process lifecycle management (`ProcessManager`), timeout/cancellation, and output bounding.
+- `@comu/sandbox`: The operating-system sandbox every task command runs in: bubblewrap on Linux, Seatbelt on macOS, detected per process; the policy (workspace and caches writable, credentials and sockets hidden, network optional); wrapping a command without a shell (decision 0021).
 - `@comu/git`: Controlled Git governance (`git_status`, `git_diff`, `git_create_branch`, `git_stage_files`, `git_commit`, `git_push`) enforcing ChangeSet-only staging and explicit push approval.
 - `@comu/validation`: Project detector (`ProjectDetector`), command resolver (`CommandResolver`), and controlled validation tools (`run_tests`, `run_build`, `run_linter`, `run_typecheck`).
 - `@comu/tool-web-docs`: Sandboxed documentation access enforcing canonical domain allowlists and comprehensive SSRF defenses.

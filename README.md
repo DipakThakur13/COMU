@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Eleven engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Twelve engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -130,6 +130,14 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   overlap and reported as a conflict when they do
   ([decision 0020](docs/decisions/0020-workers-run-in-parallel-and-propose-changes-the-lead-agent-applies.md),
   [docs/SUBAGENTS.md](docs/SUBAGENTS.md)).
+- **Commands in a sandbox.** Every command COMU runs, its own and your project's tests and builds,
+  runs in the operating system's sandbox: bubblewrap on Linux, Seatbelt on macOS. Only the
+  workspace (and build caches) is writable, your SSH keys, cloud and registry tokens and agent
+  sockets are hidden, and there is no network unless you allow it (`comu.sandbox.network`). A
+  command that needs more is run outside the sandbox only after you approve it, in every autonomy
+  mode, so auto mode is safe to use on a repository you have not read. `comu.sandbox.mode` is
+  `auto`, `required` or `off`
+  ([decision 0021](docs/decisions/0021-commands-run-in-an-operating-system-sandbox.md)).
 - **A command line.** `comu run "fix the failing test" -m <model>` runs a task from a terminal or CI
   on the same runtime as the extension, printing the panel's rows line by line and asking approvals
   with the diff and numbered answers (Enter is No). With no terminal to ask in it is read only
@@ -352,7 +360,8 @@ node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test 
 ```
 In a terminal COMU asks before each change; in CI it is read only unless you pass
 `--autonomy auto`, and `--json` gives machine-readable events; `--map-tokens` sizes the repository
-map (0 for none). `comu help` lists every option.
+map (0 for none), and `--sandbox` / `--sandbox-network` set how commands are confined. `comu help`
+lists every option. On Linux, install bubblewrap (`apt install bubblewrap`) for the sandbox.
 A folder's session is shared with the extension, so either can continue what the other started.
 The CLI does not start MCP servers yet.
 

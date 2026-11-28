@@ -113,7 +113,11 @@ Tags come from tree-sitter as WebAssembly (`@vscode/tree-sitter-wasm`, pinned ex
 
 The binding and grammars are loaded at run time from one folder: `COMU_TREE_SITTER_DIR`, else `tree-sitter/` beside the bundle, else the package in `node_modules`. `scripts/copy_grammars.js <dir>` puts them beside a bundle; the extension's `bundle_runtime.js` and the CLI build call it, and the copies are not committed. When changing the ranking, look at a real map as well as the tests: build one of this repository with and without a focus (`buildRepoMap({ root, maxTokens: 700, focus: { text } })`) and read it. Most of the ranking rules were found that way.
 
-## 7. The CLI (`apps/cli`)
+## 7. The sandbox (`packages/sandbox`)
+
+On Linux the sandbox is bubblewrap: install it (`apt install bubblewrap`) to run its tests for real; without it they are skipped, saying why, and tasks run unconfined in `auto` mode. The tests run commands under bubblewrap and check what they cannot do (write outside the workspace, read keys and tokens, reach a socket or the network). Their fixtures live under `/var/tmp`, because inside the sandbox `/tmp` is a fresh, empty folder and a fixture there would be invisible for the wrong reason. The Seatbelt profile (macOS) is checked for structure only.
+
+## 8. The CLI (`apps/cli`)
 
 `comu` runs the runtime in its own process, on a random loopback port with a fresh token, and drives it over the same HTTP API the extension uses. Nothing in the CLI reimplements the agent: rows are printed from `@comu/ui-state`'s normalizer, so a new event type that gets a row in the panel gets a line in the terminal too.
 
