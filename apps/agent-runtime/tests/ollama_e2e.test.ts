@@ -103,11 +103,15 @@ describe("Ollama local provider end to end (Phase 0.3)", () => {
     expect(terminal?.type, JSON.stringify(terminal)).toBe("task.completed");
     expect(terminal.finalText).toContain("fixture project");
 
-    // The model call went to the fake daemon's OpenAI-compatible endpoint with the bare model name and no credential.
-    const chat = ollama.requests.filter(r => r.url === "/v1/chat/completions");
+    // The model call went to the fake daemon's native chat endpoint with the bare model name, no
+    // credential, and a context window: the OpenAI-compatible endpoint cannot carry one, and the
+    // daemon's default (4096 on most machines) truncates an agent's prompt.
+    const chat = ollama.requests.filter(r => r.url === "/api/chat");
     expect(chat.length).toBeGreaterThan(0);
     expect(chat[0].body.model).toBe("llama3.1:8b");
+    expect(chat[0].body.options.num_ctx).toBe(32768);
     expect(chat[0].headers.authorization).toBeUndefined();
+    expect(ollama.requests.some(r => r.url === "/v1/chat/completions")).toBe(false);
 
     // Nothing left the loopback interface.
     const external = outboundUrls.filter(u => !u.startsWith(baseUrl) && !u.startsWith(ollama.baseUrl));

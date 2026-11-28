@@ -267,7 +267,10 @@ export function defaultProviderFactory(selection: ProviderSelection, providers: 
   const { modelId, providerId } = selection;
   if (providerId === 'ollama') {
     // Local inference. No API key, no cloud endpoint, never falls through to NVIDIA.
-    return new OllamaProvider(providers?.['ollama']?.endpoint, modelId);
+    const contextLength = Number(providers?.['ollama']?.contextLength);
+    return new OllamaProvider(providers?.['ollama']?.endpoint, modelId, {
+      contextLength: Number.isFinite(contextLength) && contextLength > 0 ? contextLength : undefined
+    });
   }
   if (providerId === 'experiential') {
     const key = providers?.['experiential']?.apiKey || process.env.EXPERIENTIAL_API_KEY;

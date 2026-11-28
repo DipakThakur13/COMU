@@ -121,3 +121,4 @@ export * from "./profiles/ollama.js";
 export * from "./sanitizer.js";
 export * from "./openai_provider.js";
 export * from "./ollama_provider.js";
+export * from "./ollama_native.js";

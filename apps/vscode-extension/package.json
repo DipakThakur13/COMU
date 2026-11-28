@@ -106,6 +106,12 @@
           "default": "http://127.0.0.1:11434",
           "description": "Base URL of the local Ollama daemon used for local models (OLLAMA_HOST is honoured when this is left at the default)."
         },
+        "comu.ollama.contextLength": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Context window, in tokens, requested for local Ollama models. 0 means automatic: 32768, or less if the model was trained for less. Larger windows need more memory. Ollama's own default (4096 on most machines) is too small for agent tasks, so COMU always sets one."
+        },
         "comu.defaultModel": {
           "type": "string",
           "default": "",

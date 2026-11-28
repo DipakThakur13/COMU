@@ -1,7 +1,7 @@
 import { SecretManager } from '../security/secrets';
 import { ProviderConfig, ProviderTestResult, ProviderStatus, ProviderModel } from '@comu/protocol';
 import { NvidiaProvider, NvidiaModelCatalog } from '@comu/provider-nvidia';
-import { OpenAICompatibleProvider, OllamaProvider, ASTRA_CAPABILITY_PROFILE } from '@comu/model-core';
+import { OpenAICompatibleProvider, OllamaProvider, ASTRA_CAPABILITY_PROFILE, chooseContextWindow, DEFAULT_OLLAMA_CONTEXT } from '@comu/model-core';
 
 export interface ProviderDefinition {
     id: string;
@@ -101,9 +101,9 @@ export class ProviderManager {
             isLocal: true,
             defaultEndpoint: OllamaProvider.DEFAULT_BASE_URL,
             models: [
-                { id: 'ollama:llama3.1', name: 'Llama 3.1 (Local)', description: 'Run `ollama pull llama3.1`', contextTokens: 8192 },
-                { id: 'ollama:qwen2.5-coder', name: 'Qwen 2.5 Coder (Local)', description: 'Run `ollama pull qwen2.5-coder`', contextTokens: 8192 },
-                { id: 'ollama:deepseek-coder-v2', name: 'DeepSeek Coder V2 (Local)', description: 'Run `ollama pull deepseek-coder-v2`', contextTokens: 8192 }
+                { id: 'ollama:qwen3-coder', name: 'Qwen3 Coder (Local)', description: 'Run `ollama pull qwen3-coder`', contextTokens: DEFAULT_OLLAMA_CONTEXT },
+                { id: 'ollama:gpt-oss:20b', name: 'gpt-oss 20B (Local)', description: 'Run `ollama pull gpt-oss:20b`', contextTokens: DEFAULT_OLLAMA_CONTEXT },
+                { id: 'ollama:qwen3-coder:480b-cloud', name: 'Qwen3 Coder 480B (Ollama Cloud)', description: 'Run `ollama signin`, then `ollama pull qwen3-coder:480b-cloud`', contextTokens: 262144 }
             ]
         },
         {
@@ -436,6 +436,12 @@ export class ProviderManager {
         return OllamaProvider.normalizeBaseUrl(configured && configured.trim() ? configured : undefined);
     }
 
+    /** Context window for local models from comu.ollama.contextLength; undefined means automatic. */
+    public getOllamaContextLength(): number | undefined {
+        const value = this.settings.get<number>('ollama.contextLength');
+        return typeof value === 'number' && value > 0 ? Math.floor(value) : undefined;
+    }
+
     private async describeOllama(p: ProviderDefinition): Promise<ProviderConfig> {
         const endpoint = this.getOllamaEndpoint();
         const probe = await OllamaProvider.probe(endpoint, 1500);
@@ -444,11 +450,23 @@ export class ProviderManager {
             try {
                 const installed = await OllamaProvider.listModels(endpoint, 1500);
                 if (installed.length > 0) {
-                    models = installed.map(m => ({
-                        id: m.id,
-                        name: `${m.name} (Local)`,
-                        description: [m.family, m.parameterSize].filter(Boolean).join(' - ') || 'Installed Ollama model',
-                        contextTokens: 8192
+                    // Each model is asked what it can do, so the picker shows its real window and says
+                    // up front which models cannot run agent tasks. A model that does not answer keeps
+                    // a plain entry.
+                    const configured = this.getOllamaContextLength();
+                    models = await Promise.all(installed.slice(0, 40).map(async m => {
+                        const details = await OllamaProvider.showModel(endpoint, m.name, 1500).catch(() => undefined);
+                        const noTools = !!details && details.capabilities.length > 0 && !details.capabilities.includes('tools');
+                        return {
+                            id: m.id,
+                            name: `${m.name} (${details?.remote ? 'Ollama Cloud' : 'Local'})`,
+                            description: [
+                                m.family,
+                                m.parameterSize,
+                                noTools ? 'no tool support: Ask and Chat only' : undefined
+                            ].filter(Boolean).join(' - ') || 'Installed Ollama model',
+                            contextTokens: chooseContextWindow(details, configured)
+                        };
                     }));
                 }
             } catch {
@@ -494,7 +512,7 @@ export class ProviderManager {
                     };
                 }
             } else if (p.id === 'ollama') {
-                config[p.id] = { endpoint: this.getOllamaEndpoint() };
+                config[p.id] = { endpoint: this.getOllamaEndpoint(), contextLength: this.getOllamaContextLength() };
             } else {
                 config[p.id] = {};
             }
