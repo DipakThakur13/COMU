@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import app from "../src/server";
+import { createRuntimeApp } from "../src/server";
+
+const app = createRuntimeApp();
 import { Server } from "http";
 import os from "node:os";
 import { startFakeOllama } from "./helpers/fake_ollama";
