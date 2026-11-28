@@ -16,6 +16,7 @@ import { SubagentManager } from "./subagent_manager.js";
 import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
 import { loadProjectRules } from "./project_rules.js";
+import { mapForTask } from "./repo_map.js";
 import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -245,6 +246,7 @@ export class AgentOrchestrator {
       session: ctx.session,
       checkpoint: ctx.checkpoint,
       diagnostics: ctx.diagnostics,
+      repoMap: ctx.repoMap,
       workspaceRoot: ctx.workspaceRoot,
       workspaceId: ctx.workspaceId,
       limits: ctx.limits,
@@ -453,6 +455,10 @@ export class AgentOrchestrator {
     let lastDiagnosis: FailureDiagnosis | undefined;
     let lastAssistantText: string | undefined;
 
+    // Where things are in the repository, ranked for this request, when the host asks for a map. A
+    // task that only talks is not given one.
+    const repoMap = toolsEnabled ? await mapForTask(ctx, this.model.getCapabilities?.().maxContextTokens) : undefined;
+
     // What the model is told about where it is and what it may do, built from what this task can
     // actually do. Anything the host adds follows it.
     const systemPrompt = [
@@ -462,7 +468,8 @@ export class AgentOrchestrator {
         tools: tools.map(t => t.name),
         expectedMutation: contract.expectedMutation,
         session: ctx.session,
-        projectRules: loadProjectRules(ctx.workspaceRoot)
+        projectRules: loadProjectRules(ctx.workspaceRoot),
+        repoMap
       }),
       ctx.systemPrompt?.trim()
     ]

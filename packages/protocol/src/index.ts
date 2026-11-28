@@ -37,6 +37,11 @@ export interface TaskRequest {
     openFiles?: string[];
     selection?: SelectionContext;
   };
+  /** The repository map at the start of the task. Omitted means the runtime's default. */
+  repoMap?: {
+    /** The most the map may add to the prompt, in tokens. 0 turns it off. */
+    maxTokens?: number;
+  };
 }
 
 export type TraceEventType =
@@ -345,6 +350,34 @@ export interface ContextCompactedEvent extends AgentEventBase {
   budgetTokens: number;
   /** How many messages were shortened or dropped. */
   elided: number;
+}
+
+/**
+ * The repository map was built for the task's first prompt, or could not be.
+ *
+ * Recorded so that what the model was shown about the codebase, and what it cost, is in the
+ * journal: how much of the repository was indexed, from the cache or parsed now, and which files the
+ * ranking was focused on.
+ */
+export interface ContextRepoMappedEvent extends AgentEventBase {
+  type: "context.repo_mapped";
+  /** Estimated tokens the map adds to the prompt, and what it was allowed. */
+  tokens: number;
+  budgetTokens: number;
+  filesShown: number;
+  symbolsShown: number;
+  /** Source files found, and how many were indexed (parsed now, or from the cache). */
+  sourceFiles: number;
+  filesIndexed: number;
+  parsed: number;
+  fromCache: number;
+  /** Not every source file could be indexed in the time allowed. */
+  partial: boolean;
+  durationMs: number;
+  focusFiles: string[];
+  languages: Record<string, number>;
+  /** Why there is no map, when building one failed. The task goes on without it. */
+  error?: string;
 }
 
 export interface CommandStartedEvent extends AgentEventBase {
@@ -803,6 +836,7 @@ export type AgentEvent =
   | TaskCancelledEvent
   | AgentLimitReachedEvent
   | ContextCompactedEvent
+  | ContextRepoMappedEvent
   | DiagnosticsReportedEvent
   | CommandStartedEvent
   | CommandCompletedEvent

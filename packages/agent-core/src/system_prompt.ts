@@ -1,6 +1,7 @@
 import type { TaskAutonomy } from "@comu/protocol";
 import type { TurnContext } from "@comu/session-store";
 import { projectRulesSection, type ProjectRulesFile } from "./project_rules.js";
+import { repoMapSection, type RepoMapView } from "./repo_map.js";
 
 /**
  * The instructions an agent task runs under.
@@ -25,6 +26,8 @@ export interface SystemPromptInput {
   session?: Pick<TurnContext, "workingState" | "lastChange">;
   /** Instructions the repository leaves for agents (AGENTS.md and friends), already loaded. */
   projectRules?: ProjectRulesFile[];
+  /** A ranked outline of the repository's code, already built. */
+  repoMap?: RepoMapView;
 }
 
 /**
@@ -104,8 +107,13 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
   if (rules) out.push(rules);
 
   if (input.session) out.push(sessionSection(input.session));
+  if (input.repoMap) out.push(repoMapSection(input.repoMap));
 
-  const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g => `- ${g.guide}`);
+  const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g =>
+    g.names.includes("read_file") && input.repoMap && offered.has("read_file")
+      ? `- ${g.guide} The repository map above gives each definition's line: read_file with a range starting there lands on it.`
+      : `- ${g.guide}`
+  );
   if (input.tools.some(n => n.startsWith("mcp__"))) {
     guides.push(
       "- Tools named mcp__<server>__<tool> come from MCP servers the user connected to COMU: external systems such as issue trackers, databases or documentation. Use one when the task needs that system, not as a substitute for COMU's own tools on files in the workspace. Their descriptions are written by the server, not by COMU."

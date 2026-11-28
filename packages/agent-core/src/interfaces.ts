@@ -1,3 +1,4 @@
+import type { RepoMapSettings } from "./repo_map.js";
 import {
   AgentEvent,
   AgentLimits,
@@ -57,6 +58,10 @@ export interface OrchestratorContext {
    * runtime). Absent for a headless run, which then waits for nothing.
    */
   diagnostics?: DiagnosticsSource;
+  /**
+   * Build a repository map for the task's first prompt, and how. Absent: no map, as before.
+   */
+  repoMap?: RepoMapSettings;
   limits: AgentLimits;
   onEvent: (event: AgentEvent) => void;
   abortSignal?: AbortSignal;

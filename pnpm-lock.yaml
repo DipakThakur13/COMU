@@ -267,6 +267,9 @@ importers:
       '@comu/repair-engine':
         specifier: workspace:*
         version: link:../repair-engine
+      '@comu/repo-map':
+        specifier: workspace:*
+        version: link:../repo-map
       '@comu/session-store':
         specifier: workspace:*
         version: link:../session-store

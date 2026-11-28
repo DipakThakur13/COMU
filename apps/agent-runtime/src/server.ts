@@ -2,7 +2,7 @@ import express, { Express, Request, Response, NextFunction } from 'express';
 import { Server } from 'http';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import cors from 'cors';
-import { resolve, isAbsolute } from 'path';
+import { resolve, isAbsolute, join, dirname } from 'path';
 import { statSync, realpathSync } from 'fs';
 import { ToolRegistry, ToolExecutor } from '@comu/tool-core';
 import { ReadFileTool, ListDirectoryTool, GetWorkspaceTreeTool, CreateFileTool, WriteFileTool, EditFileTool } from '@comu/tool-filesystem';
@@ -26,7 +26,7 @@ import {
 } from '@comu/model-core';
 import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
-import { appendTurn, buildTurnContext, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
+import { appendTurn, buildTurnContext, defaultBaseDir, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
 import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
 import { DiagnosticsHub, type DiagnosticsHubOptions } from './diagnostics_hub.js';
 import { McpManager, type McpManagerOptions } from '@comu/tool-mcp';
@@ -54,6 +54,36 @@ export interface RuntimeServerOptions {
   diagnostics?: DiagnosticsHubOptions;
   /** MCP connection timeouts. Test seam; see McpManager. */
   mcp?: McpManagerOptions;
+  /** Where the repository map's parsed tags are kept. Defaults beside the session store. */
+  repoMapCacheDir?: string;
+}
+
+/** What the repository map may add to a task's first prompt when the request does not say. */
+export const DEFAULT_REPO_MAP_TOKENS = 2048;
+const MAX_REPO_MAP_TOKENS = 16384;
+const MAX_EDITOR_FILES = 50;
+
+export type RepoMapResolution = { ok: true; maxTokens: number } | { ok: false; message: string };
+
+/** The request's repoMap.maxTokens: absent is the default, 0 is off, anything else a whole number in range. */
+export function resolveRepoMapTokens(repoMap: unknown): RepoMapResolution {
+  const raw = repoMap && typeof repoMap === 'object' ? (repoMap as { maxTokens?: unknown }).maxTokens : undefined;
+  if (raw === undefined || raw === null) return { ok: true, maxTokens: DEFAULT_REPO_MAP_TOKENS };
+  const n = typeof raw === 'number' ? raw : Number.NaN;
+  if (!Number.isInteger(n) || n < 0 || n > MAX_REPO_MAP_TOKENS) {
+    return { ok: false, message: `repoMap.maxTokens must be a whole number from 0 (off) to ${MAX_REPO_MAP_TOKENS} (received ${JSON.stringify(raw)}).` };
+  }
+  return { ok: true, maxTokens: n };
+}
+
+/** The editor's files from a request, as strings, bounded. The map keeps only those inside the workspace. */
+function editorFiles(editor: unknown): { activeFile?: string; openFiles?: string[] } {
+  if (!editor || typeof editor !== 'object') return {};
+  const e = editor as { activeFile?: unknown; openFiles?: unknown };
+  return {
+    ...(typeof e.activeFile === 'string' ? { activeFile: e.activeFile } : {}),
+    ...(Array.isArray(e.openFiles) ? { openFiles: e.openFiles.filter((f): f is string => typeof f === 'string').slice(0, MAX_EDITOR_FILES) } : {})
+  };
 }
 
 export const AUTH_HEADER = 'authorization';
@@ -430,6 +460,9 @@ const taskControllers = new Map<string, AbortController>();
 const finishedTasks = new Set<string>();
 /** What the editor reports about workspace files; see diagnostics_hub.ts. */
 const diagnosticsHub = new DiagnosticsHub(options.diagnostics);
+// Parsed tags for the repository map, kept between tasks and runs: beside the sessions, never in the
+// workspace.
+const repoMapCacheDir = options.repoMapCacheDir ?? (options.sessionStoreDir ? join(options.sessionStoreDir, '.repo-map-cache') : join(dirname(defaultBaseDir()), 'cache'));
 /** The MCP servers the person trusted, and their tools. Closed by whoever owns the process. */
 const mcp = new McpManager(options.mcp);
 app.locals.mcp = mcp;
@@ -790,6 +823,13 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
   }
   const taskLimits = limitsResolution.limits;
 
+  // Repository map: what it may cost, or off.
+  const repoMapResolution = resolveRepoMapTokens(taskReq.repoMap);
+  if (!repoMapResolution.ok) {
+    return res.status(400).json({ error: 'INVALID_REPO_MAP', code: 'INVALID_REPO_MAP', message: repoMapResolution.message });
+  }
+  const repoMapTokens = repoMapResolution.maxTokens;
+
   const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 
   const controller = new AbortController();
@@ -925,6 +965,8 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
         // is logged and the change goes ahead: it is data for a later restore, not a gate.
         // The editor's diagnostics after each write, when an editor is reporting for this workspace.
         diagnostics: diagnosticsHub.sourceFor(workspaceRoot),
+        // A ranked outline of the repository for the first prompt, focused by what the editor shows.
+        repoMap: repoMapTokens > 0 ? { maxTokens: repoMapTokens, cacheDir: repoMapCacheDir, editor: editorFiles(taskReq.editor) } : undefined,
         checkpoint: entry => {
           try {
             recordCheckpoint(workspaceRoot, taskId, { ...entry, path: relativePath(workspaceRoot, entry.path) }, { baseDir: options.sessionStoreDir });
