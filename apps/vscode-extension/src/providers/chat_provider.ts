@@ -310,7 +310,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 autonomy: effectiveAutonomy,
                 workspace: workspaceCtx,
                 editor: editorCtx,
-                repoMap: { maxTokens: repoMapTokens() }
+                repoMap: { maxTokens: repoMapTokens() },
+                sandbox: sandboxSettings()
             });
 
             this.taskRoot = workspaceCtx.rootPath;
@@ -497,4 +498,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 function repoMapTokens(): number {
     const value = vscode.workspace.getConfiguration('comu').get<number>('repoMap.maxTokens', 2048);
     return Number.isInteger(value) && value >= 0 ? Math.min(value, 16384) : 2048;
+}
+
+/** How commands are confined, from settings. An unknown mode is the default, auto. */
+function sandboxSettings(): { mode: 'auto' | 'required' | 'off'; network: boolean } {
+    const config = vscode.workspace.getConfiguration('comu');
+    const mode = config.get<string>('sandbox.mode', 'auto');
+    return {
+        mode: mode === 'required' || mode === 'off' ? mode : 'auto',
+        network: config.get<boolean>('sandbox.network', false) === true
+    };
 }

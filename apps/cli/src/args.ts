@@ -21,6 +21,10 @@ export interface RunCommand {
   maxSteps?: number;
   /** The repository map's budget in tokens; 0 turns it off. Absent: the runtime's default. */
   mapTokens?: number;
+  /** How commands are confined. Absent: the runtime's default (auto). */
+  sandbox?: "auto" | "required" | "off";
+  /** Let sandboxed commands reach the network. */
+  sandboxNetwork?: boolean;
 }
 
 export interface UndoCommand {
@@ -62,7 +66,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   const command = args.shift()!;
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens"]);
+  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens", "--sandbox"]);
   while (args.length > 0) {
     const arg = args.shift()!;
     if (arg === "--") {
@@ -89,7 +93,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   };
 
   if (command === "run") {
-    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens"]);
+    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens", "--sandbox", "--sandbox-network"]);
     const modeName = (str("--mode") ?? "auto").toLowerCase();
     const mode = MODES[modeName];
     if (!mode) throw new UsageError(`--mode must be one of ${Object.keys(MODES).join(", ")} (got "${modeName}").`);
@@ -103,6 +107,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (mapTokens !== undefined && (!Number.isInteger(mapTokens) || mapTokens < 0 || mapTokens > 16384)) {
       throw new UsageError("--map-tokens must be a whole number from 0 (no repository map) to 16384.");
     }
+    const sandbox = str("--sandbox");
+    if (sandbox !== undefined && !["auto", "required", "off"].includes(sandbox)) {
+      throw new UsageError("--sandbox must be one of auto, required, off.");
+    }
     return {
       command: "run",
       prompt: positional.join(" ").trim(),
@@ -113,7 +121,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       json: bool("--json"),
       requireVerified: bool("--require-verified"),
       ...(maxSteps !== undefined ? { maxSteps } : {}),
-      ...(mapTokens !== undefined ? { mapTokens } : {})
+      ...(mapTokens !== undefined ? { mapTokens } : {}),
+      ...(sandbox !== undefined ? { sandbox: sandbox as RunCommand["sandbox"] } : {}),
+      ...(bool("--sandbox-network") ? { sandboxNetwork: true } : {})
     };
   }
 
@@ -163,6 +173,10 @@ Runs from here and from VS Code share one session per folder: each continues the
       --require-verified  Exit 1 unless COMU's own checks verified the change.
       --max-steps <n>     Stop after n model steps.
       --map-tokens <n>    Room for the repository map in the first prompt (default 2048; 0 for none).
+      --sandbox <mode>    auto (default): run commands in the OS sandbox when there is one. required:
+                          only in the sandbox. off: unconfined. In the sandbox only the workspace is
+                          writable, credentials are hidden, and there is no network.
+      --sandbox-network   Let sandboxed commands reach the network.
 
 The prompt can also be piped in: echo "fix the failing test" | comu run -m <model>
 

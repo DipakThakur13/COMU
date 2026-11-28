@@ -141,6 +141,22 @@
           "maximum": 16384,
           "markdownDescription": "At the start of each task, COMU gives the model a ranked outline of the repository: the definitions most relevant to the request (and to the file you have open), each with the line it starts at. This is the most that outline may add to the prompt, in tokens; it is also kept to a sixteenth of the model's context window. `0` turns it off."
         },
+        "comu.sandbox.mode": {
+          "type": "string",
+          "enum": ["auto", "required", "off"],
+          "enumDescriptions": [
+            "Run commands in the operating system's sandbox when this machine has one (bubblewrap on Linux, Seatbelt on macOS), and unconfined when it does not.",
+            "Run commands only in the sandbox: on a machine without one, commands are refused unless you approve running one outside it.",
+            "Run commands unconfined, as before."
+          ],
+          "default": "auto",
+          "markdownDescription": "How the commands COMU runs (its own and your project's tests and builds) are confined. In the sandbox the workspace is writable, the rest of the file system read-only, and your credentials (SSH keys, cloud and registry tokens) and agent sockets hidden. A command that needs more asks you first, in every autonomy mode."
+        },
+        "comu.sandbox.network": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let sandboxed commands reach the network (to install packages, for example). Off by default: loopback still works, so tests can talk to their own servers."
+        },
         "comu.mcp.servers": {
           "type": "object",
           "default": {},

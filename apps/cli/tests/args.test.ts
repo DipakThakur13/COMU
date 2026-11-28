@@ -43,6 +43,8 @@ describe("comu's arguments", () => {
     expect(() => parseArgs(["run", "--map-tokens=-5", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
     expect(() => parseArgs(["run", "--map-tokens", "lots", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
     expect((parseArgs(["run", "--map-tokens", "0", "x"]) as any).mapTokens).toBe(0);
+    expect(() => parseArgs(["run", "--sandbox", "strict", "x"])).toThrow(/--sandbox must be one of auto, required, off/);
+    expect(parseArgs(["run", "--sandbox", "required", "--sandbox-network", "x"])).toMatchObject({ sandbox: "required", sandboxNetwork: true });
     expect(() => parseArgs(["undo", "now"])).toThrow(UsageError);
   });
 

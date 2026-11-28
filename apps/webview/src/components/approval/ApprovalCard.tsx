@@ -19,6 +19,7 @@ function scopeShortLabel(key: string): string {
   if (key === "writes:*") return "all writes";
   if (key.startsWith("dir:")) return `everything in ${key.slice(4)}`;
   if (key.startsWith("cmd:")) return "this exact command";
+  if (key.startsWith("cmd-outside:")) return "this exact command outside the sandbox";
   if (key.startsWith("tool:")) return "this tool";
   return key;
 }
@@ -104,7 +105,9 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
         ? "Create file"
         : "Edit file"
       : payload?.command
-        ? "Run command"
+        ? payload.command.outsideSandbox
+          ? "Run outside the sandbox"
+          : "Run command"
         : payload?.kind === "tool"
           ? "Use a tool"
           : "Approval required";
@@ -116,7 +119,9 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
         ? `Create ${baseName(payload.file.path)}?`
         : `Make this edit to ${baseName(payload.file.path)}?`
       : payload?.command
-        ? "Run this command?"
+        ? payload.command.outsideSandbox
+          ? "Run this command outside the sandbox?"
+          : "Run this command?"
         : payload?.kind === "tool" && payload.summary
           ? `${payload.summary}?`
           : (payload?.summary ?? approval.title);
@@ -211,6 +216,14 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
             Run directly with no shell, so this is the exact argument list. Nothing is expanded or
             re-parsed.
           </p>
+          {payload.command.outsideSandbox ? (
+            <p className={styles.warn}>
+              Outside the sandbox: it can read and change anything your account can, and reach the
+              network.
+            </p>
+          ) : payload.command.sandbox ? (
+            <p className={styles.hint}>In the sandbox: only the workspace is writable, and your credentials are hidden.</p>
+          ) : null}
         </div>
       ) : null}
 

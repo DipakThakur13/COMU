@@ -138,7 +138,8 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
       autonomy,
       workspace: { rootPath: root },
       ...(cmd.maxSteps ? { limits: { maxSteps: cmd.maxSteps } } : {}),
-      ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {})
+      ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {}),
+      ...(cmd.sandbox || cmd.sandboxNetwork ? { sandbox: { ...(cmd.sandbox ? { mode: cmd.sandbox } : {}), ...(cmd.sandboxNetwork ? { network: true } : {}) } } : {})
     });
     if (created.status !== 201) return fail(created.body?.message || `The task could not start (HTTP ${created.status}).`);
     const taskId: string = created.body.taskId;
@@ -237,9 +238,11 @@ async function answer(runtime: Runtime, taskId: string, interaction: Interaction
   if (interaction.type === "APPROVAL" || interaction.approval) {
     const payload = interaction.approval;
     if (!canAsk) {
-      sink.err(
-        `${paint.yellow("comu:")} denied "${payload?.summary ?? interaction.title}": there is no terminal to ask in. Pass --autonomy auto to allow changes without asking.\n`
-      );
+      // Leaving the sandbox needs a person whatever the autonomy, so --autonomy auto is no answer there.
+      const why = payload?.command?.outsideSandbox
+        ? "running a command outside the sandbox always needs a person. Run comu in a terminal to be asked, or pass --sandbox-network if the command only needs the network"
+        : "Pass --autonomy auto to allow changes without asking";
+      sink.err(`${paint.yellow("comu:")} denied "${payload?.summary ?? interaction.title}": there is no terminal to ask in. ${why}.\n`);
       return respond(runtime, taskId, interaction.interactionId, { type: "DENY" });
     }
     sink.out(`\n${describeApproval(payload, interaction.title, paint)}`);

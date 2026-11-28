@@ -42,6 +42,11 @@ export interface TaskRequest {
     /** The most the map may add to the prompt, in tokens. 0 turns it off. */
     maxTokens?: number;
   };
+  /** How the task's commands are confined. Omitted means auto, without the network. */
+  sandbox?: {
+    mode?: "auto" | "required" | "off";
+    network?: boolean;
+  };
 }
 
 export type TraceEventType =
