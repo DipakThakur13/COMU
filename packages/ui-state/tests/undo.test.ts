@@ -93,3 +93,27 @@ describe("problems the editor reported after a change", () => {
     expect(s.activity.some(e => e.title.startsWith("Problems in"))).toBe(false);
   });
 });
+
+describe("a call to an MCP server's tool", () => {
+  const origin = { kind: "mcp", server: "tracker", tool: "write_note" };
+  const run = (result: unknown) => {
+    let s = reduceEvent(createInitialSessionState(), ev("t9", "turn.started", { turnId: "turn-t9", prompt: "note it" }));
+    s = reduceEvent(s, ev("t9", "task.started"));
+    s = reduceEvent(s, ev("t9", "tool.started", { tool: "mcp__tracker__write_note", target: "standup", origin, toolCallId: "m1" }));
+    const live = s.live?.label;
+    s = reduceEvent(s, ev("t9", "tool.completed", { tool: "mcp__tracker__write_note", target: "standup", origin, toolCallId: "m1", result }));
+    return { s, live };
+  };
+
+  it("is a row of its own, named by the tool and its server, never mistaken for a file write", () => {
+    const { s, live } = run("noted");
+    expect(live).toBe("Calling write_note on tracker");
+    const row = s.activity.find(e => e.title === "write_note on tracker") as any;
+    expect(row).toMatchObject({ status: "completed", verb: "write_note", subject: "standup", metric: "MCP · tracker", shortDescription: "noted" });
+  });
+
+  it("reads as a failure when the server reported one", () => {
+    const row = run({ error: "the tracker is down" }).s.activity.find(e => e.title === "write_note on tracker") as any;
+    expect(row).toMatchObject({ status: "failed", shortDescription: "the tracker is down" });
+  });
+});

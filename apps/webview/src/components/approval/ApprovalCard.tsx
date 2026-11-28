@@ -19,6 +19,7 @@ function scopeShortLabel(key: string): string {
   if (key === "writes:*") return "all writes";
   if (key.startsWith("dir:")) return `everything in ${key.slice(4)}`;
   if (key.startsWith("cmd:")) return "this exact command";
+  if (key.startsWith("tool:")) return "this tool";
   return key;
 }
 
@@ -104,7 +105,9 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
         : "Edit file"
       : payload?.command
         ? "Run command"
-        : "Approval required";
+        : payload?.kind === "tool"
+          ? "Use a tool"
+          : "Approval required";
 
   const question = isPush
     ? "Push these commits to the remote?"
@@ -114,7 +117,9 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
         : `Make this edit to ${baseName(payload.file.path)}?`
       : payload?.command
         ? "Run this command?"
-        : (payload?.summary ?? approval.title);
+        : payload?.kind === "tool" && payload.summary
+          ? `${payload.summary}?`
+          : (payload?.summary ?? approval.title);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {

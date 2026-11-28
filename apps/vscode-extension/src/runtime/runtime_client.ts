@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TaskRequest, WorkspaceDiagnosticsReport } from '@comu/protocol';
+import { McpServerConfig, McpServerStatus, TaskRequest, WorkspaceDiagnosticsReport } from '@comu/protocol';
 
 export interface HealthStatus {
     status: 'connected' | 'disconnected' | 'starting';
@@ -105,6 +105,24 @@ export class RuntimeClient {
             files: Array.isArray(data.files) ? data.files : [],
             recorded: data.recorded
         };
+    }
+
+    /** Replaces the set of MCP servers the runtime connects to, and answers with their status. */
+    public async configureMcp(servers: McpServerConfig[]): Promise<McpServerStatus[]> {
+        const res = await fetch(`${this.baseUrl}/v1/config/mcp`, {
+            method: 'POST',
+            headers: await this.getHeaders(),
+            body: JSON.stringify({ servers })
+        });
+        const data = (await res.json().catch(() => ({}))) as { servers?: McpServerStatus[]; message?: string };
+        if (!res.ok) throw new Error(data.message || `Failed to configure MCP servers: ${res.status}`);
+        return data.servers ?? [];
+    }
+
+    public async getMcpServers(): Promise<McpServerStatus[]> {
+        const res = await fetch(`${this.baseUrl}/v1/mcp/servers`, { headers: await this.getHeaders() });
+        if (!res.ok) throw new Error(`Failed to read MCP servers: ${res.status}`);
+        return ((await res.json()) as { servers?: McpServerStatus[] }).servers ?? [];
     }
 
     /** Tells the runtime what the editor's language services report. Fire and forget for the caller. */

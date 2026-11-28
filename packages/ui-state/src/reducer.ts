@@ -405,7 +405,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
     }
 
     case "tool.started":
-      next.live = { label: liveToolLabel(String(e.tool || ""), e.target), startedAt: e.timestamp };
+      next.live = { label: liveToolLabel(String(e.tool || ""), e.target, e.origin), startedAt: e.timestamp };
       break;
 
     case "change.created":

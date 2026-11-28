@@ -3,6 +3,7 @@ import { SecretManager } from './security/secrets';
 import { RuntimeClient } from './runtime/runtime_client';
 import { HealthMonitor } from './runtime/health_monitor';
 import { DiagnosticsPublisher } from './workspace/diagnostics_publisher';
+import { McpController } from './mcp/mcp_controller';
 import { SSEClient } from './runtime/sse_client';
 import { TaskSessionStore } from './sessions/task_session_store';
 import { ChatViewProvider } from './providers/chat_provider';
@@ -65,6 +66,11 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(diagnosticsPublisher);
   chatProvider.setDiagnosticsPublisher(diagnosticsPublisher);
 
+  // MCP servers: the person's own run; a workspace's run only once approved (see mcp/mcp_config.ts).
+  const mcpOutput = vscode.window.createOutputChannel('COMU MCP');
+  const mcpController = new McpController(context, runtimeClient, line => mcpOutput.appendLine(line));
+  context.subscriptions.push(mcpOutput, mcpController);
+
   const healthMonitor = new HealthMonitor(runtimeClient, async (connected) => {
       sessionStore.setOffline(!connected);
       chatProvider.setConnectionState(connected);
@@ -73,6 +79,8 @@ export function activate(context: vscode.ExtensionContext) {
           await runtimeClient.pushConfig(config);
           // A runtime that has just started knows nothing about this editor: say it is here.
           await diagnosticsPublisher.hello();
+          // Nor about the MCP servers it should run.
+          await mcpController.sync();
       }
   });
 
@@ -90,6 +98,11 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand('comu.openChat', () => {
           return vscode.commands.executeCommand('workbench.view.extension.comu-sidebar');
       })
+  );
+
+  context.subscriptions.push(
+      vscode.commands.registerCommand('comu.mcp.showServers', () => mcpController.showServers()),
+      vscode.commands.registerCommand('comu.mcp.forgetApprovals', () => mcpController.forgetDecisions())
   );
 
   context.subscriptions.push(

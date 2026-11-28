@@ -323,3 +323,23 @@ describe("ChangesPanel", () => {
     expect(screen.getByText("No changes yet")).toBeTruthy();
   });
 });
+
+describe("ApprovalCard: a tool from an MCP server", () => {
+  it("asks whether to call it, naming the server, and shows the arguments", () => {
+    const mcp = fileApproval({
+      payload: {
+        kind: "tool",
+        tool: "mcp__tracker__create_ticket",
+        summary: "Call create_ticket on the MCP server tracker",
+        details: { title: "Login is slow" },
+        scopes: [{ key: "tool:mcp__tracker__create_ticket", label: "Approve mcp__tracker__create_ticket for this session" }]
+      }
+    });
+    render(<ApprovalCard approval={mcp} onRespond={() => {}} />);
+    expect(screen.getByText("Use a tool")).toBeTruthy();
+    expect(screen.getByText("Call create_ticket on the MCP server tracker?")).toBeTruthy();
+    expect(screen.getByText(/"title": "Login is slow"/)).toBeTruthy();
+    expect(screen.getByText("tool:mcp__tracker__create_ticket")).toBeTruthy();
+    expect(screen.getByText("Yes, and don't ask again for this tool")).toBeTruthy();
+  });
+});

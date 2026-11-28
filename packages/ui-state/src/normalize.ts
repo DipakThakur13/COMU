@@ -358,6 +358,9 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
  */
 function toolRow(event: any, id: string, timestamp: string): ActivityItem | null {
   const tool = String(event.tool || "tool");
+  // An MCP server's tool is known by its typed origin, before any guess from its name: a tool called
+  // write_note is not a file write, and a row categorised as one would be dropped.
+  if (event.origin?.kind === "mcp") return mcpRow(event, id, timestamp);
   const category = categorizeToolName(tool);
   const result = event.result;
   const error = toolErrorMessage(result);
@@ -538,7 +541,32 @@ export function humanAgentState(state: string | undefined): string | undefined {
 }
 
 /** What the live line says while a tool runs. Present tense, because it is still happening. */
-export function liveToolLabel(tool: string, target?: string): string {
+/** One call to an MCP server's tool: the tool by name, what it was about, and which server. */
+function mcpRow(event: any, id: string, timestamp: string): ActivityItem {
+  const origin = event.origin as { server: string; tool: string };
+  const tool = String(event.tool || origin.tool);
+  const result = event.result;
+  const error = toolErrorMessage(result);
+  const target = typeof event.target === "string" && event.target ? event.target : undefined;
+  const text = typeof result === "string" ? result : undefined;
+  return {
+    id,
+    category: "TOOL_ACTIVITY",
+    toolCategory: "Generic",
+    level: "substance",
+    status: error ? "failed" : "completed",
+    title: `${origin.tool} on ${origin.server}`,
+    verb: origin.tool,
+    ...(target ? { subject: target } : {}),
+    metric: error ? undefined : `MCP · ${origin.server}`,
+    shortDescription: error ?? (text ? (text.length > 2000 ? `${text.slice(0, 2000)}…` : text) : undefined),
+    timestamp,
+    details: { tool, server: origin.server, mcpTool: origin.tool }
+  };
+}
+
+export function liveToolLabel(tool: string, target?: string, origin?: { kind: string; server: string; tool: string }): string {
+  if (origin?.kind === "mcp") return `Calling ${origin.tool} on ${origin.server}`;
   const category = categorizeToolName(tool);
   const name = target ? shortenPath(target) : "";
   switch (category) {

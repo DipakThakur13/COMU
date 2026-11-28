@@ -52,6 +52,14 @@
         "title": "COMU: Undo Last Turn"
       },
       {
+        "command": "comu.mcp.showServers",
+        "title": "COMU: Show MCP Servers"
+      },
+      {
+        "command": "comu.mcp.forgetApprovals",
+        "title": "COMU: Forget MCP Server Approvals"
+      },
+      {
         "command": "comu.openProviderSettings",
         "title": "COMU: Open Provider Settings"
       },
@@ -125,6 +133,50 @@
           "type": "boolean",
           "default": true,
           "description": "After COMU changes a file, wait briefly for VS Code's language services (TypeScript, Pylance, ESLint and others) to report problems in it, and tell the model, so it can fix what it broke before moving on. Problems that were already there are marked as such."
+        },
+        "comu.mcp.servers": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "MCP servers COMU's tasks may use, keyed by name. Each is either `{ \"command\": \"npx\", \"args\": [\"-y\", \"some-mcp\"], \"env\": { ... } }` (stdio) or `{ \"type\": \"http\", \"url\": \"https://...\", \"headers\": { ... } }`. `${workspaceFolder}` and `${env:NAME}` are filled in. Servers set here in your **user** settings run as yours; servers a workspace declares (here in workspace settings, or in `.mcp.json` or `.vscode/mcp.json`) run only after you approve each one, and never in an untrusted workspace.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     }
