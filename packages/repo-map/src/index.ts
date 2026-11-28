@@ -14,6 +14,7 @@ export type { SymbolKind } from "./languages.js";
 export { LANGUAGES, languageFor } from "./languages.js";
 export { locateGrammars } from "./parser.js";
 export { clearMemoryCache } from "./cache.js";
+export { parseGitignore, isIgnored, type IgnoreRule } from "./gitignore.js";
 
 /**
  * A ranked outline of the repository's code, sized to a token budget, for the start of a task.
