@@ -1013,6 +1013,9 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
       recordTurn();
       closeStreams();
       scheduleCleanup();
+    } finally {
+      // A finished task's workers are gone; so are their counters and any proposal not applied.
+      subagentManager.forgetTask(taskId);
     }
   };
   setTimeout(() => { void runTask(); }, 0);

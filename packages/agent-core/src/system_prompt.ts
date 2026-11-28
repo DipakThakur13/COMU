@@ -73,7 +73,8 @@ const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   { names: ["web_docs"], guide: "web_docs looks up library or API documentation when the code alone does not answer a question." },
   {
     names: ["delegate_subtask"],
-    guide: "delegate_subtask hands a bounded read-only investigation to a supervised worker. Use it for a self-contained question, not for the main work."
+    guide:
+      "delegate_subtask hands a self-contained piece of work to a supervised worker: RESEARCH to investigate, VERIFICATION to run checks, and, where you may change files, IMPLEMENTATION to make a change in a private copy of the workspace that comes back to you as a proposal. Workers asked for in one response run in parallel: use them for independent pieces (separate modules, separate files, each with its own paths), and do small or tightly connected work yourself. A proposal changes nothing until you review it and call apply_worker_changes; each applied file is approved and recorded like your own edits."
   }
 ];
 

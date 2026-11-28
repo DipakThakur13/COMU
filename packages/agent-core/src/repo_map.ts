@@ -34,6 +34,8 @@ export interface RepoMapView {
 export const MIN_REPO_MAP_TOKENS = 256;
 /** At most this share of the model's window goes to the map. */
 const WINDOW_SHARE = 1 / 16;
+/** A worker's map is at most this, and at most half the task's. */
+const WORKER_MAP_TOKENS = 1024;
 /** Open editor tabs beyond this many say nothing more about the task. */
 const MAX_OPEN_FILES = 20;
 
@@ -56,6 +58,30 @@ export function repoMapFocus(ctx: Pick<OrchestratorContext, "userPrompt" | "sess
   for (const f of ws?.filesChanged ?? []) files.push({ path: f.path, weight: 2 });
   for (const f of ws?.filesRead ?? []) files.push({ path: f, weight: 1 });
   return { files, text: [ctx.userPrompt, ws?.goal].filter(Boolean).join("\n") };
+}
+
+/**
+ * A smaller map for one worker, focused on its goal and the paths it was given. Not journaled: the
+ * task's own map is, and a worker's comes from the same cache in milliseconds. Nothing on failure.
+ */
+export async function mapForWorker(ctx: OrchestratorContext, goal: string, scope: string[] | undefined, contextWindow: number | undefined): Promise<string | undefined> {
+  const settings = ctx.repoMap;
+  if (!settings) return undefined;
+  const budget = Math.min(WORKER_MAP_TOKENS, Math.floor(repoMapBudget(settings.maxTokens, contextWindow) / 2));
+  if (budget < MIN_REPO_MAP_TOKENS / 2) return undefined;
+  try {
+    const map = await buildRepoMap({
+      root: ctx.workspaceRoot,
+      maxTokens: budget,
+      focus: { text: goal, files: (scope ?? []).map(p => ({ path: p, weight: 3 })) },
+      cacheDir: settings.cacheDir,
+      timeBudgetMs: settings.timeBudgetMs,
+      signal: ctx.abortSignal
+    });
+    return map.text || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Builds the map for a task and journals it; undefined when there is none to show. */

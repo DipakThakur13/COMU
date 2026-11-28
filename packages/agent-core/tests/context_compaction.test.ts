@@ -52,7 +52,9 @@ async function run(window: number) {
 
 describe("context compaction in the agent loop", () => {
   it("elides the oldest reads once the conversation outgrows the window, and records it", async () => {
-    const { model, events, result } = await run(16_000);
+    // Sized so the four reads overflow and only the oldest may be shortened (the newest six messages
+    // never are): the window less the system prompt and the tools' definitions.
+    const { model, events, result } = await run(16_500);
     expect(result.status).toBe("completed");
 
     const last = model.requests[model.requests.length - 1];

@@ -1062,7 +1062,25 @@ export interface GitPushResult {
 // Milestone 7: Supervised Worker Subagents
 // ==========================================
 
-export type SubagentType = "RESEARCH" | "VERIFICATION";
+/**
+ * RESEARCH reads, VERIFICATION runs the project's checks, IMPLEMENTATION changes code in a private
+ * copy of the workspace and returns the change as a proposal for the lead agent to apply.
+ */
+export type SubagentType = "RESEARCH" | "VERIFICATION" | "IMPLEMENTATION";
+
+/** One file an implementation worker changed in its private copy. Not applied to the workspace. */
+export interface WorkerProposalFile {
+  path: string;
+  operation: "CREATE" | "MODIFY";
+  additions: number;
+  deletions: number;
+  /** Unified diff against the file as the worker found it. */
+  diff: string;
+}
+
+export interface WorkerProposal {
+  files: WorkerProposalFile[];
+}
 
 export type SubagentStatus =
   | "STARTING"
@@ -1103,6 +1121,8 @@ export interface SubagentResult {
     durationMs: number;
   };
   error?: string;
+  /** What an implementation worker changed in its private copy, for the lead agent to apply. */
+  proposal?: WorkerProposal;
 }
 
 // ==========================================
@@ -1216,6 +1236,8 @@ export interface SubagentStartedEvent extends AgentEventBase {
   subagentId: string;
   subagentType: SubagentType;
   goal: string;
+  /** For an implementation worker: the only files and folders it may change, when it was given any. */
+  scope?: string[];
 }
 
 export interface SubagentCompletedEvent extends AgentEventBase {
