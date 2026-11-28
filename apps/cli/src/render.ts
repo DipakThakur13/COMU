@@ -39,8 +39,13 @@ const DOT = "●"; // a geometric circle, not an emoji
 
 export class HumanRenderer {
   private context: { mode?: string; limit?: string } = {};
+  /** Text is mid-stream: the next row needs a blank line before it. */
   private streaming = false;
-  private streamedSinceRow = false;
+  private streamRequest?: string;
+  /** What the last model request said, to print the final answer once, as the panel does. */
+  private lastMessage = "";
+  /** The last two characters written, so a blank line is never doubled. */
+  private tail = "\n\n";
 
   constructor(
     private readonly sink: Sink,
@@ -48,11 +53,11 @@ export class HumanRenderer {
   ) {}
 
   header(facts: string[]) {
-    this.sink.out(`${this.paint.signal("comu")} ${this.paint.dim(facts.join(" · "))}\n\n`);
+    this.write(`${this.paint.signal("comu")} ${this.paint.dim(facts.join(" · "))}\n\n`);
   }
 
   prompt(text: string) {
-    this.sink.out(`${this.paint.dim(">")} ${text}\n\n`);
+    this.write(`${this.paint.dim(">")} ${text}\n\n`);
   }
 
   event(event: AgentEvent & Record<string, any>) {
@@ -62,29 +67,62 @@ export class HumanRenderer {
     if (event.type === "model.token_delta") {
       if (event.channel && event.channel !== "main") return;
       if (event.kind !== "text" || !event.delta) return;
+      // Each model request is its own message, as in the panel: a new one starts a new paragraph.
+      if (event.requestId !== this.streamRequest) {
+        this.streamRequest = event.requestId;
+        this.lastMessage = "";
+        this.blankLine();
+      }
       this.streaming = true;
-      this.streamedSinceRow = true;
-      this.sink.out(event.delta);
+      this.lastMessage += event.delta;
+      this.write(event.delta);
       return;
     }
 
-    // The answer, when the provider did not stream it.
-    if (event.type === "task.completed" && event.finalText && !this.streamedSinceRow) {
-      this.endStream();
-      this.sink.out(`${event.finalText.trim()}\n\n`);
-    }
+    if (event.type === "task.completed" && event.finalText) this.finalAnswer(String(event.finalText));
 
     const row = normalizeEvent(event, this.context);
     if (!row) return;
     this.endStream();
-    this.streamedSinceRow = false;
-    this.sink.out(this.formatRow(row));
+    if (row.level === "outcome") this.blankLine();
+    this.write(this.formatRow(row));
+  }
+
+  /**
+   * `task.completed` carries the whole answer, which has usually just streamed. Printed once: not
+   * at all when it streamed, only the rest when the stream was cut short, in full when it never
+   * streamed or was something else.
+   */
+  private finalAnswer(finalText: string) {
+    const text = finalText.trim();
+    const streamed = this.lastMessage.trim();
+    if (streamed && streamed.startsWith(text)) return;
+    if (streamed && text.startsWith(streamed) && this.streaming) {
+      this.write(text.slice(streamed.length));
+      return;
+    }
+    this.endStream();
+    this.blankLine();
+    this.write(`${text}\n`);
+    this.lastMessage = text;
+    this.streaming = true;
   }
 
   private endStream() {
     if (!this.streaming) return;
     this.streaming = false;
-    this.sink.out("\n\n");
+    this.blankLine();
+  }
+
+  private write(text: string) {
+    if (!text) return;
+    this.sink.out(text);
+    this.tail = (this.tail + text).slice(-2);
+  }
+
+  private blankLine() {
+    if (this.tail === "\n\n") return;
+    this.write(this.tail.endsWith("\n") ? "\n" : "\n\n");
   }
 
   formatRow(row: ActivityItem): string {
@@ -93,10 +131,11 @@ export class HumanRenderer {
       row.status === "failed" ? p.red : row.status === "warning" ? p.yellow : row.status === "active" ? p.signal : row.status === "pending" ? p.blue : p.green;
     if (row.level === "outcome") {
       const reason = row.shortDescription ? ` ${p.dim("·")} ${row.shortDescription}` : "";
-      return `\n${tone(DOT)} ${p.bold(row.title)}${reason}\n`;
+      return `${tone(DOT)} ${p.bold(row.title)}${reason}\n`;
     }
     const head = row.verb ? `${p.bold(row.verb)}${row.subject ? ` ${row.subject}` : ""}` : row.title;
-    const result = row.metric ?? (row.status === "failed" ? row.shortDescription : undefined);
+    // A failure or a warning says why beneath it: "Not verified" alone does not say what to do.
+    const result = row.metric ?? (row.status === "failed" || row.status === "warning" ? row.shortDescription : undefined);
     return `${tone(DOT)} ${head}\n${result ? `  ${p.dim("└")} ${row.status === "failed" ? p.red(result) : p.dim(result)}\n` : ""}`;
   }
 }
@@ -132,6 +171,6 @@ export function scopeAnswer(key: string): string {
   if (key.startsWith("file:")) return "Yes, and don't ask again for this file";
   if (key.startsWith("dir:")) return `Yes, and don't ask again for everything in ${key.slice(4)}`;
   if (key.startsWith("cmd:")) return "Yes, and don't ask again for this exact command";
-  if (key.startsWith("tool:")) return "Yes, and don't ask again for this tool";
+  if (key.startsWith("tool:")) return `Yes, and don't ask again for this tool (${key.slice(5)})`;
   return `Yes, and don't ask again for ${key}`;
 }

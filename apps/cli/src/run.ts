@@ -245,7 +245,7 @@ async function answer(runtime: Runtime, taskId: string, interaction: Interaction
     const options: Array<{ label: string; response: InteractionResponse; confirm?: string }> = [{ label: "Yes", response: { type: "APPROVE" } }];
     for (const scope of payload?.scopes ?? []) {
       options.push({
-        label: `${scopeAnswer(scope.key)} ${paint.dim(scope.key)}`,
+        label: scopeAnswer(scope.key),
         response: { type: "APPROVE_SESSION", scopeKey: scope.key },
         ...(scope.key === "writes:*" || scope.key === "dir:/" ? { confirm: "Allow every write for the rest of this task, without asking? [y/N] " } : {})
       });

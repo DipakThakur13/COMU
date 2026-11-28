@@ -13,6 +13,14 @@ async function readStdin(): Promise<string | undefined> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+// `comu run ... | head` closes the pipe early. That is the reader being done, not an error.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE") process.exit(EXIT.ok);
+    throw error;
+  });
+}
+
 async function main(): Promise<number> {
   const interactive = !!process.stdout.isTTY && !!process.stdin.isTTY;
   const paint = new Paint(useColor(!!process.stdout.isTTY, process.env));
