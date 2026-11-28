@@ -50,7 +50,7 @@ const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   {
     names: ["edit_file", "write_file", "create_file"],
     guide:
-      "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs."
+      "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs. When COMU runs in an editor, the result of a change may list the problems the editor's language services report in that file: fix the ones your change introduced before moving on."
   },
   {
     names: ["run_tests", "run_typecheck", "run_build", "run_linter"],

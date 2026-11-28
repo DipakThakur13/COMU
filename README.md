@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Six engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Seven engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -96,6 +96,11 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   window (32k by default, `comu.ollama.contextLength` to change it) instead of the daemon's 4k
   default; `/api/show` supplies each model's window and capabilities, and a model without tool
   support is refused before an agent task with a sentence saying which models work.
+- **The editor's eyes after every write.** After COMU changes a file, VS Code's own language
+  services (TypeScript, Pylance, ESLint and whatever else you run) analyse it, and the model is
+  told what they found in the result of that change: each problem, and whether the change
+  introduced it or it was already there. Diagnostics of any other version of the file are refused
+  by hash, and nothing waits when no editor is attached. `comu.diagnostics.afterEdits` turns it off.
 - **Undo a turn.** Hover a prompt and choose *Rewind code to here*, or run **COMU: Undo Last
   Turn**: every file that turn changed goes back exactly as it was before it, after a preview of
   each file. A file is rebuilt only when two hashes prove it (unchanged since the turn, and back to
