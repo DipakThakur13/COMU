@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Nine engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Ten engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -89,6 +89,15 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
 - **Project instructions.** `COMU.md` and `AGENTS.md` at the workspace root (or `CLAUDE.md`) go into
   the prompt, bounded and ranked below the user's request.
 - **Finding things.** A `find_files` glob tool, and `search_text` scoped by directory and file glob.
+- **A map of the repository.** Every task that can use tools starts with a ranked outline of the
+  code: the definitions most relevant to the request and to the file you have open, each with the
+  line it starts at, methods under their class. Ranked by how the code uses each definition
+  (Aider's idea, made stricter so `items.push` is not a use of your `push` method), parsed with
+  the tree-sitter grammars VS Code ships, for TypeScript, JavaScript, Python, Go, Rust, Java, C#,
+  C/C++, Ruby and PHP. Read from disk without running anything, honouring `.gitignore`, cached
+  between tasks, and kept within `comu.repoMap.maxTokens` (2,048 by default) and a sixteenth of
+  the model's window. `list_symbols` gives the same outline for any file or folder on request
+  ([decision 0019](docs/decisions/0019-the-repository-map-is-read-from-disk-ranked-and-bounded.md)).
 - **Long tasks fit.** Before each request the conversation is fitted to the model's window,
   deterministically and oldest-first, never touching the current request or tool-call pairing;
   each compaction is journaled as `context.compacted`.
@@ -270,6 +279,7 @@ d:\COMU/
 │   ├── model-core/               # Provider-neutral model gateway, OpenAI/Astra protocol
 │   ├── planning-engine/          # Structured plan generator, dependency resolver
 │   ├── protocol/                 # Shared schemas, RPC messages, event definitions
+│   ├── repo-map/                 # Ranked repository outline: tree-sitter tags, PageRank, budget
 │   ├── repair-engine/            # Root cause analysis, diagnosis, repair loop
 │   ├── shared/                   # Shared utilities, filesystem helpers, logger
 │   ├── tool-core/                # Tool execution engine, canonical parser, permissions
@@ -332,7 +342,8 @@ accepted as arguments.
 node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"
 ```
 In a terminal COMU asks before each change; in CI it is read only unless you pass
-`--autonomy auto`, and `--json` gives machine-readable events. `comu help` lists every option.
+`--autonomy auto`, and `--json` gives machine-readable events; `--map-tokens` sizes the repository
+map (0 for none). `comu help` lists every option.
 A folder's session is shared with the extension, so either can continue what the other started.
 The CLI does not start MCP servers yet.
 

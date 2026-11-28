@@ -13,8 +13,8 @@ verification** it runs itself, with **human approval as a first-class, audited c
 **loopback-only, token-authenticated runtime**. Those are the things the field is most
 criticised for lacking. It trailed badly on the basics that make an agent usable day to day:
 edits that fail on whitespace, no project rules file, no way to find files, no context management
-and broken local-model context. This round closes those five. Undo, diagnostics after edits, MCP
-and a command-line mode, the sixth to ninth blocks, have since landed. COMU still trails on reach
+and broken local-model context. This round closes those five. Undo, diagnostics after edits, MCP,
+a command-line mode and a ranked repository map, the sixth to tenth blocks, have since landed. COMU still trails on reach
 (VS Code and a line-mode CLI; no full-screen TUI, web or JetBrains client), and it has a fraction of
 the community.
 
@@ -51,6 +51,8 @@ Y = yes, P = partial, N = no. "COMU before" is v0.3.1; "COMU now" is this branch
 | Robust edit matching | N (exact only) | **Y** (6 strategies) | P (3 strategies) | via agent | ? | ? | ? | Y |
 | AGENTS.md / project rules | N | **Y** | Y | via agent | Y | Y | Y | P |
 | Find files by glob; scoped search | N | **Y** | Y | via agent | Y | Y | Y | P |
+| Ranked repository map in the first prompt | N | **Y** (tree-sitter, 11 languages, focused by editor, request and session) | ? | via agent | ? | ? | ? | **Y** |
+| Outline of a file or folder on request | N | **Y** (`list_symbols`) | ? | via agent | ? | ? | ? | n/a |
 | Context compaction | N | **Y** (deterministic) | Y (model summary) | via agent | Y | Y | Y | Y |
 | Local models with a correct context window | N (4k on most machines) | **Y** (native, 32k default) | Y | Y | Y | Y (`--oss`) | Y | Y |
 | Model capability check before a task | N | **Y** (`/api/show`) | ? | P (removed agent only) | ? | ? | ? | ? |
@@ -101,12 +103,12 @@ Done in this round, in order:
 | 7 | The editor's diagnostics in the result of every write, new problems marked from old, refused by hash if stale, nothing waited for without an editor | The model learnt it broke the build only at final verification |
 | 8 | MCP over stdio and streamable HTTP, tools under COMU's contract, approvals and journal; a workspace's servers run only once approved per definition | Every competitor had it; a repository's own servers are a code-execution risk, so they are gated (decision 0018) |
 | 9 | `comu run`, `comu undo`, `comu models` on the same runtime, in process: the panel's rows in the terminal, numbered approvals, `--json` events, exit codes for CI; read only and approval-denying when there is no terminal | CI and people outside VS Code had no way in; a headless run must never change files nobody agreed to |
+| 10 | A ranked repository map in every tool-using task's first prompt (Aider's PageRank, made stricter about member names, focused by the editor's file, the request and the session), sized to a sixteenth of the window at most, cached; `list_symbols` for any file's outline | The model spent its first requests finding its way; read from disk without running anything (decision 0019) |
 
 Next, in priority order:
 
 | Block | What | Notes |
 |---|---|---|
-| 10 | **Repo map**: a ranked symbol outline in the first prompt | Aider's best idea; cheap with tree-sitter |
 | 11 | **Parallel subagents** and worktree isolation | Keep the single-writer invariant: workers read, the master writes |
 | 12 | **OS sandboxing** for commands (bubblewrap/Landlock, Seatbelt) | Makes auto-approve safe |
 

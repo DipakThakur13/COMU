@@ -33,6 +33,7 @@ is usually the most useful part.
 | [0016](0016-the-activity-stream-reports-work-not-state.md) | The activity stream reports the agent's work, not the orchestrator's state | Extension ↔ webview |
 | [0017](0017-meaning-travels-in-a-typed-field-not-in-a-display-string.md) | Meaning travels in a typed field, never in a display string | Events and contracts |
 | [0018](0018-a-workspaces-mcp-servers-run-only-once-approved.md) | A workspace's MCP servers run only once the person has approved each one | Extensibility, security |
+| [0019](0019-the-repository-map-is-read-from-disk-ranked-and-bounded.md) | The repository map is read from disk, ranked by use, and bounded | Context, security |
 
 ## What belongs here
 

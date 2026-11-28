@@ -107,7 +107,13 @@ node apps/vscode-extension/scripts/bundle_runtime.js
 
 ---
 
-## 6. The CLI (`apps/cli`)
+## 6. The repository map (`packages/repo-map`)
+
+Tags come from tree-sitter as WebAssembly (`@vscode/tree-sitter-wasm`, pinned exactly). Each language's definition query lives in `src/languages.ts`; `tests/languages.test.ts` has a sample per language, and a query with a node type the grammar does not have fails there, at load. Bump `QUERY_VERSION` when a query changes, so cached tags from the old one are not reused.
+
+The binding and grammars are loaded at run time from one folder: `COMU_TREE_SITTER_DIR`, else `tree-sitter/` beside the bundle, else the package in `node_modules`. `scripts/copy_grammars.js <dir>` puts them beside a bundle; the extension's `bundle_runtime.js` and the CLI build call it, and the copies are not committed. When changing the ranking, look at a real map as well as the tests: build one of this repository with and without a focus (`buildRepoMap({ root, maxTokens: 700, focus: { text } })`) and read it. Most of the ranking rules were found that way.
+
+## 7. The CLI (`apps/cli`)
 
 `comu` runs the runtime in its own process, on a random loopback port with a fresh token, and drives it over the same HTTP API the extension uses. Nothing in the CLI reimplements the agent: rows are printed from `@comu/ui-state`'s normalizer, so a new event type that gets a row in the panel gets a line in the terminal too.
 

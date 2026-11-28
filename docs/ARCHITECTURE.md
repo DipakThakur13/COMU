@@ -56,6 +56,7 @@ The platform architecture follows a layered design ensuring strict security boun
 - `@comu/diff-engine`: `ChangeSet` tracking, optimistic concurrency control, line diff computation.
 - `@comu/agent-core`: `AgentOrchestrator`, agent loop, state machine, and interaction coordination.
 - `@comu/context-engine`: Context reduction, prompt assembly, and token budgeting.
+- `@comu/repo-map`: The repository map: definitions and references from tree-sitter (WebAssembly, eleven languages), files found by reading the folder with `.gitignore` honoured, PageRank over who uses what focused on the task, rendered to a token budget, cached by size and mtime. Also the outline behind the `list_symbols` tool (decision 0019).
 - `@comu/shared`: Common error classes, utilities, and assertions.
 
 ### Milestone 6 & 7 Orchestration & Intelligence Engines (`packages/`)
