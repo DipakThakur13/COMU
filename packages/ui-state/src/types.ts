@@ -273,6 +273,14 @@ export interface TurnView {
   startedAt?: string;
   /** Rebuilt from the session file after a restart. */
   restored?: boolean;
+  /** Set once the turn's changes were undone: its rows stay, its effect does not. */
+  undone?: TurnUndoView;
+}
+
+/** What undoing a turn did, per file. */
+export interface TurnUndoView {
+  at: string;
+  files: Array<{ path: string; action: "restored" | "deleted" | "absent" }>;
 }
 
 /** Finished turns kept in the panel. Older ones stay in the session file. */
@@ -284,6 +292,8 @@ export interface SessionState {
   /** The live turn, from turn.started. */
   turnId?: string;
   taskId?: string;
+  /** Set when the live (most recent) turn has been undone since it ended. */
+  undone?: TurnUndoView;
   prompt?: string;
   modelId?: string;
   connection: ConnectionState;

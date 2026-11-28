@@ -84,6 +84,29 @@ export class RuntimeClient {
         return { taskId: data.taskId, status: data.status };
     }
 
+    /**
+     * Asks the runtime to undo a turn, or with dryRun only what undoing would do. A refusal is an
+     * answer, not an error: it carries the reason for each file that cannot be undone.
+     */
+    public async undoTurn(workspace: { rootPath: string }, options: { taskId?: string; dryRun?: boolean } = {}): Promise<UndoResponse> {
+        const res = await fetch(`${this.baseUrl}/v1/session/undo`, {
+            method: 'POST',
+            headers: await this.getHeaders(),
+            body: JSON.stringify({ workspace, ...options })
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<UndoResponse> & { reason?: string };
+        return {
+            ok: res.ok && data.ok === true,
+            status: res.status,
+            code: data.code,
+            message: data.message ?? data.reason,
+            taskId: data.taskId,
+            userMessage: data.userMessage,
+            files: Array.isArray(data.files) ? data.files : [],
+            recorded: data.recorded
+        };
+    }
+
     public async cancelTask(taskId: string): Promise<void> {
         const res = await fetch(`${this.baseUrl}/v1/tasks/${taskId}/cancel`, {
             method: 'POST',
@@ -134,4 +157,16 @@ export class RuntimeClient {
             throw new Error(`Failed to respond to interaction: ${res.status} ${err}`);
         }
     }
+}
+
+export interface UndoResponse {
+    ok: boolean;
+    status: number;
+    code?: string;
+    message?: string;
+    taskId?: string;
+    userMessage?: string;
+    /** In a dry run, what would happen to each file (action restore/delete/none, ok, reason); after an undo, what did. */
+    files: Array<{ path: string; action: string; ok?: boolean; reason?: string }>;
+    recorded?: boolean;
 }

@@ -48,6 +48,10 @@
         "title": "COMU: Open Chat"
       },
       {
+        "command": "comu.undoLastTurn",
+        "title": "COMU: Undo Last Turn"
+      },
+      {
         "command": "comu.openProviderSettings",
         "title": "COMU: Open Provider Settings"
       },

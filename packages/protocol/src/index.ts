@@ -168,6 +168,16 @@ export interface TurnStartedEvent extends AgentEventBase {
   prompt: string;
 }
 
+/**
+ * A turn's changes were undone: every file it changed is back as it was before it. Published by the
+ * extension after the runtime's undo succeeds. `taskId` is the undone turn's, not the live task's.
+ */
+export interface TurnUndoneEvent extends AgentEventBase {
+  type: "turn.undone";
+  turnId: string;
+  files: Array<{ path: string; action: "restored" | "deleted" | "absent" }>;
+}
+
 export interface AgentStatusEvent extends AgentEventBase {
   type: "agent.status";
   /** The sentence the runtime uses for this transition, e.g. "Executing tools...". */
@@ -715,6 +725,7 @@ export interface ApprovalDecidedEvent extends AgentEventBase {
 export type AgentEvent =
   | TaskStartedEvent
   | TurnStartedEvent
+  | TurnUndoneEvent
   | AgentStatusEvent
   | TaskModeResolvedEvent
   | ToolStartedEvent

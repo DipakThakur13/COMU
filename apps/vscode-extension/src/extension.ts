@@ -82,6 +82,12 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+      vscode.commands.registerCommand('comu.undoLastTurn', async () => {
+          await chatProvider.undoTurn();
+      })
+  );
+
+  context.subscriptions.push(
       vscode.commands.registerCommand('comu.openProviderSettings', async () => {
           await vscode.commands.executeCommand('workbench.view.extension.comu-sidebar');
           chatProvider.openSettings();

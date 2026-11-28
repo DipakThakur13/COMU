@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { WebviewMessage, ExtensionMessage } from '../protocol/messages';
-import { TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
 import { RuntimeClient } from '../runtime/runtime_client';
 import { SSEClient } from '../runtime/sse_client';
 import { TaskSessionStore } from '../sessions/task_session_store';
@@ -88,6 +88,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     break;
                 case 'submit_prompt':
                     await this.handleSubmitPrompt(data.prompt, data.modelId, data.mode, data.autonomy);
+                    break;
+                case 'undo_turn':
+                    await this.undoTurn(data.taskId);
                     break;
                 case 'cancel_task':
                     await this.handleCancelTask();
@@ -400,6 +403,69 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         if (state.taskId) {
             await openDiff(this.runtimeClient, state.taskId, targetPath);
         }
+    }
+
+    /**
+     * Undo a turn: every file it changed goes back as it was before it.
+     *
+     * Asked of the runtime twice: once to say what would happen, which is shown to the person before
+     * anything changes, and once to do it. A file open with unsaved edits stops the undo here, since
+     * writing underneath a dirty editor leaves the buffer and the disk disagreeing.
+     */
+    public async undoTurn(taskId?: string) {
+        const workspaceCtx = await getWorkspaceContext();
+        if (!workspaceCtx) {
+            void vscode.window.showErrorMessage('Open a workspace to undo a turn.');
+            return;
+        }
+        const workspace = { rootPath: workspaceCtx.rootPath };
+
+        let preview;
+        try {
+            preview = await this.runtimeClient.undoTurn(workspace, { taskId, dryRun: true });
+        } catch (e: any) {
+            void vscode.window.showErrorMessage(`COMU could not reach its runtime to undo: ${e?.message || e}`);
+            return;
+        }
+        if (!preview.ok) {
+            void vscode.window.showWarningMessage(preview.message || 'This turn cannot be undone.');
+            return;
+        }
+
+        const dirty = preview.files
+            .map(f => f.path)
+            .filter(rel => vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.fsPath === vscode.Uri.joinPath(vscode.Uri.file(workspaceCtx.rootPath), rel).fsPath));
+        if (dirty.length > 0) {
+            void vscode.window.showWarningMessage(`Save or revert ${dirty.join(', ')} before undoing: it has unsaved edits that undo would overwrite.`);
+            return;
+        }
+
+        const verbs: Record<string, string> = { restore: 'Restore', delete: 'Delete', none: 'Already gone:' };
+        const detail = preview.files.map(f => `${verbs[f.action] ?? f.action} ${f.path}`).join('\n');
+        const choice = await vscode.window.showWarningMessage(
+            `Undo "${(preview.userMessage || 'the last turn').slice(0, 80)}"?`,
+            { modal: true, detail: `${detail}\n\nEvery file goes back exactly as it was before that turn.` },
+            'Undo'
+        );
+        if (choice !== 'Undo') return;
+
+        const result = await this.runtimeClient.undoTurn(workspace, { taskId: preview.taskId });
+        if (!result.ok || !result.taskId) {
+            void vscode.window.showErrorMessage(result.message || 'The undo did not complete.');
+            return;
+        }
+        this.replica.publish({
+            type: 'turn.undone',
+            eventId: `evt-undo-${result.taskId}`,
+            taskId: result.taskId,
+            turnId: `turn-${result.taskId}`,
+            timestamp: new Date().toISOString(),
+            files: result.files as Array<{ path: string; action: 'restored' | 'deleted' | 'absent' }>
+        } as AgentEvent);
+        const count = result.files.filter(f => f.action !== 'absent').length;
+        void vscode.window.showInformationMessage(
+            `Undid "${(result.userMessage || '').slice(0, 60)}": ${count} file${count === 1 ? '' : 's'} back as before.${result.recorded === false ? ' The session could not record it.' : ''}`
+        );
     }
 
     public sendErrorToWebview(message: string) {

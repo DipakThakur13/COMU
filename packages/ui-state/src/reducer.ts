@@ -1,4 +1,4 @@
-import { AgentEvent, TaskAutonomy, TurnStartedEvent } from "@comu/protocol";
+import { AgentEvent, TaskAutonomy, TurnStartedEvent, TurnUndoneEvent } from "@comu/protocol";
 import { appendActivity, groupActivity } from "./group.js";
 import { categorizeToolName, describeFailure, diffMetric, eventKey, humanAgentState, liveToolLabel, normalizeEvent } from "./normalize.js";
 import {
@@ -14,6 +14,7 @@ import {
   SequencedEvent,
   SessionState,
   StreamingView,
+  TurnUndoView,
   TurnView,
   WorkerView,
   WorkingSetView,
@@ -84,7 +85,8 @@ export function fileLiveTurn(state: SessionState): TurnView[] {
     status: state.status,
     activity: state.activity.map(entry => prefixEntry(entry, key)),
     ...(state.completedVerification ? { completedVerification: state.completedVerification } : {}),
-    ...(state.live?.startedAt ? { startedAt: state.live.startedAt } : state.timing.startedAt ? { startedAt: new Date(state.timing.startedAt).toISOString() } : {})
+    ...(state.live?.startedAt ? { startedAt: state.live.startedAt } : state.timing.startedAt ? { startedAt: new Date(state.timing.startedAt).toISOString() } : {}),
+    ...(state.undone ? { undone: state.undone } : {})
   };
   return [...state.turns, turn].slice(-MAX_THREAD_TURNS);
 }
@@ -124,6 +126,20 @@ function beginTurn(state: SessionState, event: TurnStartedEvent, key: string): S
 }
 
 /**
+ * Marks a turn undone. The live turn (the most recent, not yet filed) also loses its change list,
+ * since none of those changes is on disk any more; a filed turn keeps its rows, marked undone.
+ */
+function undoTurn(state: SessionState, event: TurnUndoneEvent): SessionState {
+  const undone: TurnUndoView = { at: event.timestamp, files: event.files };
+  if (state.taskId === event.taskId) return { ...state, undone, changes: [] };
+  const index = state.turns.findIndex(t => t.taskId === event.taskId || t.turnId === event.turnId);
+  if (index < 0) return state;
+  const turns = [...state.turns];
+  turns[index] = { ...turns[index], undone };
+  return { ...state, turns };
+}
+
+/**
  * What the session file keeps about a turn: enough to show it again after a restart. Structural,
  * so this package never depends on the store that reads the file, which the webview cannot load.
  */
@@ -139,6 +155,7 @@ export interface RecordedTurn {
   verification: string;
   startedAt: string;
   endedAt: string;
+  undone?: TurnUndoView;
 }
 
 const RECORDED_VERIFICATION = new Set(["PASSED", "FAILED", "PARTIAL", "UNAVAILABLE", "NOT_VERIFIED"]);
@@ -189,7 +206,8 @@ export function restoredTurn(record: RecordedTurn): TurnView {
     activity: rows,
     ...(RECORDED_VERIFICATION.has(record.verification) ? { completedVerification: record.verification as TurnView["completedVerification"] } : {}),
     startedAt: record.startedAt,
-    restored: true
+    restored: true,
+    ...(record.undone ? { undone: { at: record.undone.at, files: record.undone.files } } : {})
   };
 }
 
@@ -285,6 +303,11 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
   // the live turn has to be filed away first.
   if (event.type === "turn.started") {
     return beginTurn(state, event as TurnStartedEvent, key);
+  }
+
+  // Also before the taskId adoption below: the undone turn is usually not the live task.
+  if (event.type === "turn.undone") {
+    return undoTurn({ ...state, seenEventIds: rememberEvent(state.seenEventIds, key) }, event as TurnUndoneEvent);
   }
 
   let next: SessionState = { ...state, seenEventIds: rememberEvent(state.seenEventIds, key) };
