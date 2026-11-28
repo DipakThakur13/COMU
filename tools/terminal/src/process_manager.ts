@@ -2,6 +2,8 @@ import { spawn, ChildProcess } from 'child_process';
 import { CommandPlan, CommandResult } from './command_plan';
 import { EnvSanitizer } from './env_sanitizer';
 import { buildSpawnTarget } from './executable_resolver';
+import type { CommandConfinement } from '@comu/tool-core';
+import { confineCommand } from '@comu/sandbox';
 
 export interface ProcessManagerOptions {
   timeoutMs?: number;
@@ -9,6 +11,8 @@ export interface ProcessManagerOptions {
   maxStderrBytes?: number;
   maxCombinedOutputBytes?: number;
   abortSignal?: AbortSignal;
+  /** Run inside this sandbox. A "refuse" is refused here too, whatever the caller checked. */
+  sandbox?: CommandConfinement;
 }
 
 export class ProcessManager {
@@ -18,8 +22,13 @@ export class ProcessManager {
       maxStdoutBytes = 1024 * 1024, // 1MB
       maxStderrBytes = 1024 * 1024, // 1MB
       maxCombinedOutputBytes = 2 * 1024 * 1024,
-      abortSignal
+      abortSignal,
+      sandbox
     } = options;
+
+    if (sandbox?.kind === 'refuse') {
+      return Promise.reject(new Error(`SANDBOX_REQUIRED: ${sandbox.reason}`));
+    }
 
     return new Promise((resolve) => {
       let isTimedOut = false;
@@ -33,14 +42,24 @@ export class ProcessManager {
 
       const startTime = Date.now();
 
-      const env = EnvSanitizer.sanitize(process.env);
+      let env = EnvSanitizer.sanitize(process.env);
 
       // Never `shell: true`. The executable is resolved on PATH ourselves, so a real executable is
       // spawned directly with no interpreter. A Windows batch shim (npm, pnpm, tsc, …) cannot be
       // started by CreateProcess, so it goes through `cmd.exe /d /s /c` with the arguments still
       // passed as an argv array for Node to quote; `/d` skips AutoRun, and the policy rejects the
       // `%` and `^` that cmd would otherwise expand or escape.
-      const target = buildSpawnTarget(plan.executable, plan.args, env);
+      let target = buildSpawnTarget(plan.executable, plan.args, env);
+
+      // Inside the task's sandbox, when it has one: the same executable and arguments, after the
+      // sandbox's own options, with the variables that point at agents and buses removed.
+      const confined = sandbox && (sandbox.kind === 'bubblewrap' || sandbox.kind === 'seatbelt') ? sandbox : undefined;
+      if (confined) {
+        const wrapped = confineCommand(confined, target.command, target.args, plan.cwd);
+        target = { ...target, command: wrapped.command, args: wrapped.args };
+        env = { ...env, ...wrapped.env };
+        for (const name of wrapped.unset) delete env[name];
+      }
 
       const child: ChildProcess = spawn(target.command, target.args, {
         cwd: plan.cwd,
@@ -68,7 +87,8 @@ export class ProcessManager {
           cancelled: isCancelled,
           stdoutTruncated,
           stderrTruncated,
-          combinedOutputTruncated
+          combinedOutputTruncated,
+          ...(confined ? { sandbox: confined.kind } : {})
         });
       };
 

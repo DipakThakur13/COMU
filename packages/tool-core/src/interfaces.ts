@@ -11,8 +11,8 @@ export interface ToolPermissions {
  *
  * A sandbox: the whole file system readable except `hidden`, writable only at `writable` (the
  * workspace, a private temporary folder, build caches), and no network unless `network`. "refuse":
- * the task asked for a sandbox that this machine cannot provide, so commands do not run. Absent: no
- * sandbox (turned off, or none available and not required).
+ * the task asked for a sandbox that this machine cannot provide, so commands do not run. "none" or
+ * absent: commands run unconfined (turned off, or none available and not required).
  */
 export type CommandConfinement =
   | {
@@ -25,7 +25,9 @@ export type CommandConfinement =
       /** The private temporary folder commands get as TMPDIR, when the sandbox does not make one. */
       tmpDir?: string;
     }
-  | { kind: "refuse"; reason: string };
+  | { kind: "refuse"; reason: string }
+  /** Commands run unconfined, and why: the sandbox is turned off, or this machine has none. */
+  | { kind: "none"; reason: string };
 
 export interface ToolContext {
   taskId: string;

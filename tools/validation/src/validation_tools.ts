@@ -44,12 +44,28 @@ class BaseValidationTool implements AgentTool<any, ValidationResult> {
        throw new Error(`COMMAND_DENIED: Validation command denied by policy. Reason: ${decision.reason}`);
     }
 
+    // The project's own scripts are arbitrary code: they run in the task's sandbox, and do not run
+    // at all when the task requires a sandbox this machine does not have.
+    if (context.sandbox?.kind === "refuse") {
+      return {
+        validatorId: this.name,
+        name: this.target,
+        status: "UNAVAILABLE",
+        exitCode: null,
+        stdout: "",
+        stderr: `Not run: ${context.sandbox.reason}`,
+        durationMs: 0,
+        outputTruncated: false
+      };
+    }
+
     const result = await this.processManager.start(plan, {
       timeoutMs: context.limits.maxCommandTimeoutMs || 60000,
       maxStdoutBytes: context.limits.maxStdoutBytes || 512 * 1024,
       maxStderrBytes: context.limits.maxStderrBytes || 512 * 1024,
       maxCombinedOutputBytes: context.limits.maxCombinedOutputBytes || 1024 * 1024,
-      abortSignal: context.abortSignal
+      abortSignal: context.abortSignal,
+      sandbox: context.sandbox
     });
 
     const sanitized = OutputSanitizer.sanitizeResult(result);

@@ -21,6 +21,7 @@
     "@comu/protocol": "workspace:*",
     "@comu/provider-nvidia": "workspace:*",
     "@comu/repair-engine": "workspace:*",
+    "@comu/sandbox": "workspace:*",
     "@comu/session-store": "workspace:*",
     "@comu/shared": "workspace:*",
     "@comu/terminal": "workspace:*",

@@ -3,7 +3,10 @@ import { Server } from 'http';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import cors from 'cors';
 import { resolve, isAbsolute, join, dirname } from 'path';
-import { statSync, realpathSync } from 'fs';
+import { statSync, realpathSync, mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { buildConfinement, detectSandbox } from '@comu/sandbox';
+import type { CommandConfinement } from '@comu/tool-core';
 import { ToolRegistry, ToolExecutor } from '@comu/tool-core';
 import { ReadFileTool, ListDirectoryTool, GetWorkspaceTreeTool, CreateFileTool, WriteFileTool, EditFileTool } from '@comu/tool-filesystem';
 import { SearchTextTool, NodeRecursiveSearchBackend, FindFilesTool, ListSymbolsTool } from '@comu/tool-search';
@@ -56,6 +59,47 @@ export interface RuntimeServerOptions {
   mcp?: McpManagerOptions;
   /** Where the repository map's parsed tags are kept. Defaults beside the session store. */
   repoMapCacheDir?: string;
+  /** How a task's commands are confined when its request does not say. Test seam. */
+  sandbox?: { mode?: SandboxMode; network?: boolean };
+}
+
+export type SandboxMode = 'auto' | 'required' | 'off';
+const SANDBOX_MODES: SandboxMode[] = ['auto', 'required', 'off'];
+
+export type SandboxResolution = { ok: true; mode: SandboxMode; network: boolean } | { ok: false; message: string };
+
+/** The request's sandbox settings: mode auto, required or off (default auto); network true or false (default false). */
+export function resolveSandboxRequest(raw: unknown, defaults: { mode?: SandboxMode; network?: boolean } = {}): SandboxResolution {
+  const r = raw && typeof raw === 'object' ? (raw as { mode?: unknown; network?: unknown }) : {};
+  const mode = r.mode ?? defaults.mode ?? 'auto';
+  if (!SANDBOX_MODES.includes(mode as SandboxMode)) {
+    return { ok: false, message: `sandbox.mode must be one of ${SANDBOX_MODES.join(', ')} (received ${JSON.stringify(r.mode)}).` };
+  }
+  const network = r.network ?? defaults.network ?? false;
+  if (typeof network !== 'boolean') return { ok: false, message: `sandbox.network must be true or false (received ${JSON.stringify(r.network)}).` };
+  return { ok: true, mode: mode as SandboxMode, network };
+}
+
+/**
+ * The confinement for one task: the machine's sandbox with this task's policy, or the reason there
+ * is none. "required" without a sandbox refuses commands; "auto" without one runs them unconfined and
+ * says why. A Seatbelt task gets a private temporary folder, removed by `cleanup`.
+ */
+async function confinementFor(workspaceRoot: string, mode: SandboxMode, network: boolean, hide: string[]): Promise<{ confinement: CommandConfinement; cleanup: () => void }> {
+  const none = () => undefined;
+  if (mode === 'off') return { confinement: { kind: 'none', reason: 'The sandbox is turned off in settings.' }, cleanup: none };
+  const availability = await detectSandbox();
+  if (!availability.available) {
+    return { confinement: mode === 'required' ? { kind: 'refuse', reason: availability.reason } : { kind: 'none', reason: availability.reason }, cleanup: none };
+  }
+  const tmpDir = availability.kind === 'seatbelt' ? mkdtempSync(join(tmpdir(), 'comu-task-')) : undefined;
+  const [dataDir, ...extraHidden] = hide;
+  return {
+    confinement: buildConfinement(availability, { workspaceRoot, network, dataDir, extraHidden, ...(tmpDir ? { tmpDir } : {}) }),
+    cleanup: () => {
+      if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    }
+  };
 }
 
 /** What the repository map may add to a task's first prompt when the request does not say. */
@@ -831,6 +875,12 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
   }
   const repoMapTokens = repoMapResolution.maxTokens;
 
+  // Sandbox: how this task's commands are confined.
+  const sandboxResolution = resolveSandboxRequest(taskReq.sandbox, options.sandbox);
+  if (!sandboxResolution.ok) {
+    return res.status(400).json({ error: 'INVALID_SANDBOX', code: 'INVALID_SANDBOX', message: sandboxResolution.message });
+  }
+
   const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 
   const controller = new AbortController();
@@ -926,9 +976,14 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
   };
 
   // Run asynchronously. runTask handles every failure internally, so the timer callback stays void.
+  let releaseSandbox: () => void = () => undefined;
   const runTask = async () => {
     try {
       const model = providerFactory(selection, runtimeConfig.providers);
+
+      // The machine's sandbox with this task's policy (COMU's own data hidden), or why there is none.
+      const sandbox = await confinementFor(workspaceRoot, sandboxResolution.mode, sandboxResolution.network, [dirname(defaultBaseDir()), ...(options.sessionStoreDir ? [options.sessionStoreDir] : [])]);
+      releaseSandbox = sandbox.cleanup;
 
       // COMU's own tools, plus the tools of every MCP server connected now, for this task only.
       const mcpTools = mcp.tools();
@@ -968,6 +1023,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
         diagnostics: diagnosticsHub.sourceFor(workspaceRoot),
         // A ranked outline of the repository for the first prompt, focused by what the editor shows.
         repoMap: repoMapTokens > 0 ? { maxTokens: repoMapTokens, cacheDir: repoMapCacheDir, editor: editorFiles(taskReq.editor) } : undefined,
+        sandbox: sandbox.confinement,
         checkpoint: entry => {
           try {
             recordCheckpoint(workspaceRoot, taskId, { ...entry, path: relativePath(workspaceRoot, entry.path) }, { baseDir: options.sessionStoreDir });
@@ -1016,6 +1072,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     } finally {
       // A finished task's workers are gone; so are their counters and any proposal not applied.
       subagentManager.forgetTask(taskId);
+      releaseSandbox();
     }
   };
   setTimeout(() => { void runTask(); }, 0);

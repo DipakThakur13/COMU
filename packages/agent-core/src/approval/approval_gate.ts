@@ -36,6 +36,11 @@ export interface ApprovalGateOptions {
   /** Bounded wait for a decision. Expiry is a denial, never an implicit approval. */
   timeoutMs: number;
   createUnifiedDiff: (path: string, original: string, proposed: string) => string;
+  /**
+   * How this task's commands are confined: in a sandbox (named, so a command card can say so), refused
+   * for want of one, or not at all. Leaving a sandbox needs a person only where there is one to leave.
+   */
+  sandbox?: "bubblewrap" | "seatbelt" | "refuse" | "none";
 }
 
 export interface BaselineInfo {
@@ -83,8 +88,12 @@ export class ApprovalGate {
   }
 
   /** Does this tool call need a human decision under the current autonomy level? */
-  public requiresApproval(tool: ApprovalGateToolInfo): boolean {
+  public requiresApproval(tool: ApprovalGateToolInfo, args?: unknown): boolean {
     if (tool.requiresApproval === "always") return true;
+    // Leaving the sandbox is a person's decision, every time and in every mode, as a push is; and so
+    // is running at all on a task that requires a sandbox this machine does not have.
+    const confined = this.options.sandbox !== undefined && this.options.sandbox !== "none";
+    if (tool.name === "execute_command" && confined && ApprovalGate.isOutsideSandbox(args)) return true;
     if (this.options.autonomy !== "ask") return false; // auto: no gate; readonly: the contract already forbids mutation
     return tool.capabilities.includes("write") || tool.capabilities.includes("execute");
   }
@@ -104,13 +113,19 @@ export class ApprovalGate {
    * `npm run build` and `npm run deploy` are distinct grants. Long argument vectors keep the first
    * two arguments and the count, which still separates subcommands.
    */
-  public static commandKey(executable: string, args: unknown): string {
+  public static commandKey(executable: string, args: unknown, outsideSandbox = false): string {
+    // Approving a command in the sandbox is not approving it outside: they are different grants.
+    const prefix = outsideSandbox ? "cmd-outside:" : "cmd:";
     const exe = String(executable || "").trim().toLowerCase().split(/[/\\]/).pop() || "";
     const list = Array.isArray(args) ? args.map(a => String(a).trim()).filter(a => a.length > 0) : [];
     if (list.length <= SHORT_COMMAND_ARGS) {
-      return `cmd:${[exe, ...list].join(" ")}`;
+      return `${prefix}${[exe, ...list].join(" ")}`;
     }
-    return `cmd:${[exe, ...list.slice(0, 2)].join(" ")} (+${list.length - 2} more args)`;
+    return `${prefix}${[exe, ...list.slice(0, 2)].join(" ")} (+${list.length - 2} more args)`;
+  }
+
+  public static isOutsideSandbox(args: unknown): boolean {
+    return !!args && typeof args === "object" && (args as { outsideSandbox?: unknown }).outsideSandbox === true;
   }
 
   /** Every grant key that would cover this call, most specific first. */
@@ -129,7 +144,7 @@ export class ApprovalGate {
       return keys;
     }
     if (payload.command) {
-      return [ApprovalGate.commandKey(payload.command.executable, payload.command.args)];
+      return [ApprovalGate.commandKey(payload.command.executable, payload.command.args, payload.command.outsideSandbox === true)];
     }
     if (payload.kind === "git_push") {
       return []; // never grantable for a session
@@ -152,8 +167,9 @@ export class ApprovalGate {
       return options;
     }
     if (payload.command) {
-      const key = ApprovalGate.commandKey(payload.command.executable, payload.command.args);
-      return [{ key, label: `Approve this exact command for this session` }];
+      const outside = payload.command.outsideSandbox === true;
+      const key = ApprovalGate.commandKey(payload.command.executable, payload.command.args, outside);
+      return [{ key, label: outside ? "Approve this exact command outside the sandbox for this session" : "Approve this exact command for this session" }];
     }
     if (payload.kind === "git_push") {
       return [];
@@ -194,11 +210,18 @@ export class ApprovalGate {
       const executable = String(a.executable ?? "");
       const argv = Array.isArray(a.args) ? a.args.map((x: unknown) => String(x)) : [];
       const cwd = resolvePath(this.options.workspaceRoot, typeof a.cwd === "string" && a.cwd ? a.cwd : ".");
+      const outside = ApprovalGate.isOutsideSandbox(a) && this.options.sandbox !== undefined && this.options.sandbox !== "none";
+      const inside = this.options.sandbox === "bubblewrap" || this.options.sandbox === "seatbelt" ? this.options.sandbox : undefined;
       payload = {
         kind: "command",
         tool: tool.name,
-        summary: `Run ${[executable, ...argv].join(" ")}`.trim(),
-        command: { executable, args: argv, cwd },
+        summary: `Run ${[executable, ...argv].join(" ")}${outside ? " outside the sandbox" : ""}`.trim(),
+        command: {
+          executable,
+          args: argv,
+          cwd,
+          ...(outside ? { outsideSandbox: true } : inside ? { sandbox: inside } : {})
+        },
         scopes: []
       };
     } else if (tool.name === "git_push") {
@@ -421,7 +444,9 @@ export class ApprovalGate {
       decision: decision.reason,
       scopeKey: decision.scopeKey,
       path: payload.file?.path,
-      command: payload.command ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd } : undefined
+      command: payload.command
+        ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd, ...(payload.command.outsideSandbox ? { outsideSandbox: true } : {}) }
+        : undefined
     } as AgentEvent);
   }
 

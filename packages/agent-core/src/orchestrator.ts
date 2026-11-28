@@ -1,6 +1,6 @@
 import { AgentState, OrchestratorContext, AgentResult } from "./interfaces.js";
 import { TaskContract, permissionsFromContract, toolAllowedByContract, validateTaskContract } from "./interaction/task_contract.js";
-import { SubagentType, TaskAutonomy } from "@comu/protocol";
+import { AgentEvent, SubagentType, TaskAutonomy } from "@comu/protocol";
 import { ApprovalGate } from "./approval/approval_gate.js";
 import { ModelProvider, ModelMessage, ToolDefinition, ModelRequestManager, RequestManagerConfig } from "@comu/model-core";
 import { ProviderCancelledError } from "@comu/shared";
@@ -249,6 +249,7 @@ export class AgentOrchestrator {
       checkpoint: ctx.checkpoint,
       diagnostics: ctx.diagnostics,
       repoMap: ctx.repoMap,
+      sandbox: ctx.sandbox,
       workspaceRoot: ctx.workspaceRoot,
       workspaceId: ctx.workspaceId,
       limits: ctx.limits,
@@ -274,6 +275,20 @@ export class AgentOrchestrator {
 
     this.transition(ctx, "STARTING", "Initializing task", contract);
 
+    // How this task's commands are confined, recorded once: which sandbox, whether it has the
+    // network, or why there is none.
+    if (ctx.sandbox) {
+      const s = ctx.sandbox;
+      ctx.onEvent({
+        type: "task.sandbox",
+        eventId: `evt-${Date.now()}-sandbox`,
+        taskId: ctx.taskId,
+        timestamp: new Date().toISOString(),
+        sandbox: s.kind,
+        ...("reason" in s ? { reason: s.reason } : { network: s.network, hidden: s.hidden.length })
+      } as AgentEvent);
+    }
+
     const changeSet: ChangeSet = this.diffEngine.createChangeSet(ctx.taskId);
 
     // Model-originated tool calls run with exactly the capabilities the contract grants.
@@ -284,7 +299,10 @@ export class AgentOrchestrator {
       permissions: permissionsFromContract(contract),
       // One cancellation mechanism, always present: an orchestrator context without a signal gets
       // one that never aborts rather than a tool silently losing the ability to stop.
-      abortSignal: ctx.abortSignal ?? neverAborted()
+      abortSignal: ctx.abortSignal ?? neverAborted(),
+      // Every command the task runs, the model's and the checks', in the task's sandbox. The
+      // verification context below inherits it, and so do workers.
+      ...(ctx.sandbox ? { sandbox: ctx.sandbox } : {})
     };
 
     // Verification, workspace-integrity checks and git governance are runtime-authoritative:
@@ -319,7 +337,8 @@ export class AgentOrchestrator {
       hasHumanObserver: ctx.hasHumanObserver,
       observerGraceMs: ctx.limits.approvalObserverGraceMs,
       timeoutMs: ctx.limits.approvalTimeoutMs ?? 10 * 60 * 1000,
-      createUnifiedDiff: (path, original, proposed) => this.diffEngine.createUnifiedDiff(path, original, proposed)
+      createUnifiedDiff: (path, original, proposed) => this.diffEngine.createUnifiedDiff(path, original, proposed),
+      ...(ctx.sandbox ? { sandbox: ctx.sandbox.kind } : {})
     });
 
     // CHAT and PLAN never enter TOOL_CALLING (state-machine invariant): offer no tools at all.
@@ -479,7 +498,8 @@ export class AgentOrchestrator {
         expectedMutation: contract.expectedMutation,
         session: ctx.session,
         projectRules: loadProjectRules(ctx.workspaceRoot),
-        repoMap
+        repoMap,
+        sandbox: ctx.sandbox
       }),
       ctx.systemPrompt?.trim()
     ]
@@ -1124,7 +1144,7 @@ export class AgentOrchestrator {
             } catch {
               registeredTool = undefined; // unknown tool: processModelToolCall reports it
             }
-            if (registeredTool && approvalGate.requiresApproval(registeredTool)) {
+            if (registeredTool && approvalGate.requiresApproval(registeredTool, tc.arguments)) {
               const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: baselineExists, content: baselineContent });
               const covered = approvalGate.findGrant(payload);
               if (!covered) {

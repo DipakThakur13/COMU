@@ -473,7 +473,8 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         title: commandLine,
         verb: "Ran",
         subject: commandLine,
-        metric: exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}` : undefined,
+        // A command that left the sandbox says so: it ran with the user's files and network.
+        metric: [exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}` : undefined, result?.outsideSandbox ? "outside the sandbox" : undefined].filter(Boolean).join(" · ") || undefined,
         timestamp,
         durationMs: typeof result?.durationMs === "number" ? result.durationMs : undefined,
         details: { tool, stdout: result?.stdout, stderr: result?.stderr, exitCode }

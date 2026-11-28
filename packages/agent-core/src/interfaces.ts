@@ -1,4 +1,5 @@
 import type { RepoMapSettings } from "./repo_map.js";
+import type { CommandConfinement } from "@comu/tool-core";
 import {
   AgentEvent,
   AgentLimits,
@@ -62,6 +63,11 @@ export interface OrchestratorContext {
    * Build a repository map for the task's first prompt, and how. Absent: no map, as before.
    */
   repoMap?: RepoMapSettings;
+  /**
+   * How the task's commands are confined (resolved by the host from its settings and what the
+   * machine offers). Absent: unconfined, as before.
+   */
+  sandbox?: CommandConfinement;
   limits: AgentLimits;
   onEvent: (event: AgentEvent) => void;
   abortSignal?: AbortSignal;

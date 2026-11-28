@@ -380,6 +380,19 @@ export interface ContextRepoMappedEvent extends AgentEventBase {
   error?: string;
 }
 
+/**
+ * How the task's commands are confined: in which operating-system sandbox, with or without the
+ * network, or why they are not ("none") or will not run at all ("refuse").
+ */
+export interface TaskSandboxEvent extends AgentEventBase {
+  type: "task.sandbox";
+  sandbox: "bubblewrap" | "seatbelt" | "none" | "refuse";
+  network?: boolean;
+  /** How many credential and socket paths are hidden from commands. */
+  hidden?: number;
+  reason?: string;
+}
+
 export interface CommandStartedEvent extends AgentEventBase {
   type: "command.started";
   commandId: string;
@@ -673,6 +686,10 @@ export interface ApprovalPayload {
     executable: string;
     args: string[];
     cwd: string;
+    /** The sandbox the command will run in, when it will run in one. */
+    sandbox?: "bubblewrap" | "seatbelt";
+    /** The model asked to run it outside the sandbox: unconfined, with the user's files and network. */
+    outsideSandbox?: boolean;
   };
   details?: Record<string, unknown>;
   scopes: ApprovalScopeOption[];
@@ -837,6 +854,7 @@ export type AgentEvent =
   | AgentLimitReachedEvent
   | ContextCompactedEvent
   | ContextRepoMappedEvent
+  | TaskSandboxEvent
   | DiagnosticsReportedEvent
   | CommandStartedEvent
   | CommandCompletedEvent

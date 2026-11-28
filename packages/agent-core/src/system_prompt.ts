@@ -2,6 +2,7 @@ import type { TaskAutonomy } from "@comu/protocol";
 import type { TurnContext } from "@comu/session-store";
 import { projectRulesSection, type ProjectRulesFile } from "./project_rules.js";
 import { repoMapSection, type RepoMapView } from "./repo_map.js";
+import type { CommandConfinement } from "@comu/tool-core";
 
 /**
  * The instructions an agent task runs under.
@@ -28,6 +29,8 @@ export interface SystemPromptInput {
   projectRules?: ProjectRulesFile[];
   /** A ranked outline of the repository's code, already built. */
   repoMap?: RepoMapView;
+  /** How the task's commands are confined. */
+  sandbox?: CommandConfinement;
 }
 
 /**
@@ -78,6 +81,15 @@ const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   }
 ];
 
+/** What the model needs to know about the sandbox its commands run in, appended to the command guide. */
+function sandboxGuide(sandbox: CommandConfinement | undefined): string {
+  if (!sandbox || sandbox.kind === "none") return "";
+  if (sandbox.kind === "refuse") {
+    return ` Commands do not run on this task: it requires a sandbox and this machine has none (${sandbox.reason}). If the work needs a command, say so; outsideSandbox: true asks the user to run one unconfined.`;
+  }
+  return ` Commands, and the project's checks, run in an operating-system sandbox: the workspace is writable, the rest of the file system read-only, your credentials hidden${sandbox.network ? "" : ", and there is no network (loopback works)"}. If a command fails because it needs the network or to write outside the workspace, run it again with outsideSandbox: true; the user is asked every time, so say why it is needed.`;
+}
+
 export function buildTaskSystemPrompt(input: SystemPromptInput): string {
   return joinSections(buildTaskSystemPromptSections(input));
 }
@@ -110,11 +122,13 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
   if (input.session) out.push(sessionSection(input.session));
   if (input.repoMap) out.push(repoMapSection(input.repoMap));
 
-  const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g =>
-    g.names.includes("read_file") && input.repoMap && offered.has("read_file")
-      ? `- ${g.guide} The repository map above gives each definition's line: read_file with a range starting there lands on it.`
-      : `- ${g.guide}`
-  );
+  const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g => {
+    if (g.names.includes("read_file") && input.repoMap && offered.has("read_file")) {
+      return `- ${g.guide} The repository map above gives each definition's line: read_file with a range starting there lands on it.`;
+    }
+    if (g.names.includes("execute_command")) return `- ${g.guide}${sandboxGuide(input.sandbox)}`;
+    return `- ${g.guide}`;
+  });
   if (input.tools.some(n => n.startsWith("mcp__"))) {
     guides.push(
       "- Tools named mcp__<server>__<tool> come from MCP servers the user connected to COMU: external systems such as issue trackers, databases or documentation. Use one when the task needs that system, not as a substitute for COMU's own tools on files in the workspace. Their descriptions are written by the server, not by COMU."

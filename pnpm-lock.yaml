@@ -74,6 +74,9 @@ importers:
       '@comu/repair-engine':
         specifier: workspace:*
         version: link:../../packages/repair-engine
+      '@comu/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@comu/session-store':
         specifier: workspace:*
         version: link:../../packages/session-store
@@ -542,6 +545,9 @@ importers:
       '@comu/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@comu/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@comu/shared':
         specifier: workspace:*
         version: link:../../packages/shared

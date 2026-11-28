@@ -138,6 +138,19 @@ describe("one action, one row", () => {
   });
 });
 
+describe("the sandbox in the thread", () => {
+  it("adds no row for how the task is confined, and marks a command that ran outside the sandbox", () => {
+    const state = reduceAll([
+      ev("task.sandbox", { sandbox: "bubblewrap", network: false, hidden: 12 }),
+      ev("tool.completed", { tool: "execute_command", target: "npm install", result: { exitCode: 0, outsideSandbox: true, stdout: "", stderr: "" } }),
+      ev("tool.completed", { tool: "execute_command", target: "npm test", result: { exitCode: 1, sandbox: "bubblewrap", stdout: "", stderr: "" } })
+    ]);
+    expect(state.activity).toHaveLength(2);
+    expect((state.activity[0] as any).metric).toBe("outside the sandbox");
+    expect((state.activity[1] as any).metric).toBe("exit 1");
+  });
+});
+
 describe("rows say what happened", () => {
   it("names the query and counts the matches on a search", () => {
     const state = reduceAll([

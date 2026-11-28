@@ -1,5 +1,6 @@
 import { AgentOrchestrator } from "./orchestrator.js";
 import type { RepoMapSettings } from "./repo_map.js";
+import type { CommandConfinement } from "@comu/tool-core";
 import { IntentRouter, IntentClassification, RouterContext } from "./interaction/intent_router.js";
 import type { InteractionMode } from "./interaction/interaction_modes.js";
 import { TaskContract } from "./interaction/task_contract.js";
@@ -51,6 +52,8 @@ export interface AgentKernelInput {
   diagnostics?: DiagnosticsSource;
   /** See OrchestratorContext.repoMap. */
   repoMap?: RepoMapSettings;
+  /** See OrchestratorContext.sandbox. */
+  sandbox?: CommandConfinement;
   workspaceRoot: string;
   workspaceId?: string;
   limits: AgentLimits;
