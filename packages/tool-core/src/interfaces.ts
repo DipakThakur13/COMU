@@ -47,6 +47,8 @@ export interface AgentTool<TArgs = any, TResult = any> {
   description: string;
   capabilities: ToolCapability[];
   requiresApproval?: ToolApprovalRequirement;
+  /** Set for a tool that is not one of COMU's own, such as an MCP server's. */
+  origin?: { kind: "mcp"; server: string; tool: string };
   inputSchema: any; // JSON Schema for arguments
   execute(args: TArgs, context: ToolContext): Promise<TResult>;
 }

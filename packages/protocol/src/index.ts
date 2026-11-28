@@ -203,6 +203,8 @@ export interface TaskModeResolvedEvent extends AgentEventBase {
 
 export interface ToolStartedEvent extends AgentEventBase {
   type: "tool.started";
+  /** Set for a tool that is not one of COMU's own, such as an MCP server's. */
+  origin?: ToolOrigin;
   tool: string;
   /**
    * The one thing this call is about: a path, a directory, a search query or a command line.
@@ -219,6 +221,7 @@ export interface ToolStartedEvent extends AgentEventBase {
 
 export interface ToolCompletedEvent extends AgentEventBase {
   type: "tool.completed";
+  origin?: ToolOrigin;
   tool: string;
   /** See ToolStartedEvent.target. */
   target?: string;
@@ -235,6 +238,31 @@ export interface ChangeCreatedEvent extends AgentEventBase {
   deletions?: number;
   /** sha256 of the file's content after this change, so a reader can tell which content it means. */
   hash?: string;
+}
+
+/**
+ * An MCP server COMU may connect to. Only servers the person has trusted reach the runtime: their
+ * own settings, or a workspace's declaration they approved (the extension decides; see
+ * apps/vscode-extension/src/mcp).
+ */
+export type McpServerConfig =
+  | { name: string; type: "stdio"; command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
+  | { name: string; type: "http"; url: string; headers?: Record<string, string> };
+
+export interface McpServerStatus {
+  name: string;
+  type: "stdio" | "http";
+  status: "connecting" | "connected" | "failed";
+  error?: string;
+  tools: Array<{ name: string; title?: string; readOnly: boolean }>;
+}
+
+/** Where a tool comes from, when it is not one of COMU's own. */
+export interface ToolOrigin {
+  kind: "mcp";
+  server: string;
+  /** The tool's name on its server, before COMU namespaced it. */
+  tool: string;
 }
 
 /**
