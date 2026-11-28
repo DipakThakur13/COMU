@@ -1,9 +1,6 @@
 /*
- * The empty state. Sized for a 280px sidebar first: the old hero was built for a wide editor tab
- * and pushed the composer off-screen at real panel width.
- *
- * Instrument language: set left, like the first page of a manual. The lockup, one sentence, the
- * loop COMU runs as an indexed legend, and the suggestions as a ruled index rather than buttons.
+ * The empty state: a welcome, a few tips for the keys that matter, and suggestions to start from.
+ * Sized for a 280px sidebar first.
  */
 
 .wrap {
@@ -11,7 +8,7 @@
   flex: 1;
   flex-direction: column;
   gap: var(--comu-space-5);
-  padding: var(--comu-space-5) var(--comu-space-4) var(--comu-space-4);
+  padding: var(--comu-space-5) var(--comu-space-3) var(--comu-space-4);
   min-width: 0;
   overflow-y: auto;
 }
@@ -21,6 +18,9 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--comu-space-3);
+  padding: var(--comu-space-3);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
 }
 
 .title {
@@ -30,50 +30,29 @@
 
 .subtitle {
   margin: 0;
-  max-width: 38ch;
-  color: var(--comu-text-muted);
+  max-width: 40ch;
+  color: var(--comu-text);
   font-size: var(--comu-text-sm);
   line-height: var(--comu-line);
 }
 
-/* 01 Plan  02 Change  03 Verify: what every task goes through, in the data face. */
-.loop {
+.tips {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--comu-space-1) var(--comu-space-4);
+  flex-direction: column;
+  gap: 3px;
   margin: 0;
-  padding-top: var(--comu-space-3);
-  border-top: 1px solid var(--comu-border);
-  width: 100%;
+  padding: 0;
+  list-style: none;
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
 }
 
-.loop > div {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.loop dt,
-.loop dd {
-  margin: 0;
-  font-family: var(--comu-font-mono);
-  font-size: var(--comu-label-size);
-  letter-spacing: var(--comu-label-tracking);
-  text-transform: uppercase;
-}
-
-.loop dt {
-  color: var(--comu-text-faint);
-}
-
-.loop dd {
-  color: var(--comu-text);
-  font-weight: 600;
-}
-
-/* The last step is the one COMU exists for. */
-.loop > div:last-child dd {
-  color: var(--comu-signal);
+.tips kbd {
+  padding: 0 4px;
+  border: 1px solid var(--comu-border);
+  border-radius: 3px;
+  font-family: var(--comu-font);
+  font-size: 10px;
 }
 
 /* ── Setup ──────────────────────────────────────────────────────────────── */
@@ -83,8 +62,7 @@
   flex-direction: column;
   gap: var(--comu-space-2);
   padding: var(--comu-space-3);
-  border: 1px solid var(--comu-border);
-  border-left: var(--comu-rail) solid var(--comu-status-waiting);
+  border: 1px solid var(--comu-focus);
   border-radius: var(--comu-radius-md);
   min-width: 0;
 }
@@ -109,7 +87,7 @@
   gap: var(--comu-space-2);
 }
 
-/* ── Suggestions: a ruled index ─────────────────────────────────────────── */
+/* ── Suggestions ────────────────────────────────────────────────────────── */
 
 .suggestions {
   display: flex;
@@ -120,59 +98,51 @@
 
 .suggestionsTitle {
   margin: 0;
-  font-family: var(--comu-font-mono);
-  font-size: var(--comu-label-size);
+  font-size: var(--comu-text-xs);
   font-weight: 600;
-  letter-spacing: var(--comu-label-tracking);
-  text-transform: uppercase;
   color: var(--comu-text-muted);
 }
 
 .chips {
   display: flex;
   flex-direction: column;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--comu-border);
   min-width: 0;
-}
-
-.chips li {
-  border-bottom: 1px solid var(--comu-border);
 }
 
 .chip {
   display: flex;
-  align-items: baseline;
-  gap: var(--comu-space-3);
+  align-items: center;
+  gap: var(--comu-space-2);
   width: 100%;
-  padding: 9px var(--comu-space-1) 9px 0;
-  border: none;
+  padding: 7px 10px;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
   background: transparent;
   color: var(--comu-text);
   font-size: var(--comu-text-sm);
   text-align: left;
-  transition:
-    background var(--comu-motion-fast) var(--comu-ease),
-    padding var(--comu-motion-base) var(--comu-ease);
+  transition: background var(--comu-motion-fast) var(--comu-ease);
 }
 
-.chipIndex {
-  flex-shrink: 0;
+.chip > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.chipArrow {
   color: var(--comu-text-faint);
-  font-family: var(--comu-font-mono);
-  font-size: var(--comu-label-size);
-  letter-spacing: var(--comu-label-tracking);
 }
 
 .chip:hover {
   background: var(--comu-hover);
-  padding-left: var(--comu-space-2);
 }
 
-.chip:hover .chipIndex {
-  color: var(--comu-signal);
+.chip:hover .chipArrow {
+  color: var(--comu-text);
 }
 
 .chip:focus-visible {

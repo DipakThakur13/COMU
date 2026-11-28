@@ -1,23 +1,26 @@
 /*
- * COMU design tokens: the Instrument language (docs/DESIGN_LANGUAGE.md).
+ * COMU design tokens.
  *
- * COMU presents itself as an engineering instrument: square geometry, hairline rules, data set in
- * monospace, and one signal colour that means "COMU is acting here". Everything else is the
- * theme's own ink and paper.
+ * The panel follows the interaction conventions of Claude Code's interface: one column of
+ * conversation, the user's prompt in a compact box, the agent's prose on the page, each tool call
+ * one line led by a status dot with its result underneath, a numbered permission prompt and a
+ * rounded prompt box. COMU's own identity is its mark and one accent, the signal lime, which appears
+ * where that interface uses its brand colour: the working glyph and the send button.
  *
- * Every colour here still resolves from a VS Code theme variable, so the interface is correct in
- * light, dark and high contrast without a single literal hex value. Components never reach for a
+ * Every colour here resolves from a VS Code theme variable, so the interface is correct in light,
+ * dark and high contrast without a single literal hex value. Components never reach for a
  * --vscode-* variable directly: they use the semantic aliases below, which is what makes a theme
- * problem fixable in one file. Where VS Code has no equivalent, the colour is derived with
- * color-mix from one that does, so it still tracks the active theme.
+ * problem fixable in one file.
  */
 
 :root {
   /* ── Surfaces ──────────────────────────────────────────────────── */
   --comu-surface: var(--vscode-sideBar-background, var(--vscode-editor-background));
-  --comu-surface-raised: color-mix(in srgb, var(--comu-surface) 94%, var(--vscode-foreground));
+  --comu-surface-raised: color-mix(in srgb, var(--comu-surface) 93%, var(--vscode-foreground));
   --comu-surface-sunken: color-mix(in srgb, var(--comu-surface) 96%, black);
   --comu-surface-code: var(--vscode-textCodeBlock-background, var(--comu-surface-raised));
+  /* The user's prompt: a quiet box, a little lifted from the page. */
+  --comu-surface-prompt: var(--vscode-input-background, var(--comu-surface-raised));
   --comu-overlay: color-mix(in srgb, var(--comu-surface) 70%, transparent);
 
   /* ── Text ──────────────────────────────────────────────────────── */
@@ -25,19 +28,17 @@
   --comu-text-muted: var(--vscode-descriptionForeground, color-mix(in srgb, var(--comu-text) 65%, transparent));
   --comu-text-faint: color-mix(in srgb, var(--comu-text-muted) 70%, transparent);
   --comu-text-link: var(--vscode-textLink-foreground);
-  --comu-text-on-accent: var(--comu-surface);
+  --comu-text-on-accent: var(--vscode-button-foreground);
 
-  /* ── Borders: hairlines ───────────────────────────────────────── */
-  --comu-border: var(--vscode-panel-border, color-mix(in srgb, var(--comu-text) 18%, transparent));
-  --comu-border-strong: var(--vscode-contrastBorder, color-mix(in srgb, var(--comu-text) 34%, transparent));
+  /* ── Borders ───────────────────────────────────────────────────── */
+  --comu-border: var(--vscode-panel-border, color-mix(in srgb, var(--comu-text) 16%, transparent));
+  --comu-border-strong: var(--vscode-contrastBorder, color-mix(in srgb, var(--comu-text) 28%, transparent));
   --comu-focus: var(--vscode-focusBorder);
 
   /*
-   * ── Signal ───────────────────────────────────────────────────────
-   * The brand's lime, taken from the theme's own palette: green leaning into yellow. In dark
-   * themes it lands near the mark's lime, in light themes near its deep olive (brand/README.md), and in high
-   * contrast it is whatever bright green the theme defines. Reserved for live work: the caret, a
-   * running state, progress. Never decoration.
+   * ── Signal: COMU's accent ────────────────────────────────────────
+   * The brand's lime, from the theme's own palette: green leaning into yellow. Near the mark's lime
+   * in dark themes, its deep olive in light ones, the theme's bright green in high contrast.
    */
   --comu-signal: color-mix(
     in srgb,
@@ -46,28 +47,24 @@
   );
   --comu-text-on-signal: var(--comu-surface);
 
-  /*
-   * ── Interaction ──────────────────────────────────────────────────
-   * The primary control is ink on paper, inverted: the theme's foreground as a fill, its surface as
-   * the label. Monochrome controls leave the signal colour meaning one thing.
-   */
-  --comu-accent: var(--comu-text);
-  --comu-accent-hover: color-mix(in srgb, var(--comu-text) 84%, var(--comu-surface));
-  --comu-secondary: transparent;
-  --comu-secondary-hover: var(--vscode-list-hoverBackground);
-  --comu-secondary-text: var(--comu-text);
+  /* ── Interaction: VS Code's own buttons ───────────────────────── */
+  --comu-accent: var(--vscode-button-background);
+  --comu-accent-hover: var(--vscode-button-hoverBackground, var(--comu-accent));
+  --comu-secondary: var(--vscode-button-secondaryBackground, transparent);
+  --comu-secondary-hover: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground));
+  --comu-secondary-text: var(--vscode-button-secondaryForeground, var(--comu-text));
   --comu-hover: var(--vscode-list-hoverBackground);
   --comu-selected: var(--vscode-list-activeSelectionBackground);
 
-  /* ── Status: each also has a shape (docs/DESIGN_LANGUAGE.md) ──── */
+  /* ── Status dots ───────────────────────────────────────────────── */
   --comu-status-running: var(--comu-signal);
   --comu-status-ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
   --comu-status-warn: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow));
   --comu-status-error: var(--vscode-errorForeground, var(--vscode-charts-red));
-  --comu-status-idle: var(--comu-text-muted);
-  --comu-status-waiting: var(--vscode-charts-orange, var(--comu-status-warn));
+  --comu-status-idle: var(--comu-text-faint);
+  /* Waiting for a person: blue, as a pending permission is. */
+  --comu-status-waiting: var(--vscode-charts-blue, var(--comu-focus));
 
-  /* Tinted backgrounds, used sparingly: rails and rules carry status first. */
   --comu-tint-ok: color-mix(in srgb, var(--comu-status-ok) 10%, transparent);
   --comu-tint-warn: color-mix(in srgb, var(--comu-status-warn) 10%, transparent);
   --comu-tint-error: color-mix(in srgb, var(--comu-status-error) 10%, transparent);
@@ -77,41 +74,41 @@
   /* ── Diff ──────────────────────────────────────────────────────── */
   --comu-diff-add: var(--vscode-gitDecoration-addedResourceForeground, var(--comu-status-ok));
   --comu-diff-del: var(--vscode-gitDecoration-deletedResourceForeground, var(--comu-status-error));
-  --comu-diff-add-bg: color-mix(in srgb, var(--comu-diff-add) 12%, transparent);
-  --comu-diff-del-bg: color-mix(in srgb, var(--comu-diff-del) 12%, transparent);
+  --comu-diff-add-bg: color-mix(in srgb, var(--comu-diff-add) 14%, transparent);
+  --comu-diff-del-bg: color-mix(in srgb, var(--comu-diff-del) 14%, transparent);
   --comu-diff-hunk: var(--comu-text-link);
 
-  /* ── Spacing: a 4px grid ──────────────────────────────────────── */
+  /* ── Spacing ───────────────────────────────────────────────────── */
   --comu-space-1: 4px;
   --comu-space-2: 8px;
   --comu-space-3: 12px;
   --comu-space-4: 16px;
   --comu-space-5: 24px;
+  /* The thread's left gutter, where each line's dot sits. */
+  --comu-gutter: 18px;
 
   /* ── Type ──────────────────────────────────────────────────────── */
   --comu-text-xs: 11px;
   --comu-text-sm: 12px;
   --comu-text-md: 13px;
-  --comu-text-lg: 16px;
-  --comu-font: var(--vscode-font-family, system-ui, sans-serif);
+  --comu-text-lg: 15px;
+  --comu-font: var(--vscode-chat-font-family, var(--vscode-font-family, system-ui, sans-serif));
   --comu-font-mono: var(--vscode-editor-font-family, ui-monospace, monospace);
   --comu-line: 1.5;
-  /* Labels: instrument legends. Monospace, upper case, tracked. */
-  --comu-label-size: 10px;
-  --comu-label-tracking: 0.09em;
+  --comu-label-size: 11px;
+  --comu-label-tracking: 0;
 
-  /* ── Shape: square, with the corner only softened ─────────────── */
-  --comu-radius-sm: 2px;
-  --comu-radius-md: 2px;
-  --comu-radius-tag: 2px;
-  /* The width of a status rail on the leading edge of a row or card. */
+  /* ── Shape ─────────────────────────────────────────────────────── */
+  --comu-radius-sm: 4px;
+  --comu-radius-md: 6px;
+  --comu-radius-tag: 4px;
   --comu-rail: 2px;
+  --comu-dot: 7px;
 
   /* ── Motion: functional only ───────────────────────────────────── */
-  --comu-motion-fast: 80ms;
-  --comu-motion-base: 140ms;
-  --comu-ease: cubic-bezier(0.3, 0, 0, 1);
-  /* The caret's blink: on for most of the cycle, like a terminal's. */
+  --comu-motion-fast: 90ms;
+  --comu-motion-base: 160ms;
+  --comu-ease: cubic-bezier(0.2, 0, 0.2, 1);
   --comu-blink: 1.1s;
 }
 

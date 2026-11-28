@@ -1,60 +1,55 @@
+/*
+ * A permission prompt: a question, what it is about, and numbered answers. The card carries the
+ * focus colour on its border, as the one place the thread stops for a person.
+ */
 .card {
   display: flex;
   flex-direction: column;
   gap: var(--comu-space-2);
-  margin: var(--comu-space-2) var(--comu-space-2) var(--comu-space-3);
-  padding: var(--comu-space-3);
-  /*
-   * A gate across the stream: hairline frame, a heavy rule on top in the waiting colour. The card
-   * is the one place the stream stops for a person, so it is the one place with a top rule.
-   */
-  border: 1px solid var(--comu-border-strong);
-  border-top: 3px solid var(--comu-status-waiting);
+  margin: var(--comu-space-2) var(--comu-space-3) var(--comu-space-3);
+  padding: 10px var(--comu-space-3) var(--comu-space-3);
+  border: 1px solid var(--comu-focus);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-tint-waiting);
+  background: var(--comu-surface);
   min-width: 0;
 }
 
 .card:focus {
-  outline: 1px solid var(--comu-focus);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--comu-focus);
 }
 
 /* A push leaves the machine, so it never looks like an ordinary write. */
 .pushCard {
   border-color: var(--comu-status-error);
-  border-top-color: var(--comu-status-error);
   background: var(--comu-tint-error);
+}
+
+.pushCard:focus {
+  box-shadow: 0 0 0 1px var(--comu-status-error);
 }
 
 .head {
   display: flex;
   align-items: center;
-  gap: var(--comu-space-1);
+  gap: 6px;
   min-width: 0;
 }
 
 .headIcon {
-  color: var(--comu-status-waiting);
+  color: var(--comu-text-muted);
 }
 
-.pushCard .headIcon {
+.pushCard .headIcon,
+.pushCard .kind {
   color: var(--comu-status-error);
 }
 
 .kind {
   flex: 1;
   margin: 0;
-  font-family: var(--comu-font-mono);
-  font-size: var(--comu-label-size);
-  font-weight: 600;
-  letter-spacing: var(--comu-label-tracking);
-  text-transform: uppercase;
-  color: var(--comu-status-waiting);
-}
-
-.pushCard .kind {
-  color: var(--comu-status-error);
+  font-size: var(--comu-text-xs);
+  color: var(--comu-text-muted);
 }
 
 .countdown {
@@ -72,7 +67,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-md);
   font-weight: 600;
   color: var(--comu-text);
 }
@@ -148,7 +143,7 @@
 }
 
 .executable {
-  background: var(--comu-tint-accent);
+  background: var(--comu-hover);
   color: var(--comu-text);
   font-weight: 600;
 }
@@ -168,76 +163,106 @@
   font-size: var(--comu-text-xs);
 }
 
-/* ── Actions ────────────────────────────────────────────────────── */
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--comu-space-2);
-}
-
-/* ── Session scopes ─────────────────────────────────────────────── */
-.scopes {
+/* ── Answers ────────────────────────────────────────────────────── */
+/*
+ * Full-width numbered rows, the narrowest grant first after Yes and No last. Hover and keyboard
+ * focus fill a row with the selection colour; nothing is preselected, so Enter alone approves
+ * nothing until a row has been chosen.
+ */
+.options {
   display: flex;
   flex-direction: column;
-  gap: var(--comu-space-1);
-  padding-top: var(--comu-space-2);
-  border-top: 1px solid var(--comu-border);
-  min-width: 0;
+  gap: 2px;
+  margin: var(--comu-space-1) 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.scopesTitle {
-  margin: 0;
-  font-size: var(--comu-text-xs);
-  color: var(--comu-text-muted);
-}
-
-.scopeRow {
-  min-width: 0;
-}
-
-.scopeButton {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-  padding: var(--comu-space-1) var(--comu-space-2);
-  border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-sm);
-  text-align: left;
-  min-width: 0;
-}
-
-.scopeButton:hover:not(:disabled) {
-  background: var(--comu-hover);
-}
-
-.scopeLabel {
+.option {
   display: flex;
   align-items: center;
-  gap: var(--comu-space-1);
+  gap: var(--comu-space-2);
+  width: 100%;
+  min-width: 0;
+  padding: 5px var(--comu-space-2);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-sm);
+  background: transparent;
+  color: var(--comu-text);
   font-size: var(--comu-text-sm);
+  text-align: left;
 }
 
-.scopeKey {
-  font-family: var(--comu-font-mono);
-  font-size: var(--comu-text-xs);
+.option:hover:not(:disabled),
+.option:focus-visible {
+  outline: none;
+  border-color: var(--comu-focus);
+  background: var(--comu-selected);
+}
+
+.option:disabled {
+  opacity: 0.45;
+}
+
+.num {
+  flex: none;
+  width: 14px;
   color: var(--comu-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.optionLabel {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/*
- * Breadth is visible weight. Narrowest is the obvious affordance; the broadest is deliberately
- * unattractive and asks again before it applies.
- */
-.primary {
-  border-color: var(--comu-text);
-  background: transparent;
+.optionYes .optionLabel {
+  font-weight: 600;
+}
+
+.optionNo .optionLabel {
   color: var(--comu-text);
 }
 
-.secondary {
-  background: transparent;
+.optionNarrow .optionLabel {
+  color: var(--comu-text);
+}
+
+.optionWide .optionLabel {
   color: var(--comu-text-muted);
+}
+
+/* The broadest grant is deliberately unattractive, and asks again before it applies. */
+.optionBroad {
+  border-style: dashed;
+  color: var(--comu-status-warn);
+}
+
+.scopeKey {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-text-xs);
+  color: var(--comu-text-muted);
+}
+
+.key {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--comu-border);
+  border-radius: 3px;
+  color: var(--comu-text-muted);
+  font-family: var(--comu-font);
+  font-size: 10px;
+  line-height: 15px;
 }
 
 .confirm {

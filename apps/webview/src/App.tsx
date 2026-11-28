@@ -3,7 +3,6 @@ import { threadEntries } from "@comu/ui-state";
 import { useStore } from "./store/store.js";
 import { Header } from "./components/Header.js";
 import { Composer } from "./components/Composer.js";
-import { SurfaceTabs } from "./components/SurfaceTabs.js";
 import { Onboarding } from "./components/Onboarding.js";
 import { ActivityStream } from "./components/activity/ActivityStream.js";
 import { ApprovalCard } from "./components/approval/ApprovalCard.js";
@@ -29,7 +28,10 @@ export function App() {
 
   // The activity surface is the thread: every turn of the session, each opening with what the user
   // said, the live one last. Rebuilt only when a turn or the live turn's rows change.
-  const thread = useMemo(() => threadEntries(session), [session.turns, session.activity, session.prompt, session.turnId, session.taskId]);
+  const thread = useMemo(
+    () => threadEntries(session),
+    [session.turns, session.activity, session.prompt, session.turnId, session.taskId, session.status, session.changes, session.undone]
+  );
 
   // The legacy panel reported these two and the host logs them; losing them would quietly remove
   // the only measurement of whether the panel still starts quickly.
@@ -76,7 +78,13 @@ export function App() {
   return (
     <div className={styles.shell}>
       <ErrorBoundary region="header">
-        <Header session={session} onCancel={store.cancel} onOpenSettings={() => store.setSettingsOpen(true)} />
+        <Header
+          session={session}
+          onOpenSettings={() => store.setSettingsOpen(true)}
+          surface={ui.surface}
+          changeCount={session.changes.length}
+          onSelectSurface={store.setSurface}
+        />
       </ErrorBoundary>
 
       {banner ? (
@@ -94,8 +102,6 @@ export function App() {
           <p className={styles.bannerMessage}>Reconnecting to the task…</p>
         </div>
       ) : null}
-
-      <SurfaceTabs active={ui.surface} changeCount={session.changes.length} onSelect={store.setSurface} />
 
       {session.plan && ui.surface === "activity" ? (
         <ErrorBoundary region="plan">
@@ -123,6 +129,7 @@ export function App() {
               onSaveCode={store.saveCode}
               onOpenFile={store.openFile}
               onRequestDiff={store.requestDiff}
+              onRewind={store.undoTurn}
               emptyContent={
                 session.taskId || session.turns.length > 0 ? undefined : (
                   <Onboarding
@@ -163,6 +170,7 @@ export function App() {
           onAutonomy={store.setAutonomy}
           onModel={store.setModel}
           onSubmit={store.submit}
+          onCancel={store.cancel}
         />
       </ErrorBoundary>
     </div>

@@ -21,10 +21,14 @@
   color: var(--comu-text-muted);
 }
 
+.summaryIcon.running { color: var(--comu-status-running); }
+.summaryIcon.completed { color: var(--comu-status-ok); }
+
 .summaryText {
   flex: 1;
   min-width: 0;
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-sm);
+  font-weight: 600;
   color: var(--comu-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -32,9 +36,7 @@
 }
 
 .position {
-  font-family: var(--comu-font-mono);
-  font-size: var(--comu-label-size);
-  letter-spacing: var(--comu-label-tracking);
+  font-size: var(--comu-text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--comu-text-muted);
   white-space: nowrap;
@@ -92,7 +94,7 @@
 }
 
 .stepTitle {
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-sm);
   color: var(--comu-text);
 }
 
@@ -121,3 +123,14 @@
 .step.skipped .stepIcon { color: var(--comu-text-muted); opacity: 0.6; }
 .step.pending .stepTitle,
 .step.skipped .stepTitle { color: var(--comu-text-muted); }
+
+/* Done is ticked and struck through; the step in progress is the bold one. */
+.step.completed .stepTitle {
+  color: var(--comu-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--comu-text-faint);
+}
+
+.step.running .stepTitle {
+  font-weight: 600;
+}

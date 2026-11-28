@@ -1,5 +1,5 @@
 import type { ProviderConfig } from "@comu/protocol";
-import { BrandLockup, Button } from "./primitives/index.js";
+import { BrandLockup, Button, Icon } from "./primitives/index.js";
 import styles from "./onboarding.module.css";
 
 /**
@@ -40,16 +40,20 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
     <div className={styles.wrap}>
       <div className={styles.hero}>
         <h2 className={styles.title}>
-          <BrandLockup height={26} />
+          <BrandLockup height={24} />
         </h2>
         <p className={styles.subtitle}>
           Describe a change. COMU plans it, makes it, and verifies it, asking before it writes.
         </p>
-        <dl className={styles.loop} aria-label="How a task runs">
-          <div><dt>01</dt><dd>Plan</dd></div>
-          <div><dt>02</dt><dd>Change</dd></div>
-          <div><dt>03</dt><dd>Verify</dd></div>
-        </dl>
+        <ul className={styles.tips} aria-label="Tips">
+          <li>
+            <kbd>Shift</kbd>+<kbd>Tab</kbd> changes whether COMU asks before edits
+          </li>
+          <li>
+            <kbd>Esc</kbd> interrupts a running task
+          </li>
+          <li>Hover a message to rewind the code to before it</li>
+        </ul>
       </div>
 
       {needsSetup ? (
@@ -75,7 +79,7 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
       <section className={styles.suggestions}>
         <h3 className={styles.suggestionsTitle}>Try asking for</h3>
         <ul className={styles.chips}>
-          {SUGGESTIONS.map((suggestion, index) => (
+          {SUGGESTIONS.map(suggestion => (
             <li key={suggestion.label}>
               <button
                 type="button"
@@ -83,10 +87,8 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
                 title={suggestion.prompt}
                 onClick={() => onSuggest(suggestion.prompt)}
               >
-                <span className={styles.chipIndex} aria-hidden="true">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                {suggestion.label}
+                <span>{suggestion.label}</span>
+                <Icon name="chevronRight" size={12} className={styles.chipArrow} />
               </button>
             </li>
           ))}

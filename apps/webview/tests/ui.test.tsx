@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
-import { createInitialSessionState, reduceEvent, SessionState } from "@comu/ui-state";
+import { createInitialSessionState, reduceEvent, SessionState, threadEntries } from "@comu/ui-state";
 import type { AgentEvent } from "@comu/protocol";
 import { Header } from "../src/components/Header.js";
 import { Composer } from "../src/components/Composer.js";
@@ -167,14 +167,23 @@ describe("Header", () => {
     expect(screen.getByText("time limit reached")).toBeTruthy();
   });
 
-  it("offers Stop only while the task is running", () => {
-    const { rerender } = render(<Header session={base} onCancel={() => {}} onOpenSettings={() => {}} />);
-    expect(screen.getByRole("button", { name: /Stop the task/ })).toBeTruthy();
-
+  it("names the session by its first request and says when it completed", () => {
+    const { rerender } = render(<Header session={base} onOpenSettings={() => {}} />);
     const done = reduceEvent(base, ev("task.completed", { finalText: "done" }));
-    rerender(<Header session={done} onCancel={() => {}} onOpenSettings={() => {}} />);
+    rerender(<Header session={done} onOpenSettings={() => {}} />);
+    // Stopping lives in the prompt box now, never in the header.
     expect(screen.queryByRole("button", { name: /Stop the task/ })).toBeNull();
     expect(screen.getByText("Completed")).toBeTruthy();
+  });
+
+  it("toggles the change review from the header, with its count", () => {
+    const onSelect = vi.fn();
+    render(<Header session={base} onOpenSettings={() => {}} surface="activity" changeCount={2} onSelectSurface={onSelect} />);
+    const toggle = screen.getByRole("button", { name: /Changes/ });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.textContent).toContain("2");
+    fireEvent.click(toggle);
+    expect(onSelect).toHaveBeenCalledWith("changes");
   });
 });
 
@@ -209,6 +218,27 @@ describe("Composer", () => {
       />
     );
   }
+
+  it("turns the send button into Stop while the task runs", () => {
+    const onCancel = vi.fn();
+    const { rerender } = renderComposer({ busy: true, onCancel });
+    fireEvent.click(screen.getByRole("button", { name: /Stop the task/ }));
+    expect(onCancel).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Send/ })).toBeNull();
+
+    rerender(
+      <Composer text="go" mode="AUTO" autonomy="ask" modelId="m1" providers={providers} busy={false} onText={() => {}} onMode={() => {}} onAutonomy={() => {}} onModel={() => {}} onSubmit={() => {}} onCancel={onCancel} />
+    );
+    expect(screen.queryByRole("button", { name: /Stop the task/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Send/ }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("cycles whether COMU asks before edits with Shift+Tab", () => {
+    const onAutonomy = vi.fn();
+    renderComposer({ autonomy: "ask", onAutonomy });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), { key: "Tab", shiftKey: true });
+    expect(onAutonomy).toHaveBeenCalledWith("auto");
+  });
 
   it("has one input and three labelled controls in a single row", () => {
     renderComposer();
@@ -409,5 +439,53 @@ describe("ActivityStream", () => {
       <ActivityStream entries={state.activity} elidedCount={0} expandedIds={[]} onToggle={() => {}} status="running" />
     );
     expect(screen.getByRole("log", { name: "Activity" }).getAttribute("aria-busy")).toBe("true");
+  });
+});
+
+describe("Rewinding a turn from the thread", () => {
+  const rows = (state: SessionState) => threadEntries(state);
+  const changed = () =>
+    stateFrom([
+      ev("turn.started", { turnId: "turn-t1", prompt: "add a rate limiter" }),
+      ev("task.started"),
+      ev("change.created", { path: "src/auth/login.ts", operation: "MODIFY", additions: 3, deletions: 1 }),
+      ev("task.completed", { finalText: "Added it.", verification: "PASSED" })
+    ]);
+
+  function renderThread(state: SessionState, onRewind = vi.fn()) {
+    render(<ActivityStream entries={rows(state)} elidedCount={0} expandedIds={[]} onToggle={() => {}} status={state.status} onRewind={onRewind} />);
+    return onRewind;
+  }
+
+  it("offers to rewind the code to before a finished turn that changed files", () => {
+    const onRewind = renderThread(changed());
+    fireEvent.click(screen.getByRole("button", { name: /Rewind code to here/ }));
+    expect(onRewind).toHaveBeenCalledWith("t1");
+  });
+
+  it("does not offer it while the turn is still running, or for a turn that changed nothing", () => {
+    renderThread(stateFrom([ev("turn.started", { turnId: "turn-t1", prompt: "go" }), ev("task.started"), ev("change.created", { path: "a.ts", operation: "MODIFY" })]));
+    expect(screen.queryByRole("button", { name: /Rewind code to here/ })).toBeNull();
+    cleanup();
+    renderThread(stateFrom([ev("turn.started", { turnId: "turn-t1", prompt: "explain" }), ev("task.started"), ev("task.completed", { finalText: "It is a router." })]));
+    expect(screen.queryByRole("button", { name: /Rewind code to here/ })).toBeNull();
+  });
+
+  it("says the code was rewound, and stops offering it, once undone", () => {
+    const undone = reduceEvent(changed(), ev("turn.undone", { turnId: "turn-t1", files: [{ path: "src/auth/login.ts", action: "restored" }] }));
+    renderThread(undone);
+    expect(screen.queryByRole("button", { name: /Rewind code to here/ })).toBeNull();
+    expect(screen.getByText(/Code rewound to before this turn: 1 file restored/)).toBeTruthy();
+  });
+
+  it("draws a tool call as its action and its subject, with the result beneath", () => {
+    const state = changed();
+    const { container } = render(
+      <ActivityStream entries={rows(state)} elidedCount={0} expandedIds={[]} onToggle={() => {}} status={state.status} />
+    );
+    const edit = [...container.querySelectorAll('[data-status="completed"]')].find(el => el.textContent?.includes("login.ts"));
+    expect(edit?.querySelector("code")?.textContent).toBe("login.ts");
+    expect(edit?.textContent).toContain("Edited");
+    expect(edit?.textContent).toContain("+3");
   });
 });

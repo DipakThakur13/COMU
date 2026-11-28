@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { InteractionResponse } from "@comu/protocol";
 import type { ApprovalView } from "@comu/ui-state";
 import { Button, Icon } from "../primitives/index.js";
@@ -22,6 +22,21 @@ function scopeShortLabel(key: string): string {
   return key;
 }
 
+/** The option as it is read: "Yes, and don't ask again for this file". */
+function scopeOptionLabel(key: string): string {
+  if (key === "writes:*" || key === "dir:/") return "Yes, and allow every write";
+  return `Yes, and don't ask again for ${scopeShortLabel(key)}`;
+}
+
+const baseName = (path: string) => path.split("/").pop() || path;
+
+/** Breadth is visible weight: the narrowest grant reads plainly, a wider one quieter, the widest warns. */
+const WEIGHT_CLASS: Record<ScopeWeight, string> = {
+  primary: styles.optionNarrow,
+  secondary: styles.optionWide,
+  confirm: styles.optionBroad
+};
+
 function secondsLeft(expiresAt: string, now: number): number {
   const deadline = Date.parse(expiresAt);
   if (!Number.isFinite(deadline)) return Number.POSITIVE_INFINITY;
@@ -41,19 +56,21 @@ export interface ApprovalCardProps {
 }
 
 /**
- * The centrepiece: a decision a person can actually make.
+ * A decision a person can actually make, as a question with numbered answers.
  *
  * Shows the change that will land, not the fact that a tool wants to run. Safety properties are
  * deliberate, not incidental:
- *  - focus lands on the card itself, never on Approve, so a stray Enter approves nothing
- *  - Deny is always present and always reachable, and says what denying does
- *  - the broadest grant ("all writes") asks a second time; the narrowest is the obvious button
+ *  - focus lands on the card itself, never on Yes, so a stray Enter approves nothing; the arrow
+ *    keys move between the answers and Esc answers No
+ *  - No is always present and always reachable, and the card says what saying no does
+ *  - the broadest grant ("every write") asks a second time; the narrowest is the next after Yes
  *  - every grant shows the exact session scope key it will create
  *  - expiry is stated in words, because a silent timeout that denies would be baffling
  *  - a push is marked as unconditional and offers no session grant at all
  */
 export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const [confirming, setConfirming] = useState<string>();
 
@@ -77,6 +94,48 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
   useEffect(() => setConfirming(undefined), [approval.interactionId]);
 
   const scopes = payload?.scopes ?? [];
+  const deny = () => onRespond({ type: "DENY" });
+
+  const kindLabel = isPush
+    ? "Push approval required"
+    : payload?.file
+      ? payload.file.operation === "CREATE"
+        ? "Create file"
+        : "Edit file"
+      : payload?.command
+        ? "Run command"
+        : "Approval required";
+
+  const question = isPush
+    ? "Push these commits to the remote?"
+    : payload?.file
+      ? payload.file.operation === "CREATE"
+        ? `Create ${baseName(payload.file.path)}?`
+        : `Make this edit to ${baseName(payload.file.path)}?`
+      : payload?.command
+        ? "Run this command?"
+        : (payload?.summary ?? approval.title);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      // Answering no is always safe, so the key that dismisses things answers it.
+      event.preventDefault();
+      event.stopPropagation();
+      if (confirming) setConfirming(undefined);
+      else deny();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const options = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    if (options.length === 0) return;
+    event.preventDefault();
+    const at = options.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "ArrowDown" ? (at + 1) % options.length : at <= 0 ? options.length - 1 : at - 1;
+    options[next].focus();
+  };
+
+  let number = 0;
+  const num = () => <span className={styles.num} aria-hidden="true">{++number}</span>;
 
   return (
     <div
@@ -84,11 +143,12 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
       className={`${styles.card} ${isPush ? styles.pushCard : ""}`}
       tabIndex={-1}
       role="group"
-      aria-labelledby={`approval-title-${approval.interactionId}`}
+      aria-label={payload?.summary ?? approval.title}
+      onKeyDown={onKeyDown}
     >
       <div className={styles.head}>
-        <Icon name={isPush ? "git" : "approval"} size={13} className={styles.headIcon} />
-        <p className={styles.kind}>{isPush ? "Push approval required" : "Approval required"}</p>
+        <Icon name={isPush ? "git" : payload?.command ? "terminal" : "approval"} size={12} className={styles.headIcon} />
+        <p className={styles.kind}>{kindLabel}</p>
         {Number.isFinite(remaining) ? (
           <span className={`${styles.countdown} ${urgent ? styles.countdownUrgent : ""}`} role="timer" aria-live="off">
             {expired ? "expired" : formatCountdown(remaining)}
@@ -97,7 +157,7 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
       </div>
 
       <p className={styles.title} id={`approval-title-${approval.interactionId}`}>
-        {payload?.summary ?? approval.title}
+        {question}
       </p>
 
       {isPush ? (
@@ -131,7 +191,7 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
       {payload?.command ? (
         <div className={styles.commandBlock}>
           <p className={styles.path}>
-            <Icon name="terminal" size={12} />
+            <Icon name="folder" size={12} />
             <span className={styles.pathText}>{payload.command.cwd}</span>
           </p>
           <ol className={styles.argv} aria-label="Command and arguments">
@@ -153,74 +213,72 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
         <pre className={styles.details}>{JSON.stringify(payload.details, null, 2)}</pre>
       ) : null}
 
-      <div className={styles.actions}>
-        <Button variant="primary" icon="check" onClick={() => onRespond({ type: "APPROVE" })} disabled={expired}>
-          Approve once
-        </Button>
-        <Button variant="danger" icon="close" onClick={() => onRespond({ type: "DENY" })}>
-          Deny
-        </Button>
-      </div>
+      <ol ref={listRef} className={styles.options} aria-label="Your answer">
+        <li>
+          <button type="button" className={`${styles.option} ${styles.optionYes}`} disabled={expired} onClick={() => onRespond({ type: "APPROVE" })}>
+            {num()}
+            <span className={styles.optionLabel}>Yes</span>
+          </button>
+        </li>
+
+        {scopes.map(scope => {
+          const weight = weighScope(scope.key);
+          if (confirming === scope.key) {
+            return (
+              <li key={scope.key}>
+                <div className={styles.confirmRow} role="group" aria-label={`Confirm ${scopeShortLabel(scope.key)}`}>
+                  <span className={styles.confirmText}>Allow every write for the rest of this task, without asking?</span>
+                  <Button variant="danger" small onClick={() => onRespond({ type: "APPROVE_SESSION", scopeKey: scope.key })} disabled={expired}>
+                    Yes, allow all writes
+                  </Button>
+                  <Button variant="ghost" small onClick={() => setConfirming(undefined)}>
+                    Cancel
+                  </Button>
+                </div>
+              </li>
+            );
+          }
+          return (
+            <li key={scope.key}>
+              <button
+                type="button"
+                className={`${styles.option} ${WEIGHT_CLASS[weight]}`}
+                disabled={expired}
+                onClick={() => (weight === "confirm" ? setConfirming(scope.key) : onRespond({ type: "APPROVE_SESSION", scopeKey: scope.key }))}
+              >
+                {num()}
+                <span className={styles.optionLabel}>
+                  {weight === "confirm" ? <Icon name="warning" size={11} /> : null}
+                  <span>{scopeOptionLabel(scope.key)}</span>
+                </span>
+                <code className={styles.scopeKey} title="The session grant this creates">
+                  {scope.key}
+                </code>
+              </button>
+            </li>
+          );
+        })}
+
+        <li>
+          <button type="button" className={`${styles.option} ${styles.optionNo}`} onClick={deny}>
+            {num()}
+            <span className={styles.optionLabel}>No</span>
+            <kbd className={styles.key} aria-hidden="true">
+              Esc
+            </kbd>
+          </button>
+        </li>
+      </ol>
 
       <p className={styles.denyNote}>
         Denying is safe: the agent is told and can try another approach.{" "}
+        {scopes.length > 0 ? "“Don't ask again” lasts for the rest of this task. " : null}
         {Number.isFinite(remaining)
           ? expired
             ? "This request expired, which counts as denied."
             : "If nothing is decided before the timer runs out, it counts as denied."
           : null}
       </p>
-
-      {scopes.length > 0 ? (
-        <div className={styles.scopes}>
-          <p className={styles.scopesTitle}>Or approve without asking again for the rest of this task</p>
-          {scopes.map(scope => {
-            const weight = weighScope(scope.key);
-            const isConfirming = confirming === scope.key;
-            return (
-              <div key={scope.key} className={styles.scopeRow}>
-                {isConfirming ? (
-                  <div className={styles.confirmRow} role="group" aria-label={`Confirm ${scopeShortLabel(scope.key)}`}>
-                    <span className={styles.confirmText}>
-                      Allow every write for the rest of this task, without asking?
-                    </span>
-                    <Button
-                      variant="danger"
-                      small
-                      onClick={() => onRespond({ type: "APPROVE_SESSION", scopeKey: scope.key })}
-                      disabled={expired}
-                    >
-                      Yes, allow all writes
-                    </Button>
-                    <Button variant="ghost" small onClick={() => setConfirming(undefined)}>
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className={`${styles.scopeButton} ${styles[weight]}`}
-                    disabled={expired}
-                    onClick={() =>
-                      weight === "confirm"
-                        ? setConfirming(scope.key)
-                        : onRespond({ type: "APPROVE_SESSION", scopeKey: scope.key })
-                    }
-                  >
-                    <span className={styles.scopeLabel}>
-                      {weight === "confirm" ? <Icon name="warning" size={11} /> : null}
-                      Approve {scopeShortLabel(scope.key)}
-                    </span>
-                    <code className={styles.scopeKey} title="The session grant this creates">
-                      {scope.key}
-                    </code>
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
     </div>
   );
 }

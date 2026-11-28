@@ -92,7 +92,14 @@ export interface ActivityItem {
   toolCategory?: ToolCategory;
   level: ActivityLevel;
   status: ActivityStatus;
+  /** The whole row as a sentence, which is also its accessible name. */
   title: string;
+  /**
+   * The row as action and subject, for a row drawn as "Read src/a.ts" with the subject in the code
+   * face. Set where the row is built, from typed fields; never recovered by splitting the title.
+   */
+  verb?: string;
+  subject?: string;
   shortDescription?: string;
   /**
    * The row's one measurement, shown right-aligned: "+12 −3", "2 failed", "18 matches".

@@ -21,7 +21,7 @@ export const GLYPHS = {
   warning: `<path d="M8 1.75 14.5 13.75h-13z"/><path d="M8 6.25v3"/>${NODE(7.25, 10.75, 1.5)}`,
   info: `<circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4.25"/>${NODE(7.25, 4.25, 1.5)}`,
   sync: `<path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5"/>${NODE(1, 6.5)}`,
-  dot: NODE(5, 5, 6),
+  dot: `<circle cx="8" cy="8" r="3.5" fill="currentColor" stroke="none"/>`,
 
   // ── Navigation ─────────────────────────────────────────────────────────
   chevronRight: `<path d="M6 3.5 10.5 8 6 12.5"/>`,
@@ -41,6 +41,10 @@ export const GLYPHS = {
   // ── The loop ───────────────────────────────────────────────────────────
   plan: `${NODE(2, 3, 2)}<path d="M6.5 4H14"/>${NODE(2, 7, 2)}<path d="M6.5 8H14"/><path d="M2.75 11.75h.5v.5h-.5z"/><path d="M6.5 12H11"/>`,
   verification: `<path d="M1.75 1.75h12.5v12.5H1.75z"/><path d="M4.75 8.25 7 10.5l4.25-4.75"/>`,
+  // To-do boxes: pending, and in progress (a block where the tick will go).
+  todo: `<rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5"/>`,
+  todoActive: `<rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5"/><rect x="5.5" y="5.5" width="5" height="5" rx="0.5" fill="currentColor" stroke="none"/>`,
+  todoDone: `<rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5"/><path d="M5 8.25 7.1 10.25 11 5.75"/>`,
   diagnosis: `<path d="M1 8.5h3.5l2-5 3 9 2-4H15"/>`,
   repair: `<path d="M1.75 10.5 10.5 1.75l3.75 3.75-8.75 8.75z"/>${NODE(6.5, 6.5)}`,
   worker: `<path d="M2 2h4.5v4.5H2zM9.5 9.5H14V14H9.5z"/><path d="M4.25 6.5v5.25H9.5"/>`,
@@ -51,6 +55,7 @@ export const GLYPHS = {
   // ── Controls ───────────────────────────────────────────────────────────
   stop: `<rect x="3" y="3" width="10" height="10" fill="currentColor" stroke="none"/>`,
   send: `<path d="M2.5 8H13M9 4l4 4-4 4"/>`,
+  arrowUp: `<path d="M8 13.5V3M3.75 7.25 8 3l4.25 4.25"/>`,
   settings: `<path d="M2 4h12M2 8h12M2 12h12"/>${NODE(9, 2.5)}${NODE(3.5, 6.5)}${NODE(7, 10.5)}`,
 
   // ── COMU itself: the mark, fitted to 16 ───────────────────────────────

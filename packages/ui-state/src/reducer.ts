@@ -229,24 +229,66 @@ export function restoreThread(state: SessionState, turns: TurnView[]): SessionSt
 export function threadEntries(state: SessionState): ActivityEntry[] {
   const out: ActivityEntry[] = [];
   for (const turn of state.turns) {
-    out.push(userMessageRow(turn.turnId, turn.prompt, turn.startedAt));
+    out.push(
+      userMessageRow(turn.turnId, turn.prompt, turn.startedAt, {
+        taskId: turn.taskId,
+        changed: turn.activity.some(isChangeRow),
+        ended: true,
+        undone: turn.undone
+      })
+    );
     out.push(...turn.activity);
   }
   if (state.prompt) {
-    out.push(userMessageRow(state.turnId ?? `turn-${state.taskId ?? "live"}`, state.prompt, state.live?.startedAt));
+    const ended = state.status === "completed" || state.status === "failed" || state.status === "cancelled";
+    out.push(
+      userMessageRow(state.turnId ?? `turn-${state.taskId ?? "live"}`, state.prompt, state.live?.startedAt, {
+        taskId: state.taskId,
+        changed: state.changes.length > 0 || state.activity.some(isChangeRow),
+        ended,
+        undone: state.undone
+      })
+    );
   }
   out.push(...state.activity);
   return out;
 }
 
-function userMessageRow(turnId: string, prompt: string, timestamp?: string): ActivityItem {
+/** A row recording a file the turn changed (change.created). */
+function isChangeRow(entry: ActivityEntry): boolean {
+  return entry.category === "TOOL_ACTIVITY" && (entry.toolCategory === "Edit" || entry.toolCategory === "Create") && entry.status === "completed";
+}
+
+/**
+ * What the user said, opening a turn, and whether the code can be rewound to before it: the turn
+ * has ended, changed files, and has not been undone already. Whether the runtime can prove the
+ * rewind safe is its own question, answered when it is asked.
+ */
+export interface UserTurnDetails {
+  taskId?: string;
+  canRewind: boolean;
+  undone?: TurnUndoView;
+}
+
+function userMessageRow(
+  turnId: string,
+  prompt: string,
+  timestamp: string | undefined,
+  turn: { taskId?: string; changed: boolean; ended: boolean; undone?: TurnUndoView }
+): ActivityItem {
+  const details: UserTurnDetails = {
+    ...(turn.taskId ? { taskId: turn.taskId } : {}),
+    canRewind: !!turn.taskId && turn.changed && turn.ended && !turn.undone,
+    ...(turn.undone ? { undone: turn.undone } : {})
+  };
   return {
     id: `${turnId}/user`,
     category: "USER_MESSAGE",
     level: "outcome",
     status: "completed",
     title: prompt,
-    timestamp: timestamp ?? ""
+    timestamp: timestamp ?? "",
+    details: details as unknown as Record<string, unknown>
   };
 }
 
