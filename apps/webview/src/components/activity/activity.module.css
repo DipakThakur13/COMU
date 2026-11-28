@@ -28,6 +28,19 @@
   width: 100%;
 }
 
+/*
+ * The element the virtualizer measures, one per row. It must occupy exactly the space it measures.
+ *
+ * Without its own formatting context, a row's vertical margin (the space above a user message, the
+ * inset around an outcome) collapses through this wrapper. It still moves the rows in the window,
+ * but it is outside the box that offsetHeight and ResizeObserver report, so the canvas was short by
+ * every such margin and the streaming reply after it was drawn over the last rows. A row's footprint
+ * also cannot depend on its neighbour, which in a virtualised list may not be rendered at all.
+ */
+.virtualItem {
+  display: flow-root;
+}
+
 /* ── Row ────────────────────────────────────────────────────────── */
 /*
  * Three levels, three densities. Vertical space is the scarcest resource in a 350px panel, so

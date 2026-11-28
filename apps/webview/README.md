@@ -96,6 +96,10 @@ Baselines are per-platform, because system font rendering differs. Playwright na
 OS suffix, so a new platform runs `test:visual:update` once and commits its own set. The committed
 baselines are `win32`.
 
-Alongside the screenshots, the suite asserts three invariants that a picture alone would not catch:
+Alongside the screenshots, the suite asserts invariants that a picture alone would not catch:
 nothing pushes the layout wider than 280 pixels, no label or control is allowed to break mid-word,
-and no debug bar is present.
+no debug bar is present, and no row of the activity stream is drawn over another. The last is
+checked across themes and widths, with events delivered at once and over time, and after a group is
+expanded and collapsed. It asserts the cause as well as the symptom: the virtualised canvas must end
+exactly where the rows it lays out end, because anything that follows the list is placed by the
+canvas. A baseline recorded while that was wrong records the overlap as correct, as `running` did.

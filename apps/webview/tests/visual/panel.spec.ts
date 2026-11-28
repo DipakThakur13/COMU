@@ -57,14 +57,14 @@ const WIDTHS = [280, 400, 900] as const;
  */
 const FROZEN_NOW = new Date("2026-09-20T10:04:30.000Z");
 
-async function openPanel(page: Page, fixture: string, theme: string, width: number) {
+async function openPanel(page: Page, fixture: string, theme: string, width: number, speed = 0) {
   await page.clock.setFixedTime(FROZEN_NOW);
   const surface = SURFACE[fixture as (typeof FIXTURES)[number]];
   // speed=0 delivers the whole fixture at once: no paced replay, nothing in flight.
   const settings = SETTINGS.has(fixture) ? "&settings=1" : "";
   const drawer = DRAWER[fixture as (typeof FIXTURES)[number]];
   const fixtureId = SETTINGS.has(fixture) ? "idle" : drawer ? "drawer" : fixture;
-  await page.goto(`/?fixture=${fixtureId}&theme=${theme}&width=${width}&speed=0${surface ? `&surface=${surface}` : ""}${drawer ? `&drawer=${drawer}` : ""}${settings}`);
+  await page.goto(`/?fixture=${fixtureId}&theme=${theme}&width=${width}&speed=${speed}${surface ? `&surface=${surface}` : ""}${drawer ? `&drawer=${drawer}` : ""}${settings}`);
   await page.waitForSelector("body[data-comu-harness-settled='1']");
   await page.waitForFunction(() => document.fonts.status === "loaded");
   const frame = page.locator("#comu-harness-frame");
@@ -85,7 +85,98 @@ for (const theme of THEMES) {
   }
 }
 
+/**
+ * Every way the activity stream has drawn one row on top of another, as readable lines.
+ *
+ * The stream is virtualised: its rows flow inside one window, translated to the first rendered
+ * row's offset, and the canvas around that window is as tall as the virtualizer believes the rows
+ * are. Whatever follows the canvas in the scroller, the streaming reply, is placed by that belief
+ * rather than by the rows. So a row the virtualizer measured wrong does not move its neighbours
+ * inside the window; it moves the end of the canvas, and the next thing drawn lands on top of the
+ * last rows. Both halves are checked: the symptom (consecutive boxes intersect) and the cause (the
+ * canvas does not end where the rows it lays out end).
+ *
+ * Half a pixel absorbs layout snapping and nothing a person could see.
+ */
+async function rowStackingProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const EPSILON = 0.5;
+    const log = document.querySelector<HTMLElement>("#comu-harness-frame [role='log']");
+    const items = log ? [...log.querySelectorAll<HTMLElement>("[data-index]")] : [];
+    if (!log || items.length === 0) return ["the activity stream rendered no rows"];
+
+    const windowEl = items[0].parentElement as HTMLElement;
+    const canvas = windowEl.parentElement as HTMLElement;
+    const describe = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    const round = (n: number) => Math.round(n * 10) / 10;
+    // What is drawn is the row inside each measured item, then whatever follows the list.
+    const rows = [
+      ...items.map(item => ({ el: item.firstElementChild ?? item, label: `row ${item.dataset.index} "${describe(item)}"` })),
+      ...[...log.children].filter(el => el !== canvas).map(el => ({ el, label: `"${describe(el)}" after the list` }))
+    ].map(({ el, label }) => {
+      const rect = el.getBoundingClientRect();
+      return { label, top: rect.top, bottom: rect.bottom };
+    });
+
+    const problems: string[] = [];
+    for (let i = 1; i < rows.length; i += 1) {
+      const above = rows[i - 1];
+      const below = rows[i];
+      if (below.top < above.bottom - EPSILON) {
+        problems.push(`${below.label} starts at ${round(below.top)}, inside ${above.label}, which ends at ${round(above.bottom)}`);
+      }
+    }
+
+    // Every fixture here follows the tail, so the last entry is in the window and the window must end
+    // exactly where the canvas does. Anything else means the sizes the canvas was built from are wrong.
+    if (log.scrollHeight - log.scrollTop - log.clientHeight >= 1) {
+      problems.push(`the stream is not following the tail (scrollTop ${log.scrollTop} of ${log.scrollHeight - log.clientHeight})`);
+    } else {
+      const canvasBottom = canvas.getBoundingClientRect().bottom;
+      const rowsBottom = windowEl.getBoundingClientRect().bottom;
+      if (Math.abs(canvasBottom - rowsBottom) > EPSILON) {
+        problems.push(`the canvas ends at ${round(canvasBottom)} but its rows end at ${round(rowsBottom)}`);
+      }
+    }
+    return problems;
+  });
+}
+
+/** Fixtures whose stream holds enough kinds of row, user, routine, grouped, message and outcome, to stack. */
+const STACKED = ["running", "completed", "long", "thread"] as const;
+
 test.describe("layout invariants", () => {
+  for (const theme of THEMES) {
+    for (const width of WIDTHS) {
+      for (const fixture of STACKED) {
+        test(`${fixture} draws no row over another (${theme} @ ${width}px)`, async ({ page }) => {
+          await openPanel(page, fixture, theme, width);
+          expect(await rowStackingProblems(page)).toEqual([]);
+        });
+      }
+    }
+  }
+
+  // How the panel really receives a task: a burst, then events one at a time. Each arrival
+  // re-renders rows that were measured on an earlier pass, which a single delivery never does.
+  for (const fixture of STACKED) {
+    test(`${fixture} draws no row over another when its events arrive over time`, async ({ page }) => {
+      await openPanel(page, fixture, "dark", 400, 40);
+      expect(await rowStackingProblems(page)).toEqual([]);
+    });
+  }
+
+  test("expanding and collapsing a group moves the rows after it rather than drawing under them", async ({ page }) => {
+    await openPanel(page, "running", "dark", 400);
+    const group = page.locator("#comu-harness-frame [role='log'] button", { hasText: "Read 3 files" });
+    await group.click();
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(() => rowStackingProblems(page)).toEqual([]);
+    await group.click();
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(() => rowStackingProblems(page)).toEqual([]);
+  });
+
   for (const fixture of FIXTURES) {
     test(`${fixture} never scrolls horizontally at 280px`, async ({ page }) => {
       await openPanel(page, fixture, "dark", 280);
