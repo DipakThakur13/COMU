@@ -25,6 +25,8 @@ export interface RunCommand {
   sandbox?: "auto" | "required" | "off";
   /** Let sandboxed commands reach the network. */
   sandboxNetwork?: boolean;
+  /** Start no MCP servers. */
+  noMcp?: boolean;
 }
 
 export interface UndoCommand {
@@ -41,7 +43,13 @@ export interface ModelsCommand {
   json: boolean;
 }
 
-export type Command = RunCommand | UndoCommand | ModelsCommand | { command: "help"; topic?: string } | { command: "version" };
+export interface McpCommand {
+  command: "mcp";
+  cwd?: string;
+  json: boolean;
+}
+
+export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | { command: "help"; topic?: string } | { command: "version" };
 
 export class UsageError extends Error {}
 
@@ -93,7 +101,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   };
 
   if (command === "run") {
-    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens", "--sandbox", "--sandbox-network"]);
+    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]);
     const modeName = (str("--mode") ?? "auto").toLowerCase();
     const mode = MODES[modeName];
     if (!mode) throw new UsageError(`--mode must be one of ${Object.keys(MODES).join(", ")} (got "${modeName}").`);
@@ -123,7 +131,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       ...(maxSteps !== undefined ? { maxSteps } : {}),
       ...(mapTokens !== undefined ? { mapTokens } : {}),
       ...(sandbox !== undefined ? { sandbox: sandbox as RunCommand["sandbox"] } : {}),
-      ...(bool("--sandbox-network") ? { sandboxNetwork: true } : {})
+      ...(bool("--sandbox-network") ? { sandboxNetwork: true } : {}),
+      ...(bool("--no-mcp") ? { noMcp: true } : {})
     };
   }
 
@@ -145,6 +154,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     return { command: "models", json: bool("--json") };
   }
 
+  if (command === "mcp") {
+    known(["--cwd", "-C", "--json"]);
+    if (positional.length > 0) throw new UsageError(`"comu mcp" takes no arguments (got "${positional.join(" ")}").`);
+    return { command: "mcp", cwd: str("--cwd", "-C"), json: bool("--json") };
+  }
+
   throw new UsageError(`Unknown command "${command}". Run "comu help".`);
 }
 
@@ -155,6 +170,7 @@ Usage:
   comu run [options] <prompt>   Run one task in the current folder
   comu undo [options]           Put back every file the last turn changed
   comu models                   List the models COMU can use
+  comu mcp                      List the MCP servers a run here would start
   comu help [command]           Help for a command
 
 Keys come from the environment: NVIDIA_API_KEY, OPENAI_API_KEY (with OPENAI_BASE_URL for any
@@ -177,6 +193,7 @@ Runs from here and from VS Code share one session per folder: each continues the
                           only in the sandbox. off: unconfined. In the sandbox only the workspace is
                           writable, credentials are hidden, and there is no network.
       --sandbox-network   Let sandboxed commands reach the network.
+      --no-mcp            Start no MCP servers.
 
 The prompt can also be piped in: echo "fix the failing test" | comu run -m <model>
 
@@ -194,5 +211,14 @@ reason, if any file cannot be proven safe to put back; nothing is changed then.
       --json        Print the result as JSON.`,
   models: `comu models [--json]
 
-Lists the providers COMU knows, whether each is usable here, and their models.`
+Lists the providers COMU knows, whether each is usable here, and their models.`,
+  mcp: `comu mcp [-C <dir>] [--json]
+
+Lists the MCP servers a run in this folder would consider, and whether each starts.
+
+  Yours start: ~/.config/comu/mcp.json ("mcpServers", as in .mcp.json), and comu.mcp.servers in
+  VS Code's user settings.
+  The workspace's (.mcp.json, .vscode/mcp.json, .vscode/settings.json) start only once approved:
+  "comu run" asks once, in a terminal, and remembers the exact definition.
+  Stdio servers run in the sandbox where there is one; one of yours may set "sandbox": false.`
 };

@@ -1,7 +1,7 @@
 import * as readline from "node:readline";
 import { HELP, parseArgs, UsageError } from "./args.js";
 import { Paint, useColor } from "./render.js";
-import { CliDeps, EXIT, modelsCommand, runCommand, undoCommand } from "./run.js";
+import { CliDeps, EXIT, mcpCommand, modelsCommand, runCommand, undoCommand } from "./run.js";
 
 declare const __COMU_VERSION__: string | undefined;
 const VERSION = typeof __COMU_VERSION__ === "string" ? __COMU_VERSION__ : "0.3.1";
@@ -80,6 +80,8 @@ async function main(): Promise<number> {
       return undoCommand(command, deps);
     case "models":
       return modelsCommand(command, deps);
+    case "mcp":
+      return mcpCommand(command, deps);
   }
 }
 

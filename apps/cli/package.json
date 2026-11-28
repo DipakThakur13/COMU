@@ -13,7 +13,9 @@
   },
   "dependencies": {
     "@comu/agent-runtime": "workspace:*",
+    "@comu/mcp-config": "workspace:*",
     "@comu/protocol": "workspace:*",
+    "@comu/session-store": "workspace:*",
     "@comu/tool-mcp": "workspace:*",
     "@comu/ui-state": "workspace:*"
   }

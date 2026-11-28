@@ -129,9 +129,15 @@ importers:
       '@comu/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
+      '@comu/mcp-config':
+        specifier: workspace:*
+        version: link:../../packages/mcp-config
       '@comu/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@comu/session-store':
+        specifier: workspace:*
+        version: link:../../packages/session-store
       '@comu/tool-mcp':
         specifier: workspace:*
         version: link:../../tools/mcp

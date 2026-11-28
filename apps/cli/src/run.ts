@@ -3,7 +3,10 @@ import { existsSync, statSync } from "node:fs";
 import type { AgentEvent, InteractionRequest, InteractionResponse, ProviderConfig } from "@comu/protocol";
 import type { McpManager } from "@comu/tool-mcp";
 import { createRuntimeApp, generateRuntimeToken, startRuntimeServer } from "@comu/agent-runtime";
-import type { ModelsCommand, RunCommand, UndoCommand } from "./args.js";
+import { defaultBaseDir } from "@comu/session-store";
+import type { McpCommand, ModelsCommand, RunCommand, UndoCommand } from "./args.js";
+import { McpApprovals, describeStatus, planMcp, readMcpSources, userConfigFile } from "./mcp.js";
+import { describeDeclared, partition, trustKey } from "@comu/mcp-config";
 import { HumanRenderer, Paint, Sink, describeApproval, scopeAnswer } from "./render.js";
 
 /**
@@ -30,7 +33,11 @@ export interface CliDeps {
   onInterrupt?: (handler: () => void) => () => void;
   /** Builds the runtime. Tests inject providers through this. */
   createApp?: (token: string) => ReturnType<typeof createRuntimeApp>;
+  /** COMU's data folder, where MCP approvals are remembered. Defaults beside the sessions. */
+  dataDir?: string;
 }
+
+const dataDirOf = (deps: CliDeps) => deps.dataDir ?? path.dirname(defaultBaseDir());
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, interrupted: 130 } as const;
 
@@ -130,6 +137,24 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
   try {
     const config = providerConfigFrom(deps.env);
     if (config) await runtime.request("/v1/config", "POST", { providers: config });
+
+    // MCP servers: yours, and the workspace's you have approved (asked here once, in a terminal).
+    if (!cmd.noMcp) {
+      const plan = await planMcp(readMcpSources(root, deps.env), McpApprovals.in(dataDirOf(deps)), {
+        interactive: deps.interactive && !cmd.json,
+        ask: deps.ask,
+        sink,
+        paint
+      });
+      for (const note of plan.notes) sink.err(`${paint.yellow("comu:")} ${note}
+`);
+      if (plan.run.length > 0) {
+        const configured = await runtime.request("/v1/config/mcp", "POST", { servers: plan.run, sandbox: { mode: cmd.sandbox ?? "auto" }, workspaceRoots: [root] });
+        const statuses = (configured.body?.servers ?? []) as Array<import("@comu/protocol").McpServerStatus>;
+        if (cmd.json) sink.out(`${JSON.stringify({ type: "comu.mcp", servers: statuses })}\n`);
+        else for (const s of statuses) (s.status === "failed" ? sink.err : sink.out)(describeStatus(s, paint));
+      }
+    }
 
     const created = await runtime.request("/v1/tasks", "POST", {
       prompt,
@@ -354,4 +379,42 @@ export async function modelsCommand(cmd: ModelsCommand, deps: CliDeps): Promise<
   } finally {
     await runtime.close();
   }
+}
+
+/** `comu mcp`: every server a run here would consider, whose it is, and whether it would start. */
+export async function mcpCommand(cmd: McpCommand, deps: CliDeps): Promise<number> {
+  const { sink, paint } = deps;
+  const root = workspaceOf(deps, cmd.cwd);
+  if (!root) {
+    sink.err(`${paint.red("comu:")} ${cmd.cwd ?? deps.cwd} is not a folder.\n`);
+    return EXIT.usage;
+  }
+  const sources = readMcpSources(root, deps.env);
+  const approvals = McpApprovals.in(dataDirOf(deps));
+  const decisions = approvals.read();
+  const decided = partition(sources.servers, decisions, sources.roots, true);
+  const rows = sources.servers.map(server => {
+    const blocked = decided.blocked.find(b => b.server === server);
+    const state =
+      server.scope === "user"
+        ? "yours: starts"
+        : decisions[trustKey(sources.roots.get(server) ?? "", server)] === "allow"
+          ? "approved: starts"
+          : blocked
+            ? `not started: ${blocked.reason}`
+            : "waiting for your approval (run comu in a terminal)";
+    return { name: server.name, scope: server.scope, source: server.source, state, runs: describeDeclared(server) };
+  });
+  if (cmd.json) {
+    sink.out(`${JSON.stringify({ servers: rows, problems: sources.problems, userConfig: userConfigFile(deps.env) })}\n`);
+    return EXIT.ok;
+  }
+  if (rows.length === 0) {
+    sink.out(`No MCP servers. Add yours to ${userConfigFile(deps.env)} (as in .mcp.json), or to comu.mcp.servers in VS Code's user settings.\n`);
+  }
+  for (const r of rows) {
+    sink.out(`${r.state.startsWith("not") ? paint.red("●") : r.state.startsWith("waiting") ? paint.blue("●") : paint.signal("●")} ${paint.bold(r.name)} ${paint.dim(`· ${r.source} · ${r.state}`)}\n  ${paint.dim(r.runs)}\n`);
+  }
+  for (const problem of sources.problems) sink.err(`${paint.yellow("comu:")} ${problem}\n`);
+  return EXIT.ok;
 }
