@@ -309,7 +309,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 mode: mode || 'AUTO',
                 autonomy: effectiveAutonomy,
                 workspace: workspaceCtx,
-                editor: editorCtx
+                editor: editorCtx,
+                repoMap: { maxTokens: repoMapTokens() }
             });
 
             this.taskRoot = workspaceCtx.rootPath;
@@ -490,4 +491,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
+}
+
+/** The repository map's budget from settings: a whole number from 0 (off) to 16384. */
+function repoMapTokens(): number {
+    const value = vscode.workspace.getConfiguration('comu').get<number>('repoMap.maxTokens', 2048);
+    return Number.isInteger(value) && value >= 0 ? Math.min(value, 16384) : 2048;
 }

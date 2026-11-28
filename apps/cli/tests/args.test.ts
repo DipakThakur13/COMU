@@ -40,6 +40,9 @@ describe("comu's arguments", () => {
     expect(() => parseArgs(["run", "--verbose", "x"])).toThrow(/Unknown option --verbose for "comu run"/);
     expect(() => parseArgs(["deploy"])).toThrow(/Unknown command "deploy"/);
     expect(() => parseArgs(["run", "--max-steps", "0", "x"])).toThrow(/positive whole number/);
+    expect(() => parseArgs(["run", "--map-tokens=-5", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
+    expect(() => parseArgs(["run", "--map-tokens", "lots", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
+    expect((parseArgs(["run", "--map-tokens", "0", "x"]) as any).mapTokens).toBe(0);
     expect(() => parseArgs(["undo", "now"])).toThrow(UsageError);
   });
 

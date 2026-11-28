@@ -137,7 +137,8 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
       mode: cmd.mode,
       autonomy,
       workspace: { rootPath: root },
-      ...(cmd.maxSteps ? { limits: { maxSteps: cmd.maxSteps } } : {})
+      ...(cmd.maxSteps ? { limits: { maxSteps: cmd.maxSteps } } : {}),
+      ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {})
     });
     if (created.status !== 201) return fail(created.body?.message || `The task could not start (HTTP ${created.status}).`);
     const taskId: string = created.body.taskId;

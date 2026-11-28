@@ -19,6 +19,8 @@ export interface RunCommand {
   json: boolean;
   requireVerified: boolean;
   maxSteps?: number;
+  /** The repository map's budget in tokens; 0 turns it off. Absent: the runtime's default. */
+  mapTokens?: number;
 }
 
 export interface UndoCommand {
@@ -60,7 +62,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   const command = args.shift()!;
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps"]);
+  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens"]);
   while (args.length > 0) {
     const arg = args.shift()!;
     if (arg === "--") {
@@ -87,7 +89,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   };
 
   if (command === "run") {
-    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps"]);
+    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens"]);
     const modeName = (str("--mode") ?? "auto").toLowerCase();
     const mode = MODES[modeName];
     if (!mode) throw new UsageError(`--mode must be one of ${Object.keys(MODES).join(", ")} (got "${modeName}").`);
@@ -96,6 +98,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     const maxStepsRaw = str("--max-steps");
     const maxSteps = maxStepsRaw === undefined ? undefined : Number(maxStepsRaw);
     if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps < 1)) throw new UsageError("--max-steps must be a positive whole number.");
+    const mapTokensRaw = str("--map-tokens");
+    const mapTokens = mapTokensRaw === undefined ? undefined : Number(mapTokensRaw);
+    if (mapTokens !== undefined && (!Number.isInteger(mapTokens) || mapTokens < 0 || mapTokens > 16384)) {
+      throw new UsageError("--map-tokens must be a whole number from 0 (no repository map) to 16384.");
+    }
     return {
       command: "run",
       prompt: positional.join(" ").trim(),
@@ -105,7 +112,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       cwd: str("--cwd", "-C"),
       json: bool("--json"),
       requireVerified: bool("--require-verified"),
-      ...(maxSteps !== undefined ? { maxSteps } : {})
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(mapTokens !== undefined ? { mapTokens } : {})
     };
   }
 
@@ -154,6 +162,7 @@ Runs from here and from VS Code share one session per folder: each continues the
       --json              One JSON event per line on stdout, then a result line. For scripts and CI.
       --require-verified  Exit 1 unless COMU's own checks verified the change.
       --max-steps <n>     Stop after n model steps.
+      --map-tokens <n>    Room for the repository map in the first prompt (default 2048; 0 for none).
 
 The prompt can also be piped in: echo "fix the failing test" | comu run -m <model>
 

@@ -134,6 +134,13 @@
           "default": true,
           "description": "After COMU changes a file, wait briefly for VS Code's language services (TypeScript, Pylance, ESLint and others) to report problems in it, and tell the model, so it can fix what it broke before moving on. Problems that were already there are marked as such."
         },
+        "comu.repoMap.maxTokens": {
+          "type": "integer",
+          "default": 2048,
+          "minimum": 0,
+          "maximum": 16384,
+          "markdownDescription": "At the start of each task, COMU gives the model a ranked outline of the repository: the definitions most relevant to the request (and to the file you have open), each with the line it starts at. This is the most that outline may add to the prompt, in tokens; it is also kept to a sixteenth of the model's context window. `0` turns it off."
+        },
         "comu.mcp.servers": {
           "type": "object",
           "default": {},
