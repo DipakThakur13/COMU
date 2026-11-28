@@ -1,5 +1,6 @@
 import type { TaskAutonomy } from "@comu/protocol";
 import type { TurnContext } from "@comu/session-store";
+import { projectRulesSection, type ProjectRulesFile } from "./project_rules.js";
 
 /**
  * The instructions an agent task runs under.
@@ -22,6 +23,8 @@ export interface SystemPromptInput {
   expectedMutation: boolean;
   /** The session this turn continues. Absent on a session's first turn. */
   session?: Pick<TurnContext, "workingState" | "lastChange">;
+  /** Instructions the repository leaves for agents (AGENTS.md and friends), already loaded. */
+  projectRules?: ProjectRulesFile[];
 }
 
 /**
@@ -96,6 +99,9 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
     ].join("\n"),
     "workspace"
   );
+
+  const rules = projectRulesSection(input.projectRules ?? []);
+  if (rules) out.push(rules);
 
   if (input.session) out.push(sessionSection(input.session));
 

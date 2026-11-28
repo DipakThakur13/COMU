@@ -15,6 +15,7 @@ import { MemoryEngine } from "@comu/memory-engine";
 import { SubagentManager } from "./subagent_manager.js";
 import { WorkingSetManager, WorkingSet } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
+import { loadProjectRules } from "./project_rules.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import {
@@ -439,7 +440,8 @@ export class AgentOrchestrator {
         autonomy,
         tools: tools.map(t => t.name),
         expectedMutation: contract.expectedMutation,
-        session: ctx.session
+        session: ctx.session,
+        projectRules: loadProjectRules(ctx.workspaceRoot)
       }),
       ctx.systemPrompt?.trim()
     ]

@@ -12,6 +12,7 @@ import { ProviderCancelledError } from "@comu/shared";
 import { basename } from "path";
 import type { CheckpointEntry, TurnContext } from "@comu/session-store";
 import { sessionHistory, sessionSection } from "./system_prompt.js";
+import { loadProjectRules, projectRulesSection } from "./project_rules.js";
 
 export const CHAT_SYSTEM_PROMPT =
   "You are COMU, an AI software engineer working inside VS Code. " +
@@ -213,6 +214,7 @@ export class AgentKernel {
           prompt: input.userPrompt,
           systemPrompt: [
             `${input.systemPrompt ? input.systemPrompt + "\n\n" : ""}${CHAT_SYSTEM_PROMPT}${workspaceHint}`,
+            projectRulesSection(loadProjectRules(input.workspaceRoot))?.text ?? "",
             input.session ? sessionSection(input.session).text : ""
           ]
             .filter(Boolean)
