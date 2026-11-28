@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Seven engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Eight engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -96,6 +96,13 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   window (32k by default, `comu.ollama.contextLength` to change it) instead of the daemon's 4k
   default; `/api/show` supplies each model's window and capabilities, and a model without tool
   support is refused before an agent task with a sentence saying which models work.
+- **MCP servers.** COMU connects to MCP servers over stdio and streamable HTTP and offers their
+  tools to its tasks under the same contract, approvals and journal as its own; read-only tools run
+  freely, others are asked about, destructive ones always. Servers in your user settings
+  (`comu.mcp.servers`) run as yours; servers a repository declares in `.mcp.json` or
+  `.vscode/mcp.json` run only after you approve each exact definition, and never in an untrusted
+  workspace ([decision 0018](docs/decisions/0018-a-workspaces-mcp-servers-run-only-once-approved.md)).
+  **COMU: Show MCP Servers** shows what is running and why anything is not.
 - **The editor's eyes after every write.** After COMU changes a file, VS Code's own language
   services (TypeScript, Pylance, ESLint and whatever else you run) analyse it, and the model is
   told what they found in the result of that change: each problem, and whether the change

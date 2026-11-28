@@ -112,7 +112,23 @@ All terminal actions are governed by `CommandPolicy` and managed by `ProcessMana
 
 ---
 
-## 11. Why these choices
+## 11. MCP Servers
+
+- **Trust:** servers in the user's own settings run; servers a workspace declares (`.mcp.json`,
+  `.vscode/mcp.json`, workspace settings) run only after the user approves that exact definition,
+  never in an untrusted workspace, and cannot shadow a user server's name
+  ([decision 0018](decisions/0018-a-workspaces-mcp-servers-run-only-once-approved.md)).
+- **Environment:** a stdio server starts with a minimal environment plus its own definition's `env`,
+  never the runtime's (which holds the session token).
+- **Governance:** MCP tools pass through the same task contract, approval gate and journal as built-in
+  tools. Read-only tools need no approval; others are asked about under "ask before edits"; tools
+  marked destructive always ask.
+- **Bounds:** tool descriptions (the server's words in the model's prompt) are capped and labelled as
+  the server's; results are capped at 100k characters; calls honour cancellation and a timeout.
+- **Surface:** `POST /v1/config/mcp` starts processes and, like every route, requires the per-session
+  token.
+
+## 12. Why these choices
 
 This document states what the guarantees are. The reasoning behind the structural ones, including
 the options rejected and the incidents that produced them, is in `docs/decisions/`:
