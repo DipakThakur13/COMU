@@ -1,3 +1,4 @@
+import { applyEdit, EditMatchError } from "@comu/diff-engine";
 import { resolve as resolvePath, posix as posixPath } from "path";
 import {
   AgentEvent,
@@ -55,6 +56,14 @@ const SHORT_COMMAND_ARGS = 6;
  * reviewable payload for the card, remembers "approve for session" grants, and turns the answer
  * (or its absence) into a decision the orchestrator can act on.
  */
+/** How a non-exact edit match is described to the person approving it. */
+const ADAPTED: Record<string, string> = {
+  "line-endings": "with line endings converted",
+  "trailing-ws": "ignoring trailing whitespace",
+  indentation: "re-indented to match the file",
+  whitespace: "ignoring whitespace inside lines"
+};
+
 export class ApprovalGate {
   private readonly grants = new Set<string>();
   /**
@@ -251,23 +260,36 @@ export class ApprovalGate {
     };
   }
 
-  /** Mirrors EditFileTool's exact-match replacement so the diff shows what will land. */
-  public static applyEdits(content: string, edits: Array<{ oldText?: string; newText?: string }>): { content: string; note?: string } {
+  /**
+   * Runs the edits through the same matcher EditFileTool uses, so the diff on the approval card is
+   * byte-for-byte what will land. A separate copy of the matching rules would drift: the card would
+   * call an edit a failure that the tool then applies, and show a diff that is not the change.
+   * Like the tool, it is all or nothing: if one edit cannot apply, none is shown applied.
+   */
+  public static applyEdits(
+    content: string,
+    edits: Array<{ oldText?: string; newText?: string; replaceAll?: boolean }>
+  ): { content: string; note?: string } {
     let current = content;
-    const problems: string[] = [];
-    edits.forEach((edit, index) => {
-      const oldText = String(edit?.oldText ?? "");
-      const newText = String(edit?.newText ?? "");
-      const occurrences = oldText ? current.split(oldText).length - 1 : 0;
-      if (occurrences === 1) {
-        current = current.replace(oldText, newText);
-      } else if (occurrences === 0) {
-        problems.push(`edit ${index + 1}: oldText not found (the tool will fail)`);
-      } else {
-        problems.push(`edit ${index + 1}: oldText matches ${occurrences} times (the tool will fail)`);
+    const adapted: string[] = [];
+    for (const [index, edit] of edits.entries()) {
+      try {
+        const applied = applyEdit(current, {
+          oldText: String(edit?.oldText ?? ""),
+          newText: String(edit?.newText ?? ""),
+          replaceAll: edit?.replaceAll === true
+        });
+        current = applied.content;
+        if (applied.strategy !== "exact") adapted.push(`edit ${index + 1} ${ADAPTED[applied.strategy]}`);
+      } catch (e) {
+        const reason = e instanceof EditMatchError ? e.code === "AMBIGUOUS" ? "oldText matches more than one place" : e.code === "NOT_FOUND" ? "oldText not found" : e.message : String(e);
+        return { content, note: `edit ${index + 1}: ${reason} (the tool will fail and change nothing)` };
       }
-    });
-    return { content: current, note: problems.length ? problems.join("; ") : undefined };
+    }
+    return {
+      content: current,
+      note: adapted.length ? `Not an exact match, adapted to the file: ${adapted.join("; ")}. The diff shows what will be written.` : undefined
+    };
   }
 
   public static countChanges(unifiedDiff: string): { additions: number; deletions: number } {

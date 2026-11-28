@@ -430,6 +430,9 @@ importers:
 
   tools/filesystem:
     dependencies:
+      '@comu/diff-engine':
+        specifier: workspace:*
+        version: link:../../packages/diff-engine
       '@comu/shared':
         specifier: workspace:*
         version: link:../../packages/shared
