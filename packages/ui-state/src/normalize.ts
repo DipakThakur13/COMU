@@ -261,8 +261,14 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
     case "subagent.completed":
     case "subagent.failed":
     case "subagent.cancelled": {
+      // A worker that ran out of budget did part of its work: said as a warning, not a success.
+      const limited = event.type === "subagent.completed" && event.result?.status === "LIMIT_REACHED";
       const status: ActivityStatus =
-        event.type === "subagent.completed" ? "completed" : event.type === "subagent.failed" ? "failed" : "warning";
+        event.type === "subagent.failed" ? "failed" : event.type === "subagent.cancelled" || limited ? "warning" : "completed";
+      // An implementation worker's change is a proposal until the lead agent applies it.
+      const files: Array<{ additions?: number; deletions?: number }> = Array.isArray(event.result?.proposal?.files) ? event.result.proposal.files : [];
+      const added = files.reduce((n, f) => n + (f.additions ?? 0), 0);
+      const removed = files.reduce((n, f) => n + (f.deletions ?? 0), 0);
       return {
         id: workerRowId(event.subagentId),
         category: "TOOL_ACTIVITY",
@@ -270,9 +276,10 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
         level: "substance",
         status,
         title: `${humanise(event.subagentType) || "Subagent"} worker`,
-        shortDescription: event.result?.summary || event.error || (status === "warning" ? "Cancelled" : undefined),
+        shortDescription: event.result?.summary || event.error || (event.type === "subagent.cancelled" ? "Cancelled" : undefined),
+        ...(files.length > 0 ? { metric: `proposes ${files.length} file${files.length === 1 ? "" : "s"} +${added} −${removed}` } : limited ? { metric: "stopped at its budget" } : {}),
         timestamp,
-        details: { subagentId: event.subagentId }
+        details: { subagentId: event.subagentId, ...(files.length > 0 ? { proposal: event.result.proposal } : {}) }
       };
     }
 

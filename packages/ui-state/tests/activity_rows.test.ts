@@ -120,6 +120,22 @@ describe("one action, one row", () => {
     expect(state.activity[0].title).toBe("Research worker");
     expect(state.activity[0].status).toBe("completed");
   });
+
+  it("says what an implementation worker proposes, and that a worker stopped at its budget only partly finished", () => {
+    const state = reduceAll([
+      ev("subagent.started", { subagentId: "i1", subagentType: "IMPLEMENTATION", goal: "Rename the option" }),
+      ev("subagent.completed", {
+        subagentId: "i1",
+        subagentType: "IMPLEMENTATION",
+        result: { status: "COMPLETED", summary: "Renamed it", proposal: { files: [{ path: "a.ts", additions: 3, deletions: 1 }, { path: "b.ts", additions: 2, deletions: 2 }] } }
+      }),
+      ev("subagent.started", { subagentId: "r1", subagentType: "RESEARCH", goal: "Dig" }),
+      ev("subagent.completed", { subagentId: "r1", subagentType: "RESEARCH", result: { status: "LIMIT_REACHED", summary: "Partial" } })
+    ]);
+    const [implementation, research] = state.activity as any[];
+    expect(implementation).toMatchObject({ title: "Implementation worker", status: "completed", metric: "proposes 2 files +5 −3" });
+    expect(research).toMatchObject({ status: "warning", metric: "stopped at its budget" });
+  });
 });
 
 describe("rows say what happened", () => {
