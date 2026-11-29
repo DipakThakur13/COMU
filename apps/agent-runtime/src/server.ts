@@ -14,7 +14,7 @@ import { TerminalTool } from '@comu/terminal';
 import { GitStatusTool, GitDiffTool, GitCreateBranchTool, GitStageFilesTool, GitCommitTool, GitPushTool } from '@comu/git';
 import { RunTestsTool, RunBuildTool, RunLinterTool, RunTypecheckTool } from '@comu/validation';
 import { WebDocsTool } from '@comu/tool-web-docs';
-import { AgentOrchestrator, OrchestratorContext, InteractionManager, SubagentManager } from '@comu/agent-core';
+import { AgentOrchestrator, OrchestratorContext, InteractionManager, SubagentManager, expandCommand, findCommand, loadCustomCommands } from '@comu/agent-core';
 import { TaskPlanner } from '@comu/planning-engine';
 import { VerificationEngine } from '@comu/verification-engine';
 import { RepairEngine } from '@comu/repair-engine';
@@ -68,6 +68,12 @@ export interface RuntimeServerOptions {
   approvalObserverGraceMs?: number;
   /** Where session files live. Defaults to the app data directory, beside the memory store. */
   sessionStoreDir?: string;
+  /**
+   * The home folder custom slash commands are read from (~/.config/comu/commands,
+   * ~/.claude/commands). Tests point it at a temporary folder, so this machine's own commands
+   * never reach them. Defaults to the user's home and environment.
+   */
+  commandsHome?: string;
   /** How long a task waits for the editor's diagnostics after a write. Test seam; see DiagnosticsHub. */
   diagnostics?: DiagnosticsHubOptions;
   /** MCP connection timeouts. Test seam; see McpManager. */
@@ -559,6 +565,10 @@ app.locals.mcp = mcp;
 /** The workspace each task runs in, so an undo can refuse while a task there may still write. */
 const taskWorkspaces = new Map<string, string>();
 
+/** The custom slash commands a task in this workspace can run: the project's, then the person's. */
+const commandsFor = (workspaceRoot: string) =>
+  loadCustomCommands(options.commandsHome ? { workspaceRoot, home: options.commandsHome, env: {} } : { workspaceRoot });
+
 /** A task in this workspace has not finished: it may still write files and record its turn. */
 const workspaceBusy = (workspaceRoot: string): boolean =>
   [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
@@ -902,6 +912,18 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     mode = requested as TaskMode;
   }
 
+  // A custom slash command (`/review src/a.ts`): the model gets its prompt, expanded. The thread
+  // and the conversation keep what was typed, and a command's own mode applies when none was chosen.
+  const typedPrompt: string = taskReq.description || taskReq.prompt || "";
+  let modelPrompt = typedPrompt;
+  if (typedPrompt.trimStart().startsWith('/')) {
+    const invoked = findCommand(commandsFor(workspaceRoot), typedPrompt);
+    if (invoked) {
+      modelPrompt = expandCommand(invoked.command, invoked.args);
+      if (mode === 'AUTO' && invoked.command.mode) mode = invoked.command.mode;
+    }
+  }
+
   // Autonomy Guard: readonly | ask | auto, defaulting to ask.
   let autonomy: TaskAutonomy = 'ask';
   if (taskReq.autonomy !== undefined && taskReq.autonomy !== null) {
@@ -1036,7 +1058,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     } as AgentEvent);
   };
 
-  const userPrompt = taskReq.description || taskReq.prompt || "";
+  const userPrompt = typedPrompt;
   const turnStartedAt = new Date().toISOString();
 
   // The thread's boundary, first in the task's stream: a new turn, and what the user said to open it.
@@ -1104,7 +1126,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
         // The orchestrator builds the task's instructions from its contract and the tools it is
         // offered (agent-core system_prompt.ts). This is only for anything a host wants to add.
         systemPrompt: "",
-        userPrompt,
+        userPrompt: modelPrompt,
         // The session this turn continues. Undefined on a workspace's first turn, which is then built
         // exactly as a single task always was.
         session: sessionContextFor(workspaceRoot),
@@ -1414,6 +1436,25 @@ const conversationRoute = (handler: (workspaceRoot: string, body: any, res: any)
 };
 const busyResponse = (res: any) =>
   res.status(409).json({ ok: false, code: 'TASK_RUNNING', message: 'A task is running in this folder. Let it finish or stop it first.' });
+
+/** The custom slash commands for a folder, for a surface to list and suggest. */
+app.post('/v1/commands/list', (req, res) => {
+  const workspace = resolveWorkspaceRoot(req.body?.workspace);
+  if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+  const set = commandsFor(workspace.rootPath);
+  return res.json({
+    ok: true,
+    commands: set.commands.map(c => ({
+      name: c.name,
+      ...(c.description ? { description: c.description } : {}),
+      ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}),
+      ...(c.mode ? { mode: c.mode } : {}),
+      source: c.source,
+      file: c.file
+    })),
+    problems: set.problems
+  });
+});
 
 app.post('/v1/sessions/list', conversationRoute((root, _body, res) => {
   const store = { baseDir: options.sessionStoreDir, readOnly: true };
