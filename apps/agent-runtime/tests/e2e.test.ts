@@ -112,6 +112,28 @@ describe("E2E Agent Workflows", () => {
     expect(events.find(e => e.type === "change.created" && e.path === "modify.txt" && e.operation === "MODIFY")).toBeDefined();
   });
 
+  it("calls a write_file to a path that was not there a creation, as its approval did", async () => {
+    const registry = new ToolRegistry();
+    registry.register(WriteFileTool);
+    const executor = new ToolExecutor(registry);
+    const model = new MockAgentModel();
+    model.responses = [
+      { text: "", toolCalls: [{ id: "w1", name: "write_file", arguments: { path: "fresh.txt", content: "new\n" } }] },
+      { text: "Wrote it." }
+    ];
+    const events: any[] = [];
+    await new AgentOrchestrator(model, registry, executor, new ComuDiffEngine()).run({
+      taskId: "e2e-write-new",
+      workspaceRoot: root,
+      autonomy: "auto",
+      systemPrompt: "",
+      userPrompt: "Write fresh.txt",
+      limits: { maxSteps: 5, maxToolCalls: 5, maxExecutionTimeMs: 10000 },
+      onEvent: e => events.push(e)
+    });
+    expect(events.find(e => e.type === "change.created" && e.path === "fresh.txt")).toMatchObject({ operation: "CREATE" });
+  });
+
   it("E2E Test C: Concurrency Conflict Handling", async () => {
     await fs.writeFile(path.join(root, "conflict.txt"), "Initial State");
 

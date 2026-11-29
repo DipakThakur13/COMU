@@ -1084,6 +1084,8 @@ export class AgentOrchestrator {
             let baselineContent: string | undefined;
             let baselineHash: string | undefined;
             let baselineExists = false;
+            // Whether the file was there before this write: what makes it a creation or an edit.
+            let existedBefore = true;
             // What the editor knew about the file before this write, to tell new problems from old.
             const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : undefined;
             let diagnosticsNote: string | undefined;
@@ -1101,11 +1103,12 @@ export class AgentOrchestrator {
                 } catch (e) {
                   baselineExists = false;
                 }
+                existedBefore = baselineExists || (typeof targetPath === "string" && existsSync(resolvePath(ctx.workspaceRoot, targetPath)));
                 // The turn's first change to this file: record what it was before the write happens.
                 // A failed read is not proof of absence (a file over the read limit fails too), so
                 // existence is checked on its own; a restore must never delete a file that existed.
                 if (ctx.checkpoint && typeof targetPath === "string") {
-                  const existed = baselineExists || existsSync(resolvePath(ctx.workspaceRoot, targetPath));
+                  const existed = existedBefore;
                   ctx.checkpoint({
                     path: targetPath,
                     existed,
@@ -1248,7 +1251,9 @@ export class AgentOrchestrator {
                 }
                 throw toolError;
               } else {
-                const operation = tc.name === "create_file" && !baselineExists ? "CREATE" : "MODIFY";
+                // Any write to a path that was not there creates the file, whichever tool wrote it:
+                // the approval said "Create", and the change says so too.
+                const operation = existedBefore ? "MODIFY" : "CREATE";
                 const newContent = finalContent || tc.arguments.content || "edited";
                 this.diffEngine.recordChange(
                   changeSet,
