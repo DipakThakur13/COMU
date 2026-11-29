@@ -25585,6 +25585,7 @@ var require_dist4 = __commonJS({
       ComuDiffEngine: () => ComuDiffEngine2,
       EditMatchError: () => EditMatchError,
       applyEdit: () => applyEdit,
+      applyUnifiedDiff: () => applyUnifiedDiff,
       readEditArgs: () => readEditArgs,
       rebaseChange: () => rebaseChange,
       reverseUnifiedDiff: () => reverseUnifiedDiff2
@@ -25930,6 +25931,17 @@ var require_dist4 = __commonJS({
       if (parsed.length !== 1 || parsed[0].hunks.length === 0) return void 0;
       const reversed = diff2.reversePatch(parsed[0]);
       const result = diff2.applyPatch(content, reversed, { fuzzFactor: 0 });
+      return result === false ? void 0 : result;
+    }
+    function applyUnifiedDiff(patch, content) {
+      let parsed;
+      try {
+        parsed = diff2.parsePatch(patch);
+      } catch {
+        return void 0;
+      }
+      if (parsed.length !== 1 || parsed[0].hunks.length === 0) return void 0;
+      const result = diff2.applyPatch(content, parsed[0], { fuzzFactor: 0 });
       return result === false ? void 0 : result;
     }
     var diff3 = __toESM2(require_libcjs());

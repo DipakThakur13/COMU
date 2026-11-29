@@ -148,3 +148,21 @@ pnpm vitest run apps/cli/tests/tui_app.test.ts      # the real runtime through a
 ```
 
 `tui_app.test.ts` reads the screen as a person would (`app.screenText()`) and waits for text to appear, never for a fixed time. Its scripted model and its `sessionStoreDir`, `dataDir` and `HOME` keep it off this machine's sessions and settings. Before a release, also drive the built binary in a real pseudo-terminal: send a message, approve, `/undo`, `/quit`. Then check that the terminal comes back (alternate screen and bracketed paste off). Raw mode, resizing and the alternate screen exist only there.
+
+### The ACP agent (`apps/cli/src/acp`)
+
+`comu acp` is COMU as an [Agent Client Protocol](https://agentclientprotocol.com) agent, version 1: newline-delimited JSON-RPC 2.0 on stdin and stdout, started by an editor. It uses the same in-process runtime as `comu run`.
+
+- `jsonrpc.ts`: the peer. Requests go both ways, and a request's handler never blocks reading the next line: the editor's answer to a permission request arrives while the prompt that asked is still running.
+- `translate.ts`: COMU's events and approvals in ACP's terms, and the editor's prompts in COMU's. It is pure. Tool kinds and titles, absolute locations, plan entries, permission options (never the grant of every write), and an edit shown as before and after (`applyUnifiedDiff` from `@comu/diff-engine`).
+- `agent.ts`: the methods. Sessions are COMU's, one per folder (`sessionIdFor`), so `session/load` replays the stored turns. Modes map to COMU's mode and autonomy. A cancelled turn always ends `cancelled`, and a model or provider failure is a JSON-RPC error.
+- `stdio.ts`: the wiring. Stdout carries protocol messages only; `COMU_DEBUG` logs to stderr.
+
+```bash
+pnpm vitest run apps/cli/tests/acp_translate.test.ts   # the peer and the translation
+pnpm vitest run apps/cli/tests/acp_agent.test.ts       # end to end, with the protocol's own client
+```
+
+`acp_agent.test.ts` plays the editor with `@agentclientprotocol/sdk` (a dev dependency, pinned). It validates every message COMU sends against that package's published `schema/v1/schema.json`, method by method: session updates, permission requests, and each response against its method's response type. When upgrading the package, read `schema/v1/schema.json` for new required fields before anything else. The protocol's website may not be reachable from a sandboxed machine, but the package is.
+
+Before a release, drive the built binary over real stdio as an editor would (initialize, `session/new`, a prompt that writes, approving the permission request, `/undo`, closing stdin). Check that every stdout line parses as JSON-RPC and that stderr stays empty: one stray log line on stdout breaks the editor's connection, and only the bundled binary can show it.

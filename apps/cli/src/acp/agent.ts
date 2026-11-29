@@ -23,8 +23,8 @@ import {
 } from "./translate.js";
 
 /**
- * COMU as an Agent Client Protocol agent (version 1): `comu acp`, started by an editor (Zed,
- * JetBrains, and the others that speak it) and spoken to on stdin and stdout.
+ * COMU as an Agent Client Protocol agent (version 1): `comu acp`, started by an editor that
+ * speaks ACP (Zed, for one) and spoken to on stdin and stdout.
  *
  * The same runtime, in this process, that `comu run` and the full-screen session use; the same
  * session per folder, so a conversation started in VS Code continues here and the reverse. What

@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Fifteen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Sixteen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -153,6 +153,13 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   digit (Esc is no). Esc stops the task and Shift+Tab changes the autonomy. `/model`, `/mode`,
   `/undo`, `/mcp` and `/help` are commands. It shares the panel's session, so you can start in
   VS Code and continue in a terminal.
+- **In any editor that speaks ACP.** `comu acp` is COMU as an [Agent Client Protocol](https://agentclientprotocol.com)
+  agent, so Zed (and the other editors that speak it) can use COMU as their agent. Replies and
+  thinking stream in; each file COMU reads or edits is linked; an edit is shown as the file
+  before and after; COMU's plan appears as the editor's plan. Every approval is the editor's own
+  permission prompt. The mode menu offers Ask before edits, Edit automatically, Plan and Read
+  only, and the model menu lists the models usable here. Sessions are COMU's, one per folder:
+  one started in VS Code continues in Zed.
 - **Fixes from a real session.** Building an app from an empty folder on Windows with an NVIDIA
   model hit eight problems, now fixed:
   - **Questions:** a question COMU asked never appeared, so the task waited on it. It now has a
@@ -308,7 +315,7 @@ d:\COMU/
 ├── apps/
 │   ├── vscode-extension/         # VS Code Extension (Presentation, Webview, BYOK Manager)
 │   ├── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
-│   └── cli/                      # `comu`: the session full screen, and run, undo, models
+│   └── cli/                      # `comu`: the session full screen; run, undo, models; acp for editors
 ├── packages/
 │   ├── agent-core/               # AgentKernel, Orchestrator, Subagents, State Machine
 │   ├── context-engine/           # Context compilation, WorkingSet tracker, Token budgeting
@@ -385,6 +392,13 @@ commands. Ctrl-C twice (or `/quit`) leaves. For one task at a time, from scripts
 ```bash
 node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"
 ```
+To use COMU from Zed, or another editor that speaks the Agent Client Protocol, add it as a
+custom agent (in Zed's settings.json), with the CLI on your PATH:
+```json
+"agent_servers": { "COMU": { "command": "comu", "args": ["acp", "-m", "ollama:qwen3-coder"] } }
+```
+Keys come from the environment the editor was started in, never from its settings file.
+
 In a terminal COMU asks before each change; in CI it is read only unless you pass
 `--autonomy auto`, and `--json` gives machine-readable events; `--map-tokens` sizes the repository
 map (0 for none), and `--sandbox` / `--sandbox-network` set how commands are confined. `comu help`

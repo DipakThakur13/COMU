@@ -221,7 +221,7 @@ Usage:
   comu undo [options]           Put back every file the last turn changed
   comu models                   List the models COMU can use
   comu mcp                      List the MCP servers a run here would start
-  comu acp [options]            Be an ACP agent for an editor (Zed, JetBrains, ...)
+  comu acp [options]            Be an ACP agent for an editor that speaks it (Zed, ...)
   comu help [command]           Help for a command
 
 Keys come from the environment: NVIDIA_API_KEY, OPENAI_API_KEY (with OPENAI_BASE_URL for any
@@ -271,10 +271,13 @@ Keys: enter sends · alt+enter adds a line · esc stops the task · shift+tab ch
 Commands: /model, /mode, /autonomy, /undo, /mcp, /clear, /help, /quit.`,
   acp: `comu acp [options]
 
-Runs COMU as an Agent Client Protocol agent: an editor that speaks ACP starts it and talks to it
-on stdin and stdout. In Zed, add to settings.json:
+Runs COMU as an Agent Client Protocol agent: an editor that speaks ACP (Zed, for one) starts it
+and talks to it on stdin and stdout. In Zed, add a custom agent to settings.json:
 
-  "agent_servers": { "COMU": { "command": "comu", "args": ["acp"], "env": { "NVIDIA_API_KEY": "…" } } }
+  "agent_servers": { "COMU": { "command": "comu", "args": ["acp", "-m", "ollama:qwen3-coder"] } }
+
+Keys come from the environment the editor was started in (NVIDIA_API_KEY, OPENAI_API_KEY, ...),
+never from its settings file.
 
 The editor chooses the folder, and its mode menu offers Ask before edits, Edit automatically,
 Plan and Read only. Approvals appear as the editor's own permission prompts, and /undo puts
