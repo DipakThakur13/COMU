@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "../primitives/index.js";
-import styles from "./activity.module.css";
+import styles from "./message.module.css";
 
 /**
  * Splits an assistant message into prose and fenced code blocks.

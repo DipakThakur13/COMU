@@ -168,10 +168,29 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   them as you type `/`, and so do the full-screen session (`/help`, `/commands`), `comu run`,
   `comu commands` and an ACP editor's `/` menu. A command is only text: building one never runs a
   shell, so a repository's command cannot run code by being typed.
+- **The panel, built as a chat.** The VS Code panel is now laid out the way an agent's chat in
+  the editor is. Across the top: the conversation history, the conversation's name, a new
+  conversation and a menu (changed files, task details, undo, MCP servers, models and providers,
+  open in a new tab). Below it, the conversation: what you said in a box, COMU's replies as plain
+  text with Copy, each tool call as one line (its action, the file as a link, what it measured)
+  that opens to show what it did, and one quiet line saying how each turn ended, with its time,
+  tokens and cost. A question or a permission prompt waits just above the prompt box, with
+  numbered answers you can press, Esc for No, and *No, and tell COMU what to do instead*, whose
+  words go to the model. A file change can be opened in the editor's own side-by-side diff before
+  you answer. The plan is a to-do card above the prompt box while it is worked through.
+- **A prompt box that knows the editor.** One control says how much COMU may do: *Ask before
+  edits*, *Act without asking*, *Plan mode* or *Read only* (Shift+Tab cycles them). The file open
+  in the editor, and the lines selected in it, show as a chip and go with your message unless
+  you dismiss it. `@` finds a workspace file to mention, `/` opens the commands in sections, and
+  the model is a menu at the end of the box.
+- **COMU in a tab of its own.** **COMU: Open in New Tab** (also in the editor's title bar and
+  the panel's menu) opens a conversation in an editor tab beside the code; each tab is its own
+  conversation. A status bar item shows when COMU is working or waiting for you and takes you to
+  it.
 - **Conversations.** A folder keeps its conversations: start a new one (no history from the
-  last) and go back to any earlier one with all of its history. In VS Code, use the panel's
-  *New conversation* and *Earlier conversations* buttons, or **COMU: New Conversation** and
-  **COMU: Resume Conversation…**. In the terminal, `/clear` and `/resume` in the full-screen
+  last) and go back to any earlier one with all of its history. In VS Code, the history button
+  at the top left lists them, searchable and grouped by day; or use **COMU: New Conversation**
+  and **COMU: Resume Conversation…**. In the terminal, `/clear` and `/resume` in the full-screen
   session, or `comu sessions` and `comu run --new`. In an ACP editor, a new thread is a new
   conversation and its history lists them all. Each surface names the conversation it shows, so
   two of them in one folder never write into each other's conversation. Undo works on the
@@ -190,11 +209,8 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
     its error output.
   - **Limits:** tasks you watch now get 100 steps and 30 minutes (`comu.agent.maxSteps`,
     `comu.agent.maxMinutes`). A task that runs out says which limit stopped it and how to continue.
-- **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
-  and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
-  conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
-  results beneath, a numbered permission prompt, and a rounded prompt box whose send button becomes
-  Stop. See [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md).
+- **A new identity.** A new mark, lockup, app icon and activity-bar glyph, and COMU's own icon
+  set in place of Codicons ([brand/](brand/)). See [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md).
 
 ---
 
@@ -236,16 +252,17 @@ COMU is engineered to answer the **6 Fundamental Engineering Questions** in real
 ## Core Features & Capabilities
 
 ### 1. The Engineering Workspace Interface
-- **Two surfaces, and a drawer**:
-  - **Activity**: the signature timeline of user messages, tool calls, commands, verification runs and outcomes, with expandable detail.
-  - **Changes**: the ChangeSet, created and modified files, each opening VS Code's side-by-side diff.
-  - **Drawer**: Overview (duration, plan, completion gate), Verification (checks and repair attempts), Workers (subagents), Memory (verified conventions and lessons) and Context (the working set: active file, files read and changed, diagnostics, token estimate). Each appears only when it has content.
-- **Mode-Aware Composer** (the selected mode travels with the task request and is honoured as-is; only **Auto** classifies):
-  - **Auto**: Classifies intent with a deterministic fast path (politeness prefixes ignored), falls back to a cheap model classification when the rules cannot decide, and only asks a clarification question (as an inline input card) when the model is genuinely uncertain.
-  - **Agent**: Full autonomous multi-step execution, testing, and self-repair.
-  - **Plan**: Generates comprehensive architectural designs and checklists without modifying code (no tools are offered or executable in Plan).
-  - **Ask**: Fast codebase exploration, semantic search, and technical Q&A. Read-only by contract: mutating and command tools are neither offered to the model nor executable if it names one anyway.
-  - **Chat**: Conversational software engineering guidance.
+- **One conversation, and views a click away**:
+  - **The conversation**: what you asked, what COMU said, every tool call as one line that opens to its output, checks, matches or diff, and how each turn ended.
+  - **Changed files**: the ChangeSet, created and modified files, each opening VS Code's side-by-side diff.
+  - **Task details**: Overview (approvals, failure and hint), Verification (checks and repair attempts), Workers (subagents), Memory (verified conventions and lessons) and Context (the working set: files read and changed). Each tab appears only when it has content.
+  - **History**: the folder's conversations, searchable and grouped by day.
+- **How much COMU may do**, one control in the prompt box (the choice travels with the task request and is honoured as-is):
+  - **Ask before edits**: every file change and command waits for your answer.
+  - **Act without asking**: edits and commands run; a push still asks.
+  - **Plan mode**: COMU reads and proposes a plan, and changes nothing (no mutating tool is offered or executable).
+  - **Read only**: COMU never writes a file or runs a command, whatever it is asked.
+  - Underneath, the runtime classifies each message (a question, a plan, a change, a chat) with a deterministic fast path, falls back to a cheap model classification when the rules cannot decide, and asks a clarification question only when the model is genuinely uncertain. A custom command's front matter can still name a mode.
 - **First-Class Cancellation (`■ Stop`)**:
   - Non-blocking transition to `◌ Cancelling…`, then the run stops without freezing the editor.
     Cancellation is a required `AbortSignal` on every tool, and a conformance suite over the whole
@@ -255,14 +272,14 @@ COMU is engineered to answer the **6 Fundamental Engineering Questions** in real
 The panel is a React 18 + TypeScript application (`apps/webview`) built by Vite, with a Zustand store fed by a pure, unit-tested event reducer (`@comu/ui-state`) shared with the extension host. It is the only interface: the previous hand-written panel has been removed, and the `comu.ui.experimental` setting that used to select between them has been removed with it.
 
 - **Token-level streaming**: the assistant's reply renders as it is generated (`model.token_delta`), with worker turns kept on their own channel so they never interleave into the main stream.
-- **Live cost and usage**: tokens and, where the model has a published price, spend, both of which the runtime previously computed and discarded. A model with no published price shows tokens only rather than an invented figure.
-- **Virtualised activity timeline**: thousands of events render a bounded number of rows; earlier activity beyond the runtime's own 5000-event ceiling is elided with an explicit affordance rather than lost silently.
+- **Live cost and usage**: each turn's closing line gives its time, its tokens and, where the model has a published price, its cost. A model with no published price shows tokens only rather than an invented figure.
+- **Virtualised conversation**: thousands of events render a bounded number of rows; earlier activity beyond the runtime's own 5000-event ceiling is elided with an explicit affordance rather than lost silently.
 - **Every colour resolves from a VS Code theme variable**, enforced by a test, so light, dark and high contrast are all correct. Icons are COMU's own set, drawn on one 16-unit grid and inlined, drawing with `currentColor`; status differs by shape as well as colour; no emoji.
 - **Strict CSP**: the host document is generated in TypeScript with a per-load nonce, so `script-src` needs no `unsafe-inline` and `connect-src` is gone entirely.
 - **Standalone harness** at `http://127.0.0.1:3000` replaying recorded fixtures in any theme at any panel width, so the interface can be built without reloading an extension host.
-- **Approval card** showing the actual diff, the exact argument vector for a command, and separately labelled grant scopes, with a countdown that states in words that expiry means denial.
-- **Plan ribbon and read-only change review**, the latter deliberately without an accept or revert control, because the engine has no revert and a button that does nothing is worse than none.
-- **Drawer surfaces** for the task overview, verification checks, background workers, workspace memory and the working set, each appearing only when it has content.
+- **Permission prompt** docked above the prompt box, showing the actual diff (and opening it in the editor's own diff view), the exact argument vector for a command, and separately labelled grant scopes, with numbered answers, a way to say no with an instruction, and a countdown that states in words that expiry means denial.
+- **The plan as a to-do card** and a read-only change review, the latter deliberately without an accept or revert control, because the engine has no revert and a button that does nothing is worse than none.
+- **Task details** for the overview, verification checks, background workers, workspace memory and the working set, each tab appearing only when it has content.
 - **Visual regression** over every fixture in three themes at three panel widths, with committed baselines, which is the only check that can see a colour that ignores the theme or a control that overflows a 280px sidebar.
 
 ### 3. Startup & Runtime Stabilization
@@ -378,7 +395,7 @@ code --install-extension apps/vscode-extension/comu-ai-0.3.1.vsix
    generated for that session.
 
 ### 3. Connect Your AI Provider (BYOK)
-1. Click the **⚙ Settings** button in the COMU header.
+1. Open the **⋯** menu at the top right of the COMU panel and choose **Models and providers** (or pick **Add a provider…** from the model menu in the prompt box).
 2. Choose your provider:
    - **NVIDIA**: Paste your API key from [build.nvidia.com](https://build.nvidia.com/).
    - **Experiential Labs (GPT-6 Astra)**: Connect via your Experiential Labs endpoint.
@@ -387,11 +404,12 @@ code --install-extension apps/vscode-extension/comu-ai-0.3.1.vsix
 3. Click **Test Connection** to verify endpoint reachability and latency.
 
 ### 4. Build Software
-Type your prompt in the Composer:
+Type your prompt in the prompt box:
 ```text
 Refactor the authentication middleware to use JWT tokens with automatic refresh, and add unit tests.
 ```
-Select **Agent** mode and press **Enter**. Watch COMU plan, execute, verify, and present diffs in real-time.
+Press **Enter**. Watch COMU plan, execute, verify, and present diffs in real time. Mention a file
+with `@`, or select lines in the editor first: they go with the message.
 
 ### 5. Or from a terminal
 ```bash

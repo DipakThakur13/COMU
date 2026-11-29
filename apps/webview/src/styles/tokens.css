@@ -22,6 +22,8 @@
   /* The user's prompt: a quiet box, a little lifted from the page. */
   --comu-surface-prompt: var(--vscode-input-background, var(--comu-surface-raised));
   --comu-overlay: color-mix(in srgb, var(--comu-surface) 70%, transparent);
+  /* Under a menu or a popup: the theme's own widget shadow. */
+  --comu-shadow: var(--vscode-widget-shadow, color-mix(in srgb, black 30%, transparent));
 
   /* ── Text ──────────────────────────────────────────────────────── */
   --comu-text: var(--vscode-foreground);

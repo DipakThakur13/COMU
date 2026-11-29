@@ -67,7 +67,7 @@ Honest list. Each is reproducible and each has a benchmark fixture.
   identified the five call sites, and then stopped without updating them, leaving the package
   unimportable. Review the diff before accepting.
 - **The agent sometimes writes scratch files into your workspace**, such as an ad-hoc test script
-  next to your source. Check the Changes tab.
+  next to your source. Check **Changed files** in the panel's menu.
 - **Slow models can exhaust the default request timeout.** The default is two minutes per model
   request, which a large model on a large prompt can exceed.
 - **No published benchmark numbers yet.** A full baseline is being measured now. Nothing in this
@@ -128,6 +128,11 @@ denial, never as consent, and with nobody watching the panel the answer is no.
 | Command | What it does |
 | :--- | :--- |
 | `COMU: Open Chat` | Opens the sidebar |
+| `COMU: Open in New Tab` | A conversation of its own in an editor tab beside the code (also in the editor's title bar) |
+| `COMU: Focus the Conversation` | Goes to the conversation that is waiting for you, or the one used last (the status bar item does this) |
+| `COMU: Stop the Task` | Stops what the conversation used last is running |
+| `COMU: New Conversation` / `COMU: Resume Conversation…` | A new conversation, or an earlier one, in the conversation used last |
+| `COMU: Undo Last Turn` | Puts back every file the last turn changed, after showing which |
 | `COMU: Open Provider Settings` | BYOK provider configuration |
 | `COMU: Configure NVIDIA Provider` | Jumps to the NVIDIA settings |
 | `COMU: Test NVIDIA Connection` | Pings the endpoint and reports latency |
@@ -137,7 +142,7 @@ denial, never as consent, and with nobody watching the panel the answer is no.
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
 | `comu.runtime.baseUrl` | `http://127.0.0.1:3456` | Where the runtime listens. Loopback only, token required. |
-| `comu.defaultAutonomy` | `ask` | Autonomy preselected in the composer |
+| `comu.defaultAutonomy` | `ask` | How much COMU may do, preselected in the prompt box (Ask before edits, Act without asking, Read only) |
 | `comu.defaultModel` | `nvidia-nemotron-3-ultra` | Model used when none is chosen |
 | `comu.ollama.endpoint` | `http://127.0.0.1:11434` | Local Ollama daemon |
 

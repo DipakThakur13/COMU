@@ -82,6 +82,27 @@ const PROVIDERS: ProviderConfig[] = [
   }
 ];
 
+const WORKSPACE_FILES = [
+  "src/auth/login.ts",
+  "src/auth/rate_limit.ts",
+  "src/auth/session.ts",
+  "src/api/orders.ts",
+  "src/api/pagination.ts",
+  "tests/auth/login.test.ts",
+  "package.json",
+  "README.md"
+];
+
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+const CONVERSATIONS = [
+  { sessionId: "s-current", title: "Add rate limiting to the login endpoint", updatedAt: hoursAgo(0.2), turns: 3, current: true },
+  { sessionId: "s-2", title: "Why does pagination skip the last page?", updatedAt: hoursAgo(2), turns: 5, current: false },
+  { sessionId: "s-3", title: "Write tests for the orders API", updatedAt: hoursAgo(26), turns: 8, current: false },
+  { sessionId: "s-4", title: "Rename UserService to AccountService", updatedAt: hoursAgo(24 * 4), turns: 2, current: false },
+  { sessionId: "s-5", title: "Set up ESLint with the recommended rules", updatedAt: hoursAgo(24 * 20), turns: 4, current: false }
+];
+
 interface HarnessOptions {
   fixtureId: string;
   speed: number;
@@ -110,7 +131,16 @@ class HarnessHost {
         ]
       });
     }
+    if (message.type === "list_conversations") {
+      this.deliver({ type: "conversations_update", conversations: CONVERSATIONS });
+    }
+    if (message.type === "search_files") {
+      const q = message.query.toLowerCase();
+      this.deliver({ type: "file_matches", query: message.query, files: WORKSPACE_FILES.filter(f => f.toLowerCase().includes(q)).slice(0, 10) });
+    }
     if (message.type === "webview_ready") {
+      // What VS Code reports when a file is open with lines selected.
+      this.deliver({ type: "editor_context", file: { path: "src/auth/login.ts", name: "login.ts" }, selection: { startLine: 12, endLine: 24 } });
       this.deliver({ type: "providers_update", providers: PROVIDERS });
       this.deliver({ type: "settings_update", defaultAutonomy: "ask", defaultModelId: PROVIDERS[0].models[0].id, experimentalUi: true });
     }

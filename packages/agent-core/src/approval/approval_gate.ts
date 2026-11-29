@@ -399,7 +399,9 @@ export class ApprovalGate {
     } else if (answer.reason === "TIMEOUT") {
       decision = { approved: false, reason: "TIMEOUT", message: `No decision within ${Math.round(this.options.timeoutMs / 1000)}s; treated as denied.` };
     } else {
-      decision = { approved: false, reason: "DENIED", message: "Denied by the user" };
+      decision = answer.feedback
+        ? { approved: false, reason: "DENIED", message: `Denied by the user, who said what to do instead: "${answer.feedback}". Do that rather than this action.` }
+        : { approved: false, reason: "DENIED", message: "Denied by the user" };
     }
     this.record(payload, decision, answer.interactionId);
     return decision;

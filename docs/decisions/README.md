@@ -37,6 +37,7 @@ is usually the most useful part.
 | [0020](0020-workers-run-in-parallel-and-propose-changes-the-lead-agent-applies.md) | Workers run in parallel, and implementation workers propose changes the lead agent applies | Agents, security |
 | [0021](0021-commands-run-in-an-operating-system-sandbox.md) | Commands run in an operating-system sandbox, and leaving it is always a person's decision | Security, tools |
 | [0022](0022-mcp-servers-run-in-the-sandbox-and-the-cli-asks-first.md) | MCP servers run in the sandbox, and the CLI asks before starting a workspace's | Extensibility, security |
+| [0023](0023-the-panel-is-a-chat-and-the-editor-goes-with-a-message-only-when-shown.md) | The panel is a chat, and the editor goes with a message only when it shows | Interface, privacy, approvals |
 
 ## What belongs here
 

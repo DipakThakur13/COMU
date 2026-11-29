@@ -19194,7 +19194,7 @@ var require_send = __commonJS({
     var join2 = path.join;
     var normalize = path.normalize;
     var resolve2 = path.resolve;
-    var sep = path.sep;
+    var sep2 = path.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
@@ -19402,14 +19402,14 @@ var require_send = __commonJS({
       var parts;
       if (root !== null) {
         if (path2) {
-          path2 = normalize("." + sep + path2);
+          path2 = normalize("." + sep2 + path2);
         }
         if (UP_PATH_REGEXP.test(path2)) {
           debug('malicious path "%s"', path2);
           this.error(403);
           return res;
         }
-        parts = path2.split(sep);
+        parts = path2.split(sep2);
         path2 = normalize(join2(root, path2));
       } else {
         if (UP_PATH_REGEXP.test(path2)) {
@@ -19417,7 +19417,7 @@ var require_send = __commonJS({
           this.error(403);
           return res;
         }
-        parts = normalize(path2).split(sep);
+        parts = normalize(path2).split(sep2);
         path2 = resolve2(path2);
       }
       if (containsDotFile(parts)) {
@@ -19515,7 +19515,7 @@ var require_send = __commonJS({
       var self = this;
       debug('stat "%s"', path2);
       fs.stat(path2, function onstat(err, stat) {
-        if (err && err.code === "ENOENT" && !extname(path2) && path2[path2.length - 1] !== sep) {
+        if (err && err.code === "ENOENT" && !extname(path2) && path2[path2.length - 1] !== sep2) {
           return next(err);
         }
         if (err) return self.onStatError(err);
@@ -33948,6 +33948,7 @@ var require_dist19 = __commonJS({
       INTENT_CLASSIFIER_SYSTEM_PROMPT: () => INTENT_CLASSIFIER_SYSTEM_PROMPT,
       IntentRouter: () => IntentRouter,
       InteractionManager: () => InteractionManager2,
+      MAX_DENIAL_FEEDBACK: () => MAX_DENIAL_FEEDBACK,
       MAX_LISTED_DIAGNOSTICS: () => MAX_LISTED_DIAGNOSTICS,
       MAX_RULES_CHARS: () => MAX_RULES_CHARS,
       MIN_REPO_MAP_TOKENS: () => MIN_REPO_MAP_TOKENS,
@@ -34329,7 +34330,7 @@ var require_dist19 = __commonJS({
         } else if (answer.reason === "TIMEOUT") {
           decision = { approved: false, reason: "TIMEOUT", message: `No decision within ${Math.round(this.options.timeoutMs / 1e3)}s; treated as denied.` };
         } else {
-          decision = { approved: false, reason: "DENIED", message: "Denied by the user" };
+          decision = answer.feedback ? { approved: false, reason: "DENIED", message: `Denied by the user, who said what to do instead: "${answer.feedback}". Do that rather than this action.` } : { approved: false, reason: "DENIED", message: "Denied by the user" };
         }
         this.record(payload, decision, answer.interactionId);
         return decision;
@@ -36389,6 +36390,7 @@ ${diagnosticsNote}`;
       return lines.join("\n");
     }
     var import_protocol4 = require_dist13();
+    var MAX_DENIAL_FEEDBACK = 2e3;
     var InteractionManager2 = class {
       pendingInteractions = /* @__PURE__ */ new Map();
       // key: interactionId
@@ -36604,7 +36606,8 @@ ${diagnosticsNote}`;
           } else if (response.type === "APPROVE_SESSION") {
             item.resolve({ approved: true, reason: "APPROVED_SESSION", scopeKey: response.scopeKey, interactionId });
           } else {
-            item.resolve({ approved: false, reason: "DENIED", interactionId });
+            const feedback = response.type === "DENY" && typeof response.message === "string" ? response.message.trim().slice(0, MAX_DENIAL_FEEDBACK) : "";
+            item.resolve({ approved: false, reason: "DENIED", interactionId, ...feedback ? { feedback } : {} });
           }
         }
         return true;
@@ -73048,6 +73051,30 @@ function editorFiles(editor) {
     ...Array.isArray(e.openFiles) ? { openFiles: e.openFiles.filter((f) => typeof f === "string").slice(0, MAX_EDITOR_FILES) } : {}
   };
 }
+var MAX_ATTACHED_SELECTION = 2e4;
+function editorAttachment(editor, workspaceRoot) {
+  if (!editor || typeof editor !== "object") return void 0;
+  const e = editor;
+  if (e.attached !== true || typeof e.activeFile !== "string" || !e.activeFile) return void 0;
+  const shown = (file2) => {
+    const rel = (0, import_path.relative)(workspaceRoot, file2);
+    return !rel || rel.startsWith("..") || (0, import_path.isAbsolute)(rel) ? file2 : rel.split(import_path.sep).join("/");
+  };
+  const file = shown(e.activeFile);
+  const sel = e.selection;
+  if (sel && typeof sel.text === "string" && sel.text.length > 0 && Number.isInteger(sel.startLine) && Number.isInteger(sel.endLine)) {
+    const text = sel.text.length > MAX_ATTACHED_SELECTION ? `${sel.text.slice(0, MAX_ATTACHED_SELECTION)}
+\u2026 (truncated)` : sel.text;
+    const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+    const fence = "`".repeat(longest + 1);
+    const lines = sel.startLine === sel.endLine ? `line ${sel.startLine}` : `lines ${sel.startLine}-${sel.endLine}`;
+    return `[From the editor: ${lines} of ${file} are selected.]
+${fence}
+${text}
+${fence}`;
+  }
+  return `[From the editor: ${file} is open.]`;
+}
 var AUTH_HEADER = "authorization";
 var AUTH_TOKEN_HEADER = "x-comu-token";
 var DEFAULT_ALLOWED_ORIGIN = /^vscode-webview:\/\//i;
@@ -73661,6 +73688,10 @@ function createRuntimeApp(options = {}) {
         if (mode === "AUTO" && invoked.command.mode) mode = invoked.command.mode;
       }
     }
+    const attachment = editorAttachment(taskReq.editor, workspaceRoot);
+    if (attachment) modelPrompt = `${modelPrompt}
+
+${attachment}`;
     let autonomy = "ask";
     if (taskReq.autonomy !== void 0 && taskReq.autonomy !== null) {
       const requested = String(taskReq.autonomy).toLowerCase();

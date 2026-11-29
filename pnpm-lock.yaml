@@ -157,6 +157,9 @@ importers:
 
   apps/vscode-extension:
     dependencies:
+      '@comu/diff-engine':
+        specifier: workspace:*
+        version: link:../../packages/diff-engine
       '@comu/mcp-config':
         specifier: workspace:*
         version: link:../../packages/mcp-config

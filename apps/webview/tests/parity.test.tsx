@@ -3,12 +3,12 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import type { AgentEvent, ProviderConfig } from "@comu/protocol";
 import { createInitialSessionState, reduceEvent, type WebviewToHostMessage } from "@comu/ui-state";
-import { useStore, setVsCodeApi } from "../src/store/store.js";
+import { useStore, setVsCodeApi, permissionModeOf } from "../src/store/store.js";
 import { ChangesPanel } from "../src/components/changes/ChangesPanel.js";
 import { ContextPanel } from "../src/components/drawer/ContextPanel.js";
 import { Onboarding } from "../src/components/Onboarding.js";
 import { SettingsView } from "../src/components/settings/SettingsView.js";
-import { MessageText, parseMessage, suggestedFilename } from "../src/components/activity/MessageText.js";
+import { MessageText, parseMessage, suggestedFilename } from "../src/components/chat/MessageText.js";
 
 /**
  * Parity with the interface being deleted.
@@ -33,6 +33,10 @@ beforeEach(() => {
     settingsTarget: undefined,
     autonomyTouched: false,
     banner: undefined,
+    editor: {},
+    attachEditor: true,
+    conversations: undefined,
+    fileMatches: undefined,
     ui: {
       surface: "activity",
       settingsOpen: false,
@@ -355,5 +359,91 @@ describe("slash commands in the prompt box", () => {
   it("keeps the commands the host reports", () => {
     useStore.getState().applyHostMessage({ type: "commands_update", commands: [{ name: "review", description: "Review a file", source: "project" }] });
     expect(useStore.getState().commands.map(c => c.name)).toEqual(["review"]);
+  });
+});
+
+describe("The prompt box's permission control", () => {
+  it("sets autonomy, and Plan sets the mode too, telling the host only when autonomy changes", () => {
+    const store = useStore.getState();
+    store.setPermissionMode("plan");
+    expect(useStore.getState().ui.composer).toMatchObject({ mode: "PLAN", autonomy: "ask" });
+    expect(permissionModeOf(useStore.getState().ui.composer)).toBe("plan");
+    expect(sent).toEqual([]);
+
+    store.setPermissionMode("auto");
+    expect(useStore.getState().ui.composer).toMatchObject({ mode: "AUTO", autonomy: "auto" });
+    expect(sent).toEqual([{ type: "set_autonomy", autonomy: "auto" }]);
+
+    store.setPermissionMode("readonly");
+    expect(permissionModeOf(useStore.getState().ui.composer)).toBe("readonly");
+    // A deliberate choice outlives the configured default.
+    expect(useStore.getState().autonomyTouched).toBe(true);
+  });
+});
+
+describe("The open file in the prompt box", () => {
+  const ready = () => useStore.setState(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, modelId: "gpt-6-astra" } } }));
+
+  it("sends the open file with the message unless it was dismissed", () => {
+    ready();
+    useStore.getState().applyHostMessage({ type: "editor_context", file: { path: "src/a.ts", name: "a.ts" } });
+    useStore.getState().setComposerText("explain this");
+    useStore.getState().submit();
+    expect(sent.at(-1)).toMatchObject({ type: "submit_prompt", attachEditor: true });
+
+    useStore.getState().setAttachEditor(false);
+    useStore.getState().setComposerText("and this");
+    useStore.getState().submit();
+    expect((sent.at(-1) as { attachEditor?: boolean }).attachEditor).toBeUndefined();
+  });
+
+  it("offers a file again once another is opened or other lines are selected", () => {
+    const host = useStore.getState().applyHostMessage;
+    host({ type: "editor_context", file: { path: "src/a.ts", name: "a.ts" } });
+    useStore.getState().setAttachEditor(false);
+    host({ type: "editor_context", file: { path: "src/a.ts", name: "a.ts" } });
+    expect(useStore.getState().attachEditor).toBe(false);
+    host({ type: "editor_context", file: { path: "src/a.ts", name: "a.ts" }, selection: { startLine: 2, endLine: 4 } });
+    expect(useStore.getState().attachEditor).toBe(true);
+  });
+
+  it("sends nothing about the editor when no file is open", () => {
+    ready();
+    useStore.getState().applyHostMessage({ type: "editor_context" });
+    useStore.getState().setComposerText("hello");
+    useStore.getState().submit();
+    expect((sent.at(-1) as { attachEditor?: boolean }).attachEditor).toBeUndefined();
+  });
+});
+
+describe("History, files and the menu, through the host", () => {
+  it("asks for the conversations, keeps them, and goes back to one", () => {
+    const store = useStore.getState();
+    store.listConversations();
+    store.applyHostMessage({ type: "conversations_update", conversations: [{ sessionId: "s1", title: "Fix it", updatedAt: "", turns: 2, current: false }] });
+    expect(useStore.getState().conversations?.map(c => c.sessionId)).toEqual(["s1"]);
+    useStore.getState().setSurface("history");
+    useStore.getState().openConversation("s1");
+    expect(sent).toEqual([{ type: "list_conversations" }, { type: "resume_conversation", sessionId: "s1" }]);
+    expect(useStore.getState().ui.surface).toBe("activity");
+  });
+
+  it("asks for files as @ is typed and keeps what came back", () => {
+    useStore.getState().searchFiles("log");
+    useStore.getState().applyHostMessage({ type: "file_matches", query: "log", files: ["src/login.ts"] });
+    expect(sent).toEqual([{ type: "search_files", query: "log" }]);
+    expect(useStore.getState().fileMatches).toEqual({ query: "log", files: ["src/login.ts"] });
+  });
+
+  it("runs the menu's commands through the host, and opens an approval's diff by its id", () => {
+    useStore.getState().runHostCommand("comu.mcp.showServers");
+    useStore.setState(state => ({
+      session: { ...state.session, pendingApproval: { interactionId: "i1", title: "Edit", expiresAt: "" } as never }
+    }));
+    useStore.getState().openApprovalDiff();
+    expect(sent).toEqual([
+      { type: "run_command", command: "comu.mcp.showServers" },
+      { type: "open_approval_diff", interactionId: "i1" }
+    ]);
   });
 });

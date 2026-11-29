@@ -49,6 +49,8 @@ export interface TaskRequest {
     activeFile?: string;
     openFiles?: string[];
     selection?: SelectionContext;
+    /** The person sent the active file (and the selection in it) with the message. */
+    attached?: boolean;
   };
   /** The repository map at the start of the task. Omitted means the runtime's default. */
   repoMap?: {
@@ -720,7 +722,8 @@ export type InteractionStatus = "PENDING" | "RESOLVED" | "EXPIRED";
 export type InteractionResponse =
   | { type: "APPROVE" }
   | { type: "APPROVE_SESSION"; scopeKey: string }
-  | { type: "DENY" }
+  /** `message`: what the person wants instead, passed to the model with the denial. */
+  | { type: "DENY"; message?: string }
   | { type: "INPUT"; value: string };
 
 export type ApprovalKind = "file_write" | "file_edit" | "command" | "git_push" | "git_commit" | "tool";

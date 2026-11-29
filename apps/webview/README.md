@@ -26,6 +26,8 @@ Everything is in the URL, so a state worth looking at can be shared as a link:
 | `theme` | `dark`, `light`, `hc-dark`, `hc-light` |
 | `width` | `280`, `340`, `400`, `900`, `full` |
 | `speed` | `0` (instant), `40`, `120`, `400` ms between events |
+| `surface` | `activity` (the conversation), `changes`, `history`, `details` |
+| `drawer` | `overview`, `verification`, `workers`, `memory`: opens the task details on that tab |
 
 For example `?fixture=approval&theme=hc-light&width=280` checks a pending approval in high
 contrast light at the narrowest width the panel supports.
@@ -36,6 +38,25 @@ imported, so none of it reaches the production bundle. That was not true of 0.3.
 shipped the harness and its fixture events as `dist/webview/assets/mount-*.js`. Fixed in 0.3.1,
 whose package contains no harness chunk.
 
+## Layout
+
+The panel is built as a chat with an agent in an editor (`src/components/chat`):
+
+- **Top bar** (`TopBar.tsx`): conversation history, the conversation's name (COMU's mark before
+  anything is asked), a light while COMU works or waits, the number of changed files, a new
+  conversation, and a menu for everything else. It reports no progress of its own.
+- **Conversation** (`Conversation.tsx`, `Rows.tsx`): one virtualised column. What you said sits
+  in a box (rewind on hover); a reply is plain text (copy on hover; thinking behind *Thought*);
+  a tool call is one line, icon by kind and colour by status, the file as a link and its metric
+  on the right, opening to its output, checks, matches or diff; a turn ends in one quiet line
+  with its time, tokens and cost.
+- **Docked above the prompt box**: the live line, the plan as a to-do card, and a permission or
+  question card with numbered answers (digits answer, Esc is No).
+- **Prompt box** (`PromptBox.tsx`): the permission mode (Shift+Tab), the open file as a chip, `@`
+  for files, `/` for commands in sections, the model menu, and send that becomes Stop.
+- **Views** (`Views.tsx`): history, changed files and task details open in place of the
+  conversation and come back with Esc.
+
 ## Design rules
 
 - **Every colour resolves from a VS Code theme variable.** Components use the semantic aliases in
@@ -43,13 +64,13 @@ whose package contains no harness chunk.
   never a `--vscode-*` variable directly, so a theme problem is fixable in one file. `tests/
   theming.test.ts` fails the build if a literal colour or a raw VS Code variable appears in a
   component style.
-- **No emoji as icons.** Icons are inline SVG from Microsoft Codicons, drawing with `currentColor`
-  so they inherit their surrounding token. See `NOTICE.md` at the repository root for attribution.
+- **No emoji as icons.** Icons are COMU's own inline SVG set (`src/components/primitives/glyphs.ts`),
+  drawing with `currentColor` so they inherit their surrounding token.
 - **Design for 280px first.** Nothing may break mid-word or overflow horizontally. Test at 280,
   340, 400 and 900.
 - **Motion is functional only** and respects `prefers-reduced-motion`.
 - **A row is something that happened.** What is happening *now* belongs to the live status line
-  pinned below the stream, which is replaced in place and disappears with the task. The three row
+  pinned below the conversation, which is replaced in place and disappears with the task. The three row
   levels — outcome, substance, routine — are what make a failure impossible to mistake for a
   directory listing. See
   [decision 0016](../../docs/decisions/0016-the-activity-stream-reports-work-not-state.md).

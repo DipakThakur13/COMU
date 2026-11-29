@@ -35,12 +35,14 @@ export function mountHarness(rootElement: HTMLElement) {
   });
 
   const surface = params.get("surface");
-  if (surface === "changes" || surface === "activity") {
+  if (surface === "changes" || surface === "activity" || surface === "history" || surface === "details") {
     useStore.getState().setSurface(surface);
   }
   const drawer = params.get("drawer");
   if (drawer === "overview" || drawer === "verification" || drawer === "memory" || drawer === "workers") {
+    // The task details open as their own view, on the tab asked for.
     useStore.getState().setDrawer(drawer);
+    useStore.getState().setSurface("details");
   }
   if (params.get("settings") === "1") {
     useStore.getState().setSettingsOpen(true);

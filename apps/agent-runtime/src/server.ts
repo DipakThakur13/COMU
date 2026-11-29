@@ -2,7 +2,7 @@ import express, { Express, Request, Response, NextFunction } from 'express';
 import { Server } from 'http';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import cors from 'cors';
-import { resolve, isAbsolute, join, dirname } from 'path';
+import { resolve, isAbsolute, join, dirname, relative as relativeTo, sep } from 'path';
 import { statSync, realpathSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { buildConfinement, detectSandbox } from '@comu/sandbox';
@@ -149,6 +149,34 @@ function editorFiles(editor: unknown): { activeFile?: string; openFiles?: string
     ...(typeof e.activeFile === 'string' ? { activeFile: e.activeFile } : {}),
     ...(Array.isArray(e.openFiles) ? { openFiles: e.openFiles.filter((f): f is string => typeof f === 'string').slice(0, MAX_EDITOR_FILES) } : {})
   };
+}
+
+/** The most of a selection the model is given with a message. */
+const MAX_ATTACHED_SELECTION = 20_000;
+
+/**
+ * What the person sent from the editor with their message, as the model reads it: the file they
+ * are in and, when they selected lines, those lines. Only when the prompt box's file chip was on
+ * (`editor.attached`); otherwise the open files only shape the repository map.
+ */
+export function editorAttachment(editor: unknown, workspaceRoot: string): string | undefined {
+  if (!editor || typeof editor !== 'object') return undefined;
+  const e = editor as { attached?: unknown; activeFile?: unknown; selection?: any };
+  if (e.attached !== true || typeof e.activeFile !== 'string' || !e.activeFile) return undefined;
+  const shown = (file: string) => {
+    const rel = relativeTo(workspaceRoot, file);
+    return !rel || rel.startsWith('..') || isAbsolute(rel) ? file : rel.split(sep).join('/');
+  };
+  const file = shown(e.activeFile);
+  const sel = e.selection;
+  if (sel && typeof sel.text === 'string' && sel.text.length > 0 && Number.isInteger(sel.startLine) && Number.isInteger(sel.endLine)) {
+    const text = sel.text.length > MAX_ATTACHED_SELECTION ? `${sel.text.slice(0, MAX_ATTACHED_SELECTION)}\n… (truncated)` : sel.text;
+    const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run: string) => run.length));
+    const fence = '`'.repeat(longest + 1);
+    const lines = sel.startLine === sel.endLine ? `line ${sel.startLine}` : `lines ${sel.startLine}-${sel.endLine}`;
+    return `[From the editor: ${lines} of ${file} are selected.]\n${fence}\n${text}\n${fence}`;
+  }
+  return `[From the editor: ${file} is open.]`;
 }
 
 export const AUTH_HEADER = 'authorization';
@@ -923,6 +951,8 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
       if (mode === 'AUTO' && invoked.command.mode) mode = invoked.command.mode;
     }
   }
+  const attachment = editorAttachment(taskReq.editor, workspaceRoot);
+  if (attachment) modelPrompt = `${modelPrompt}\n\n${attachment}`;
 
   // Autonomy Guard: readonly | ask | auto, defaulting to ask.
   let autonomy: TaskAutonomy = 'ask';

@@ -110,6 +110,18 @@ describe("Approval flow in the orchestrator (Phase 1.2)", () => {
     expect(h.events.find(e => e.type === "approval.decided")?.decision).toBe("DENIED");
   });
 
+  it("ask: a denial that says what to do instead passes those words to the model", async () => {
+    const h = harness("ask", [{ text: "Writing.", toolCalls: [writeA] }, { text: "I will use b.ts." }, { text: "Done." }]);
+    const interaction = await h.waitForInteraction();
+    h.interactionManager.resolveInteraction(h.ctx.taskId, interaction.interactionId, { type: "DENY", message: "  Put it in src/b.ts instead  " });
+    await h.promise;
+
+    expect(h.files.get("src/a.ts")).toBe("const a = 1;\n");
+    const toolMsg = (h.model.requests[1].messages || []).find(m => m.role === "tool");
+    expect(String(toolMsg?.content)).toContain("APPROVAL_DENIED");
+    expect(String(toolMsg?.content)).toContain('"Put it in src/b.ts instead"');
+  });
+
   it("ask: approve-for-session with a directory scope covers the next file in that directory but not a command", async () => {
     const h = harness("ask", [
       { text: "Writing.", toolCalls: [writeA] },

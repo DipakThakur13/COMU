@@ -358,7 +358,8 @@ export interface SequencedEvent {
 }
 
 export interface UiState {
-  surface: "activity" | "changes";
+  /** The panel shows one view at a time: the conversation, or one opened from its top bar. */
+  surface: "activity" | "changes" | "history" | "details";
   drawer?: "overview" | "verification" | "memory" | "workers" | "context";
   settingsOpen: boolean;
   composer: {

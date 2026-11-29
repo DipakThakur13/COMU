@@ -5,7 +5,7 @@ import type { ApprovalView } from "@comu/ui-state";
 import type { InteractionRequest } from "@comu/protocol";
 import { ApprovalCard } from "../src/components/approval/ApprovalCard.js";
 import { QuestionCard } from "../src/components/approval/QuestionCard.js";
-import { PlanRibbon } from "../src/components/plan/PlanRibbon.js";
+import { TodoCard } from "../src/components/chat/Views.js";
 import { ChangesPanel } from "../src/components/changes/ChangesPanel.js";
 
 const NL = String.fromCharCode(10);
@@ -96,15 +96,74 @@ describe("ApprovalCard: answering from the keyboard", () => {
     expect(onRespond).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Yes" }));
     fireEvent.keyDown(card, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "No" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "No, and tell COMU what to do instead" }));
     expect(onRespond).not.toHaveBeenCalled();
   });
 
-  it("numbers the answers in order, Yes first and No last", () => {
+  it("numbers the answers in order: Yes first, then No, then No with an instruction", () => {
     render(<ApprovalCard approval={fileApproval()} onRespond={() => {}} />);
     const answers = within(screen.getByRole("list", { name: "Your answer" })).getAllByRole("button");
     expect(answers[0].textContent).toBe("1Yes");
-    expect(answers.at(-1)?.textContent).toMatch(/^\d+NoEsc$/);
+    expect(answers.at(-2)?.textContent).toMatch(/^\d+NoEsc$/);
+    expect(answers.at(-1)?.textContent).toMatch(/^\d+No, and tell COMU what to do instead$/);
+  });
+
+  it("answers with the option whose number is pressed", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    const card = screen.getByRole("group", { name: /Modify src\/auth\/login\.ts/ });
+    fireEvent.keyDown(card, { key: "2" });
+    expect(onRespond).toHaveBeenCalledWith({ type: "APPROVE_SESSION", scopeKey: "file:src/auth/login.ts" });
+  });
+
+  it("asks twice before the broadest grant, even from its number", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    const card = screen.getByRole("group", { name: /Modify src\/auth\/login\.ts/ });
+    fireEvent.keyDown(card, { key: "4" });
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(screen.getByText("Allow every write for the rest of this task, without asking?")).toBeTruthy();
+  });
+});
+
+describe("ApprovalCard: no, and what to do instead", () => {
+  it("sends the instruction with the denial, for the model to follow", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    fireEvent.click(screen.getByRole("button", { name: "No, and tell COMU what to do instead" }));
+    const input = screen.getByRole("textbox", { name: "What COMU should do instead" });
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: "Put the limiter in middleware instead" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onRespond).toHaveBeenCalledWith({ type: "DENY", message: "Put the limiter in middleware instead" });
+  });
+
+  it("denies plainly when nothing was typed, and Esc goes back to the answers first", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    const card = screen.getByRole("group", { name: /Modify src\/auth\/login\.ts/ });
+    fireEvent.click(screen.getByRole("button", { name: "No, and tell COMU what to do instead" }));
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "What COMU should do instead" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "No, and tell COMU what to do instead" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onRespond).toHaveBeenCalledWith({ type: "DENY" });
+  });
+
+  it("does not let a typed digit answer the card", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    fireEvent.click(screen.getByRole("button", { name: "No, and tell COMU what to do instead" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "What COMU should do instead" }), { key: "1" });
+    expect(onRespond).not.toHaveBeenCalled();
+  });
+
+  it("offers the editor's diff for a file change when the host can show one", () => {
+    const onOpenDiff = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={() => {}} onOpenDiff={onOpenDiff} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open diff" }));
+    expect(onOpenDiff).toHaveBeenCalled();
   });
 });
 
@@ -246,7 +305,7 @@ describe("ApprovalCard: bodies", () => {
   });
 });
 
-describe("PlanRibbon", () => {
+describe("The plan as a to-do card", () => {
   const plan = {
     planId: "p1",
     version: 1,
@@ -260,24 +319,23 @@ describe("PlanRibbon", () => {
     ]
   };
 
-  it("shows the current step and position without being expanded", () => {
-    render(<PlanRibbon plan={plan} />);
+  it("shows the step in progress and how many are done without being opened", () => {
+    render(<TodoCard plan={plan} />);
     expect(screen.getByText("Add the limiter")).toBeTruthy();
-    expect(screen.getByText("2/3")).toBeTruthy();
+    expect(screen.getByText("1/3")).toBeTruthy();
     expect(screen.queryByText("Locate the handler")).toBeNull();
   });
 
-  it("expands to the full step list with results", () => {
-    render(<PlanRibbon plan={plan} />);
-    const toggle = screen.getByRole("button", { expanded: false });
-    fireEvent.click(toggle);
+  it("opens to the full list with what each finished step found", () => {
+    render(<TodoCard plan={plan} />);
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.getByText("Locate the handler")).toBeTruthy();
     expect(screen.getByText("Found login.ts")).toBeTruthy();
     expect(screen.getByText("Verify")).toBeTruthy();
   });
 
   it("says the plan is complete when no step remains", () => {
-    render(<PlanRibbon plan={{ ...plan, currentIndex: -1, completedCount: 3 }} />);
+    render(<TodoCard plan={{ ...plan, currentIndex: -1, completedCount: 3 }} />);
     expect(screen.getByText("Plan complete")).toBeTruthy();
     expect(screen.getByText("3/3")).toBeTruthy();
   });

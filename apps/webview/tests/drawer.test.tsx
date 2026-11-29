@@ -3,7 +3,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import type { VerificationResult, WorkspaceMemoryEntry } from "@comu/protocol";
 import { createInitialSessionState, type SessionState, type WorkerView } from "@comu/ui-state";
-import { Drawer, availableTabs } from "../src/components/drawer/Drawer.js";
+import { availableTabs, type DrawerSurface } from "../src/components/drawer/tabs.js";
+import { DetailsView } from "../src/components/chat/Views.js";
 
 afterEach(() => cleanup());
 
@@ -43,14 +44,16 @@ const workers: WorkerView[] = [
   { subagentId: "s2", subagentType: "review", status: "FAILED", summary: "Could not reach the linter." }
 ];
 
-function draw(state: SessionState, open?: Parameters<typeof Drawer>[0]["open"], onSelect = vi.fn()) {
-  return { onSelect, ...render(<Drawer session={state} open={open} onSelect={onSelect} />) };
+/** The task-details view, opened from the top bar's menu, on the tab asked for. */
+function draw(state: SessionState, open?: DrawerSurface, onBack = vi.fn()) {
+  return { onBack, ...render(<DetailsView session={state} initial={open} onBack={onBack} onOpenFile={() => {}} />) };
 }
 
 describe("Which surfaces exist", () => {
-  it("renders nothing at all when no surface has content", () => {
-    const { container } = draw(session());
-    expect(container.firstChild).toBeNull();
+  it("says there is nothing yet rather than showing empty tabs", () => {
+    draw(session());
+    expect(screen.queryAllByRole("tab")).toEqual([]);
+    expect(screen.getByText(/Nothing to show yet/)).toBeTruthy();
   });
 
   it("offers a surface only once it has content", () => {
@@ -85,11 +88,11 @@ describe("Which surfaces exist", () => {
   });
 });
 
-describe("Opening and closing", () => {
-  it("starts closed, showing labelled tabs and no body", () => {
+describe("Opening and moving between tabs", () => {
+  it("opens on the first tab with content, its tabs labelled", () => {
     draw(session({ memory }));
-    expect(screen.getByRole("tab", { name: /Memory/ })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Memory" })).toBeNull();
+    expect(screen.getByRole("tab", { name: /Memory/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel", { name: "Memory" })).toBeTruthy();
   });
 
   it("labels every tab in words, never an icon alone", () => {
@@ -99,27 +102,26 @@ describe("Opening and closing", () => {
     }
   });
 
-  it("reports which tab is open to assistive technology", () => {
-    draw(session({ memory }), "memory");
-    const tab = screen.getByRole("tab", { name: /Memory/ });
-    expect(tab.getAttribute("aria-selected")).toBe("true");
-    expect(tab.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("region", { name: "Memory" })).toBeTruthy();
-  });
-
-  it("asks the store to toggle when a tab is clicked", () => {
-    const { onSelect } = draw(session({ memory }));
+  it("shows the tab that is clicked, and says which is selected", () => {
+    draw(session({ verification, memory }));
     fireEvent.click(screen.getByRole("tab", { name: /Memory/ }));
-    expect(onSelect).toHaveBeenCalledWith("memory");
+    expect(screen.getByRole("tab", { name: /Memory/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: /Verification/ }).getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByRole("tabpanel", { name: "Memory" })).toBeTruthy();
   });
 
-  it("falls back to closed when the open surface loses its content", () => {
-    // Workers finish and disappear while their panel is open: show the strip, not an empty body
-    // claiming a tab that is no longer there.
+  it("falls back to a tab with content when the one asked for has none", () => {
+    // Workers finish and disappear: show what there is, not an empty panel for a tab that is gone.
     draw(session({ memory }), "workers");
-    expect(screen.queryByRole("region", { name: "Workers" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Memory" })).toBeNull();
-    expect(screen.getByRole("tab", { name: /Memory/ }).getAttribute("aria-selected")).toBe("false");
+    expect(screen.queryByRole("tabpanel", { name: "Workers" })).toBeNull();
+    expect(screen.getByRole("tabpanel", { name: "Memory" })).toBeTruthy();
+  });
+
+  it("goes back to the conversation from its back button and with Esc", () => {
+    const { onBack } = draw(session({ memory }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the conversation" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onBack).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -170,7 +172,7 @@ describe("Memory", () => {
 
   it("offers no edit or delete control, because the engine has no such operation", () => {
     draw(session({ memory }), "memory");
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(within(screen.getByRole("tabpanel", { name: "Memory" })).queryByRole("button")).toBeNull();
   });
 });
 

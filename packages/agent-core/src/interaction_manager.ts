@@ -11,7 +11,12 @@ export interface ApprovalDecision {
   reason: "APPROVED" | "APPROVED_SESSION" | "DENIED" | "TIMEOUT";
   scopeKey?: string;
   interactionId: string;
+  /** With a denial: what the person said to do instead. */
+  feedback?: string;
 }
+
+/** What a denial may say back to the model: an instruction, not a document. */
+export const MAX_DENIAL_FEEDBACK = 2000;
 
 interface PendingDeferred {
   request: InteractionRequest;
@@ -293,7 +298,8 @@ export class InteractionManager {
       } else if (response.type === "APPROVE_SESSION") {
         item.resolve({ approved: true, reason: "APPROVED_SESSION", scopeKey: response.scopeKey, interactionId });
       } else {
-        item.resolve({ approved: false, reason: "DENIED", interactionId });
+        const feedback = response.type === "DENY" && typeof response.message === "string" ? response.message.trim().slice(0, MAX_DENIAL_FEEDBACK) : "";
+        item.resolve({ approved: false, reason: "DENIED", interactionId, ...(feedback ? { feedback } : {}) });
       }
     }
 

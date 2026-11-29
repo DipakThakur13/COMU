@@ -62,8 +62,43 @@ export interface HostCommandsMessage {
   commands: Array<{ name: string; description?: string; argumentHint?: string; source: "project" | "user" }>;
 }
 
+/** One earlier (or the current) conversation in the folder, for the panel's history list. */
+export interface ConversationListItem {
+  sessionId: string;
+  title: string;
+  updatedAt: string;
+  turns: number;
+  current: boolean;
+}
+
+/** The folder's conversations, newest first, as asked for by `list_conversations`. */
+export interface HostConversationsMessage {
+  type: "conversations_update";
+  conversations: ConversationListItem[];
+}
+
+/**
+ * What is open in the editor, for the prompt box to offer as context: the file, and the lines
+ * selected in it. Absent `file` means no text editor has focus.
+ */
+export interface HostEditorContextMessage {
+  type: "editor_context";
+  file?: { path: string; name: string };
+  selection?: { startLine: number; endLine: number };
+}
+
+/** Workspace files matching what was typed after "@", for the prompt box to offer. */
+export interface HostFileMatchesMessage {
+  type: "file_matches";
+  query: string;
+  files: string[];
+}
+
 export type HostToWebviewMessage =
   | HostCommandsMessage
+  | HostConversationsMessage
+  | HostEditorContextMessage
+  | HostFileMatchesMessage
   | HostSnapshotMessage
   | HostEventsMessage
   | HostProvidersMessage
@@ -90,6 +125,11 @@ export interface WebviewSubmitMessage {
   modelId: string;
   mode: TaskMode;
   autonomy: TaskAutonomy;
+  /**
+   * Send the open file (and the selected lines) with the prompt, as the prompt box's chip shows.
+   * The host reads them when the prompt is sent; the webview never sees file contents.
+   */
+  attachEditor?: boolean;
 }
 
 export interface WebviewCancelMessage {
@@ -170,9 +210,38 @@ export interface WebviewNewConversationMessage {
   type: "new_conversation";
 }
 
-/** Choose an earlier conversation to go back to (the host shows the list). */
+/**
+ * Go back to an earlier conversation: the one named, or, with no id, the host shows the list.
+ */
 export interface WebviewResumeConversationMessage {
   type: "resume_conversation";
+  sessionId?: string;
+}
+
+/** Asks for the folder's conversations, for the panel's history list. */
+export interface WebviewListConversationsMessage {
+  type: "list_conversations";
+}
+
+/** Asks for workspace files whose path matches `query`, as "@" is typed. */
+export interface WebviewSearchFilesMessage {
+  type: "search_files";
+  query: string;
+}
+
+/** The panel's own menu, running one of the extension's commands. Only these are accepted. */
+export const PANEL_HOST_COMMANDS = ["comu.mcp.showServers", "comu.mcp.forgetApprovals", "comu.openInNewTab", "comu.undoLastTurn"] as const;
+export type PanelHostCommand = (typeof PANEL_HOST_COMMANDS)[number];
+
+/** Opens the pending approval's proposed change in the editor's side-by-side diff. */
+export interface WebviewOpenApprovalDiffMessage {
+  type: "open_approval_diff";
+  interactionId: string;
+}
+
+export interface WebviewRunCommandMessage {
+  type: "run_command";
+  command: PanelHostCommand;
 }
 
 export interface WebviewTelemetryMessage {
@@ -201,4 +270,8 @@ export type WebviewToHostMessage =
   | WebviewRequestCommandsMessage
   | WebviewNewConversationMessage
   | WebviewResumeConversationMessage
+  | WebviewListConversationsMessage
+  | WebviewSearchFilesMessage
+  | WebviewRunCommandMessage
+  | WebviewOpenApprovalDiffMessage
   | WebviewTelemetryMessage;

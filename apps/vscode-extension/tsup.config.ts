@@ -13,7 +13,9 @@ export default defineConfig({
     '@comu/session-store',
     '@comu/provider-nvidia',
     '@comu/model-core',
-    '@comu/mcp-config'
+    '@comu/mcp-config',
+    '@comu/diff-engine',
+    '@comu/shared'
   ],
   sourcemap: true,
   clean: false,

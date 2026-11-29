@@ -55,6 +55,8 @@ function formatCountdown(seconds: number): string {
 export interface ApprovalCardProps {
   approval: ApprovalView;
   onRespond: (response: InteractionResponse) => void;
+  /** Opens the proposed change in the editor's own side-by-side diff. */
+  onOpenDiff?: () => void;
 }
 
 /**
@@ -70,11 +72,14 @@ export interface ApprovalCardProps {
  *  - expiry is stated in words, because a silent timeout that denies would be baffling
  *  - a push is marked as unconditional and offers no session grant at all
  */
-export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
+export function ApprovalCard({ approval, onRespond, onOpenDiff }: ApprovalCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const [confirming, setConfirming] = useState<string>();
+  /** Saying no with an instruction: what COMU should do instead, passed to the model. */
+  const [instead, setInstead] = useState<string>();
+  const insteadRef = useRef<HTMLInputElement>(null);
 
   const payload = approval.payload;
   const isPush = payload?.kind === "git_push";
@@ -93,7 +98,14 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
     return () => window.clearInterval(id);
   }, [approval.interactionId]);
 
-  useEffect(() => setConfirming(undefined), [approval.interactionId]);
+  useEffect(() => {
+    setConfirming(undefined);
+    setInstead(undefined);
+  }, [approval.interactionId]);
+
+  useEffect(() => {
+    if (instead !== undefined) insteadRef.current?.focus();
+  }, [instead !== undefined]);
 
   const scopes = payload?.scopes ?? [];
   const deny = () => onRespond({ type: "DENY" });
@@ -132,7 +144,17 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
       event.preventDefault();
       event.stopPropagation();
       if (confirming) setConfirming(undefined);
+      else if (instead !== undefined) setInstead(undefined);
       else deny();
+      return;
+    }
+    // A number answers with that option, as in a terminal; never while typing an instruction.
+    if (/^[1-9]$/.test(event.key) && instead === undefined && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const option = listRef.current?.querySelector<HTMLButtonElement>(`button[data-number="${event.key}"]:not(:disabled)`);
+      if (option) {
+        event.preventDefault();
+        option.click();
+      }
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -146,6 +168,8 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
 
   let number = 0;
   const num = () => <span className={styles.num} aria-hidden="true">{++number}</span>;
+  /** The number the next option will show, for the key that answers with it. */
+  const next = () => String(number + 1);
 
   return (
     <div
@@ -186,6 +210,12 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
               <span className={styles.add}>+{payload.file.additions}</span>
               <span className={styles.del}>-{payload.file.deletions}</span>
             </span>
+            {onOpenDiff ? (
+              <button type="button" className={styles.openDiff} onClick={onOpenDiff} title="Open the change side by side in the editor">
+                <Icon name="diff" size={11} />
+                Open diff
+              </button>
+            ) : null}
           </p>
           {payload.file.note ? <p className={styles.warn}>{payload.file.note}</p> : null}
           <DiffView
@@ -194,6 +224,8 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
             content={payload.file.content}
             operation={payload.file.operation}
             truncated={payload.file.truncated}
+            // Docked above the prompt box, the change leaves room for the answers below it.
+            maxHeight={180}
           />
         </>
       ) : null}
@@ -233,7 +265,7 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
 
       <ol ref={listRef} className={styles.options} aria-label="Your answer">
         <li>
-          <button type="button" className={`${styles.option} ${styles.optionYes}`} disabled={expired} onClick={() => onRespond({ type: "APPROVE" })}>
+          <button type="button" data-number={next()} className={`${styles.option} ${styles.optionYes}`} disabled={expired} onClick={() => onRespond({ type: "APPROVE" })}>
             {num()}
             <span className={styles.optionLabel}>Yes</span>
           </button>
@@ -260,6 +292,7 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
             <li key={scope.key}>
               <button
                 type="button"
+                data-number={next()}
                 className={`${styles.option} ${WEIGHT_CLASS[weight]}`}
                 disabled={expired}
                 onClick={() => (weight === "confirm" ? setConfirming(scope.key) : onRespond({ type: "APPROVE_SESSION", scopeKey: scope.key }))}
@@ -278,7 +311,7 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
         })}
 
         <li>
-          <button type="button" className={`${styles.option} ${styles.optionNo}`} onClick={deny}>
+          <button type="button" data-number={next()} className={`${styles.option} ${styles.optionNo}`} onClick={deny}>
             {num()}
             <span className={styles.optionLabel}>No</span>
             <kbd className={styles.key} aria-hidden="true">
@@ -286,6 +319,38 @@ export function ApprovalCard({ approval, onRespond }: ApprovalCardProps) {
             </kbd>
           </button>
         </li>
+
+        {isPush ? null : (
+          <li>
+            {instead === undefined ? (
+              <button type="button" data-number={next()} className={`${styles.option} ${styles.optionNo}`} onClick={() => setInstead("")}>
+                {num()}
+                <span className={styles.optionLabel}>No, and tell COMU what to do instead</span>
+              </button>
+            ) : (
+              <form
+                className={styles.ownAnswer}
+                onSubmit={event => {
+                  event.preventDefault();
+                  const message = instead.trim();
+                  onRespond(message ? { type: "DENY", message } : { type: "DENY" });
+                }}
+              >
+                <input
+                  ref={insteadRef}
+                  className={styles.ownInput}
+                  value={instead}
+                  placeholder="What should COMU do instead?"
+                  aria-label="What COMU should do instead"
+                  onChange={event => setInstead(event.target.value)}
+                />
+                <button type="submit" className={styles.ownSend}>
+                  Send
+                </button>
+              </form>
+            )}
+          </li>
+        )}
       </ol>
 
       <p className={styles.denyNote}>

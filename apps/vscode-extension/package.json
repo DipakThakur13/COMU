@@ -48,6 +48,19 @@
         "title": "COMU: Open Chat"
       },
       {
+        "command": "comu.openInNewTab",
+        "title": "COMU: Open in New Tab",
+        "icon": "resources/comu-activity.svg"
+      },
+      {
+        "command": "comu.focus",
+        "title": "COMU: Focus the Conversation"
+      },
+      {
+        "command": "comu.stop",
+        "title": "COMU: Stop the Task"
+      },
+      {
         "command": "comu.undoLastTurn",
         "title": "COMU: Undo Last Turn"
       },
@@ -80,6 +93,22 @@
         "title": "COMU: Test NVIDIA Connection"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "comu.openInNewTab",
+          "group": "navigation@90",
+          "when": "resourceScheme == file"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "comu.openInNewTab",
+          "group": "navigation",
+          "when": "view == comu.chatView"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -249,7 +278,8 @@
     "eventsource-parser": "^4.1.0",
     "@comu/ui-state": "workspace:*",
     "@comu/session-store": "workspace:*",
-    "@comu/mcp-config": "workspace:*"
+    "@comu/mcp-config": "workspace:*",
+    "@comu/diff-engine": "workspace:*"
   },
   "devDependencies": {
     "@types/glob": "^9.0.0",

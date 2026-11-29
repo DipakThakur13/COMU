@@ -57,6 +57,13 @@ export const GLYPHS = {
   send: `<path d="M2.5 8H13M9 4l4 4-4 4"/>`,
   arrowUp: `<path d="M8 13.5V3M3.75 7.25 8 3l4.25 4.25"/>`,
   settings: `<path d="M2 4h12M2 8h12M2 12h12"/>${NODE(9, 2.5)}${NODE(3.5, 6.5)}${NODE(7, 10.5)}`,
+  plus: `<path d="M8 2.5v11M2.5 8h11"/>`,
+  more: `${NODE(2, 6.5)}${NODE(6.5, 6.5)}${NODE(11, 6.5)}`,
+  copy: `<path d="M5.25 5.25h8v8.5h-8z"/><path d="M10.75 5.25V2.25h-8.5v8.5h3"/>`,
+  at: `<circle cx="8" cy="8" r="2.5"/><path d="M10.5 5.5v3.75c0 1.25 2.75 1.25 3-1.25A5.75 5.75 0 1 0 11 13"/>`,
+  slash: `<path d="M10.5 2.5 5.5 13.5"/>`,
+  back: `<path d="M13 8H3M7 4 3 8l4 4"/>`,
+  shield: `<path d="M8 1.75 13.25 3.75v4c0 3.25-2.25 5.5-5.25 6.5-3-1-5.25-3.25-5.25-6.5v-4z"/>`,
 
   // ── COMU itself: the mark, fitted to 16 ───────────────────────────────
   agent: `<path d="M9.22 4.11A4.75 4.75 0 1 0 9.22 11.89" stroke-width="2"/><rect x="8.5" y="6.5" width="2.25" height="3" fill="currentColor" stroke="none"/>`

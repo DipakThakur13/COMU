@@ -14,3 +14,9 @@
   0% { background-position: 100% 50%; }
   100% { background-position: 0 50%; }
 }
+
+/* Something is working: a light that breathes. */
+@keyframes comu-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}

@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import type { InteractionResponse, ProviderConfig, ProviderTestResult, TaskAutonomy, TaskMode } from "@comu/protocol";
 import {
+  ConversationListItem,
   HostToWebviewMessage,
+  PanelHostCommand,
   SessionState,
   UiState,
   WebviewToHostMessage,
@@ -16,6 +18,25 @@ export interface VsCodeApi {
   postMessage: (message: WebviewToHostMessage) => void;
   getState: () => unknown;
   setState: (state: unknown) => void;
+}
+
+/**
+ * The one control for how much COMU may do, as the prompt box shows it: ask before each edit and
+ * command, act without asking, plan first, or read only. It sets the task's autonomy, and Plan its
+ * mode; every other mode is AUTO, which lets the runtime decide whether a message needs tools.
+ */
+export type PermissionMode = "ask" | "auto" | "plan" | "readonly";
+export const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "auto", "plan", "readonly"];
+
+export function permissionModeOf(composer: Pick<UiState["composer"], "mode" | "autonomy">): PermissionMode {
+  if (composer.mode === "PLAN" && composer.autonomy !== "readonly") return "plan";
+  return composer.autonomy;
+}
+
+/** What the open editor offers as context, as the host last reported it. */
+export interface EditorContext {
+  file?: { path: string; name: string };
+  selection?: { startLine: number; endLine: number };
 }
 
 export interface StoreState {
@@ -63,6 +84,25 @@ export interface StoreState {
   newConversation: () => void;
   /** Asks the host for the list of earlier conversations, to resume one. */
   resumeConversation: () => void;
+  /** The folder's conversations, for the history view; undefined until the host has sent them. */
+  conversations?: ConversationListItem[];
+  /** Asks the host for the folder's conversations. */
+  listConversations: () => void;
+  /** Goes back to one conversation from the history view. */
+  openConversation: (sessionId: string) => void;
+  /** The open file and selection the host last reported; the prompt box shows it as a chip. */
+  editor: EditorContext;
+  /** Whether the next prompt carries the open file. Each new file or selection offers it again. */
+  attachEditor: boolean;
+  setAttachEditor: (attach: boolean) => void;
+  /** Files matching what follows "@", as the host last answered. */
+  fileMatches?: { query: string; files: string[] };
+  searchFiles: (query: string) => void;
+  setPermissionMode: (mode: PermissionMode) => void;
+  /** Runs one of the extension's commands from the panel's menu. */
+  runHostCommand: (command: PanelHostCommand) => void;
+  /** Opens the pending approval's change in the editor's own diff view. */
+  openApprovalDiff: () => void;
   respondInteraction: (response: InteractionResponse) => void;
   saveProviderKey: (providerId: string, key: string, endpoint?: string) => void;
   removeProviderKey: (providerId: string) => void;
@@ -127,6 +167,29 @@ export const useStore = create<StoreState>((set, get) => ({
 
       case "commands_update":
         set({ commands: message.commands });
+        break;
+
+      case "conversations_update":
+        set({ conversations: message.conversations });
+        break;
+
+      case "editor_context": {
+        const previous = get().editor;
+        const editor: EditorContext = {
+          ...(message.file ? { file: message.file } : {}),
+          ...(message.file && message.selection ? { selection: message.selection } : {})
+        };
+        // Dismissing the chip is for what it showed: another file or another selection is offered again.
+        const changed =
+          previous.file?.path !== editor.file?.path ||
+          previous.selection?.startLine !== editor.selection?.startLine ||
+          previous.selection?.endLine !== editor.selection?.endLine;
+        set(state => ({ editor, attachEditor: changed ? true : state.attachEditor }));
+        break;
+      }
+
+      case "file_matches":
+        set({ fileMatches: { query: message.query, files: message.files } });
         break;
 
       case "provider_test_result":
@@ -210,12 +273,14 @@ export const useStore = create<StoreState>((set, get) => ({
       return;
     }
     if (!prompt || !ui.composer.modelId) return;
+    const { editor, attachEditor } = get();
     post({
       type: "submit_prompt",
       prompt,
       modelId: ui.composer.modelId,
       mode: ui.composer.mode,
-      autonomy: ui.composer.autonomy
+      autonomy: ui.composer.autonomy,
+      ...(attachEditor && editor.file ? { attachEditor: true } : {})
     });
     set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
   },
@@ -249,6 +314,43 @@ export const useStore = create<StoreState>((set, get) => ({
 
   resumeConversation: () => {
     get().post({ type: "resume_conversation" });
+  },
+
+  listConversations: () => {
+    get().post({ type: "list_conversations" });
+  },
+
+  openConversation: sessionId => {
+    get().post({ type: "resume_conversation", sessionId });
+    set(state => ({ ui: { ...state.ui, surface: "activity" } }));
+  },
+
+  editor: {},
+  attachEditor: true,
+  setAttachEditor: attachEditor => set({ attachEditor }),
+
+  searchFiles: query => {
+    get().post({ type: "search_files", query });
+  },
+
+  setPermissionMode: mode => {
+    const autonomy = mode === "plan" ? "ask" : mode;
+    const taskMode = mode === "plan" ? "PLAN" : "AUTO";
+    const changedAutonomy = get().ui.composer.autonomy !== autonomy;
+    set(state => ({
+      ui: { ...state.ui, composer: { ...state.ui.composer, mode: taskMode, autonomy } },
+      autonomyTouched: true
+    }));
+    if (changedAutonomy) get().post({ type: "set_autonomy", autonomy });
+  },
+
+  runHostCommand: command => {
+    get().post({ type: "run_command", command });
+  },
+
+  openApprovalDiff: () => {
+    const pending = get().session.pendingApproval;
+    if (pending?.interactionId) get().post({ type: "open_approval_diff", interactionId: pending.interactionId });
   },
 
   respondInteraction: response => {

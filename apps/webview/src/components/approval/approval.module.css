@@ -332,3 +332,28 @@
 .ownSend:disabled {
   opacity: 0.45;
 }
+
+.openDiff {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-tag);
+  background: transparent;
+  color: var(--comu-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.openDiff:hover {
+  border-color: var(--comu-border-strong);
+  background: var(--comu-hover);
+}
+
+.openDiff:focus-visible {
+  outline: 1px solid var(--comu-focus);
+  outline-offset: -1px;
+}
