@@ -23253,6 +23253,7 @@ var require_dist2 = __commonJS({
     __export(index_exports, {
       BaseError: () => BaseError,
       ModelError: () => ModelError,
+      ModelUnavailableError: () => ModelUnavailableError,
       PermissionError: () => PermissionError,
       ProtocolError: () => ProtocolError,
       ProviderAuthenticationError: () => ProviderAuthenticationError,
@@ -23305,6 +23306,17 @@ var require_dist2 = __commonJS({
     var ProviderUnknownError = class extends ProviderError {
     };
     var UnsupportedModelError = class extends ProviderError {
+    };
+    var ModelUnavailableError = class extends ProviderInvalidRequestError {
+      constructor(message, providerId, modelId, status) {
+        super(message);
+        this.providerId = providerId;
+        this.modelId = modelId;
+        this.status = status;
+      }
+      providerId;
+      modelId;
+      status;
     };
     var ToolError = class extends BaseError {
     };
@@ -25573,6 +25585,7 @@ var require_dist4 = __commonJS({
       ComuDiffEngine: () => ComuDiffEngine2,
       EditMatchError: () => EditMatchError,
       applyEdit: () => applyEdit,
+      readEditArgs: () => readEditArgs,
       rebaseChange: () => rebaseChange,
       reverseUnifiedDiff: () => reverseUnifiedDiff2
     });
@@ -25850,6 +25863,61 @@ var require_dist4 = __commonJS({
         }
       }
       return `${base} The closest region is lines ${best.at + 1}-${best.at + span} (${best.score} of ${solid} lines agree).${diff4} Copy oldText from the file as it is now.`;
+    }
+    var OLD_KEYS = ["oldText", "old_text", "old_string", "oldString", "old_str", "search", "find", "original", "old"];
+    var NEW_KEYS = ["newText", "new_text", "new_string", "newString", "new_str", "replace", "replacement", "updated", "new"];
+    var ALL_KEYS = ["replaceAll", "replace_all"];
+    var EXAMPLE = `{"path":"src/index.ts","edits":[{"oldText":"app.listen(3000);","newText":"app.use('/orders', orderRoutes);\\napp.listen(3000);"}]}`;
+    function pick(source, keys) {
+      for (const key of keys) if (key in source) return source[key];
+      return void 0;
+    }
+    function hasAny(source, keys) {
+      return keys.some((key) => key in source);
+    }
+    function parseMaybeJson(value) {
+      if (typeof value !== "string") return value;
+      const text = value.trim();
+      if (!text.startsWith("[") && !text.startsWith("{")) return value;
+      try {
+        return JSON.parse(text);
+      } catch {
+        return value;
+      }
+    }
+    function readEditArgs(args) {
+      const a = args && typeof args === "object" ? args : {};
+      let raw = parseMaybeJson(a.edits);
+      if ((raw === void 0 || Array.isArray(raw) && raw.length === 0) && hasAny(a, OLD_KEYS)) raw = [a];
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) raw = [raw];
+      const received = Object.keys(a).join(", ") || "nothing";
+      if (!Array.isArray(raw) || raw.length === 0) {
+        const writeHint = "content" in a ? ' It looks like a whole file: write_file takes {"path", "content"}.' : "";
+        return {
+          ok: false,
+          problem: `edit_file needs "edits": a list of {"oldText", "newText"}, and got ${Array.isArray(raw) ? "an empty list" : `the keys ${received}`}.${writeHint} For example: ${EXAMPLE}`
+        };
+      }
+      const edits = [];
+      for (const [index, item] of raw.entries()) {
+        const which = raw.length > 1 ? `edit ${index + 1}` : "the edit";
+        const e = item && typeof item === "object" ? item : {};
+        const oldText = pick(e, OLD_KEYS);
+        const newText = pick(e, NEW_KEYS);
+        if (typeof oldText !== "string" || typeof newText !== "string") {
+          const keys = Object.keys(e).join(", ") || "nothing";
+          return { ok: false, problem: `In ${which}, "oldText" and "newText" must both be text, and it has ${keys}. For example: ${EXAMPLE}` };
+        }
+        if (oldText.length === 0) {
+          return {
+            ok: false,
+            problem: `In ${which}, "oldText" is empty, so there is nowhere to put "newText". To add to a file, copy an existing line next to the place into "oldText" and write it again in "newText" with the addition. To write a whole file, use write_file.`
+          };
+        }
+        const replaceAll = pick(e, ALL_KEYS);
+        edits.push({ oldText, newText, ...replaceAll === true ? { replaceAll: true } : {} });
+      }
+      return { ok: true, edits };
     }
     var diff2 = __toESM2(require_libcjs());
     function reverseUnifiedDiff2(patch, content) {
@@ -26242,12 +26310,12 @@ var require_dist5 = __commonJS({
           if (args.expectedHash && existingHash !== args.expectedHash) {
             throw new import_shared6.ToolError(`CONFLICT: The file at ${args.path} has been modified. Expected hash: ${args.expectedHash}, Current hash: ${existingHash}`);
           }
-          if (!Array.isArray(args.edits) || args.edits.length === 0) {
-            throw new import_shared6.ToolError("Edit failed: edits is empty.");
-          }
+          const read = (0, import_diff_engine3.readEditArgs)(args);
+          if (!read.ok) throw new import_shared6.ToolError(read.problem);
+          const edits = read.edits;
           const matchedBy = [];
           let replacements = 0;
-          for (const [index, edit] of args.edits.entries()) {
+          for (const [index, edit] of edits.entries()) {
             try {
               const applied = (0, import_diff_engine3.applyEdit)(content, edit);
               content = applied.content;
@@ -26255,7 +26323,7 @@ var require_dist5 = __commonJS({
               replacements += applied.replacements;
             } catch (e) {
               if (e instanceof import_diff_engine3.EditMatchError) {
-                const which = args.edits.length > 1 ? ` (edit ${index + 1} of ${args.edits.length}; no edit was applied)` : "";
+                const which = edits.length > 1 ? ` (edit ${index + 1} of ${edits.length}; no edit was applied)` : "";
                 throw new import_shared6.ToolError(`${e.message}${which}`);
               }
               throw e;
@@ -28144,9 +28212,14 @@ var require_policy = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CommandPolicy = void 0;
     var CommandPolicy = class _CommandPolicy {
+      /**
+       * `npx` is `npm exec`, which `npm` already allows; refusing the short form only cost turns.
+       * `python3` and `py` are what Python is called on most Linux machines and on Windows.
+       */
       static SAFE_EXECUTABLES = /* @__PURE__ */ new Set([
         "node",
         "npm",
+        "npx",
         "pnpm",
         "yarn",
         "tsc",
@@ -28156,6 +28229,8 @@ var require_policy = __commonJS({
         "mocha",
         "vitest",
         "python",
+        "python3",
+        "py",
         "pytest",
         "go",
         "cargo",
@@ -28306,12 +28381,39 @@ var require_policy = __commonJS({
             reason: "Command is an approved development tool."
           };
         }
+        const instead = _CommandPolicy.INSTEAD[execBase];
         return {
           decision: "DENY",
           category: "UNKNOWN",
-          reason: `Executable '${execBase}' is not on the allowed development tools list.`
+          reason: `Executable '${execBase}' is not on the allowed development tools list.` + (instead ? ` ${instead}` : ` Commands allowed: ${[..._CommandPolicy.SAFE_EXECUTABLES].join(", ")}, and git for reading.`)
         };
       }
+      /**
+       * What to do instead of a shell utility COMU does not run. A model that reaches for `mkdir` is
+       * usually setting up files, which the file tools do directly; told only "not allowed", it tried
+       * `python -c "os.makedirs(...)"` next, and lost two more turns.
+       */
+      static INSTEAD = {
+        mkdir: "write_file and create_file create any missing folders, so write each file at its full path; no folder needs making first.",
+        md: "write_file and create_file create any missing folders, so write each file at its full path; no folder needs making first.",
+        touch: "create_file makes a new file, empty or with content.",
+        ls: "list_directory, get_workspace_tree and find_files show what is in the workspace.",
+        dir: "list_directory, get_workspace_tree and find_files show what is in the workspace.",
+        tree: "get_workspace_tree shows the workspace's folders and files.",
+        find: "find_files finds files by name pattern; search_text searches their contents.",
+        cat: "read_file reads a file, or part of one with a line range.",
+        type: "read_file reads a file, or part of one with a line range.",
+        head: "read_file reads part of a file with a line range.",
+        tail: "read_file reads part of a file with a line range.",
+        grep: "search_text searches file contents.",
+        rg: "search_text searches file contents.",
+        findstr: "search_text searches file contents.",
+        echo: "write_file writes text to a file.",
+        sed: "edit_file changes text in a file.",
+        awk: "edit_file changes text in a file.",
+        cp: "read_file and then write_file copy a file.",
+        copy: "read_file and then write_file copy a file."
+      };
       /**
        * Git's surface is decided per subcommand and per caller, not by the executable alone.
        *
@@ -28379,7 +28481,12 @@ var require_policy = __commonJS({
       isInlineInterpreter(exec, args) {
         if (exec === "node" && (args.includes("-e") || args.includes("--eval")))
           return true;
-        if ((exec === "python" || exec === "python3") && (args.includes("-c") || args.includes("--command")))
+        if ((exec === "python" || exec === "python3" || exec === "py") && (args.includes("-c") || args.includes("--command")))
+          return true;
+        const execCall = args.includes("-c") || args.includes("--call");
+        if (exec === "npx" && execCall)
+          return true;
+        if (exec === "npm" && args[0] === "exec" && execCall)
           return true;
         if (exec === "ruby" && args.includes("-e"))
           return true;
@@ -30146,6 +30253,7 @@ var require_dist13 = __commonJS({
     __export(index_exports, {
       TASK_AUTONOMY_LEVELS: () => TASK_AUTONOMY_LEVELS2,
       TASK_MODES: () => TASK_MODES2,
+      interactiveTaskLimits: () => interactiveTaskLimits,
       newEventId: () => newEventId2
     });
     module2.exports = __toCommonJS(index_exports);
@@ -30155,6 +30263,11 @@ var require_dist13 = __commonJS({
     function newEventId2(suffix) {
       eventSequence = (eventSequence + 1) % Number.MAX_SAFE_INTEGER;
       return `evt-${Date.now()}-${eventSequence.toString(36)}${suffix ? `-${suffix}` : ""}`;
+    }
+    function interactiveTaskLimits(maxSteps = 100, maxMinutes = 30) {
+      const steps = Number.isInteger(maxSteps) && maxSteps >= 5 ? Math.min(maxSteps, 1e3) : 100;
+      const minutes = Number.isFinite(maxMinutes) && maxMinutes >= 1 ? Math.min(maxMinutes, 120) : 30;
+      return { maxSteps: steps, maxToolCalls: Math.min(steps * 3, 5e3), maxExecutionTimeMs: Math.round(minutes * 6e4) };
     }
   }
 });
@@ -30192,7 +30305,12 @@ var require_dist14 = __commonJS({
       RequestSanitizer: () => RequestSanitizer,
       UNKNOWN_MODEL_CONTEXT: () => UNKNOWN_MODEL_CONTEXT,
       chooseContextWindow: () => chooseContextWindow,
+      clearUnavailableModels: () => clearUnavailableModels,
+      isModelUnavailable: () => isModelUnavailable2,
+      markModelUnavailable: () => markModelUnavailable,
       parseShowResponse: () => parseShowResponse,
+      providerErrorText: () => providerErrorText,
+      providerHttpError: () => providerHttpError,
       toNativeMessages: () => toNativeMessages,
       toNativeTools: () => toNativeTools
     });
@@ -30455,6 +30573,56 @@ var require_dist14 = __commonJS({
         });
       }
     };
+    var import_shared2 = require_dist2();
+    function providerErrorText(body) {
+      const text = (body ?? "").trim();
+      try {
+        const parsed = JSON.parse(text);
+        const error = parsed?.error;
+        const detail = typeof parsed?.detail === "string" && parsed.detail || typeof error?.message === "string" && error.message || typeof error === "string" && error || typeof parsed?.message === "string" && parsed.message || typeof parsed?.title === "string" && parsed.title || "";
+        const title = typeof parsed?.title === "string" && parsed.title !== detail ? parsed.title : void 0;
+        if (detail) return { ...title ? { title } : {}, detail: oneLine(detail) };
+      } catch {
+      }
+      return { detail: oneLine(text) || "no reason given" };
+    }
+    function oneLine(text) {
+      const flat = text.replace(/\s+/g, " ").trim();
+      return flat.length > 300 ? `${flat.slice(0, 297)}\u2026` : flat;
+    }
+    var retired = /* @__PURE__ */ new Map();
+    function markModelUnavailable(providerId, modelId) {
+      if (!retired.has(providerId)) retired.set(providerId, /* @__PURE__ */ new Set());
+      retired.get(providerId).add(modelId);
+    }
+    function isModelUnavailable2(providerId, modelId) {
+      return retired.get(providerId)?.has(modelId) ?? false;
+    }
+    function clearUnavailableModels() {
+      retired.clear();
+    }
+    function providerHttpError(options) {
+      const { providerName, providerId, status, modelId } = options;
+      const redact = options.redact ?? ((t) => t);
+      const { title, detail } = providerErrorText(redact(options.body));
+      const said = `${detail}${/[.!?…]$/.test(detail) ? "" : "."}`;
+      const code = `${status}${title ? ` ${title}` : ""}`;
+      if (modelId && (status === 410 || status === 404 && /model/i.test(detail))) {
+        markModelUnavailable(providerId, modelId);
+        return new import_shared2.ModelUnavailableError(
+          `${providerName} no longer serves ${modelId} (${code}): ${said} Choose another model.`,
+          providerId,
+          modelId,
+          status
+        );
+      }
+      const message = `${providerName} refused the request (${code}): ${said}`;
+      if (status === 401 || status === 403) return new import_shared2.ProviderAuthenticationError(`${message} Check the API key.`);
+      if (status === 429) return new import_shared2.ProviderRateLimitError(message);
+      if (status === 400 || status === 422) return new import_shared2.ProviderInvalidRequestError(message);
+      if (status === 502 || status === 503 || status === 504) return new import_shared2.ProviderUnavailableError(message);
+      return new import_shared2.ProviderError(message);
+    }
     var DEFAULT_OPENAI_CAPABILITY_PROFILE = {
       id: "openai-standard",
       name: "OpenAI Compatible Standard",
@@ -30577,7 +30745,7 @@ var require_dist14 = __commonJS({
         return sanitized;
       }
     };
-    var import_shared2 = require_dist2();
+    var import_shared3 = require_dist2();
     var OpenAICompatibleProvider2 = class _OpenAICompatibleProvider {
       id = "openai";
       name = "OpenAI-Compatible";
@@ -30620,7 +30788,7 @@ var require_dist14 = __commonJS({
         const requiresKey = this.profile.requiresApiKey !== false;
         const resolvedKey = apiKey || (requiresKey ? process.env.OPENAI_API_KEY || (this.profile.id === "gpt-6-astra" ? process.env.EXPERIENTIAL_API_KEY : void 0) : void 0);
         if (!resolvedKey && requiresKey) {
-          throw new import_shared2.ProviderError(`${this.displayName} API Key is required`);
+          throw new import_shared3.ProviderError(`${this.displayName} API Key is required`);
         }
         this.apiKey = resolvedKey || "";
         const baseEndpoint = endpoint || this.profile.defaultEndpoint || "https://api.openai.com/v1";
@@ -30769,7 +30937,7 @@ var require_dist14 = __commonJS({
                     if (part.type === "text") return { type: "text", text: part.text };
                     if (part.type === "image_url") {
                       if (part.imageUrl.startsWith("file://") || !part.imageUrl.startsWith("https://") && !part.imageUrl.startsWith("data:")) {
-                        throw new import_shared2.ProviderInvalidRequestError("Image URL must be HTTPS or data URI.");
+                        throw new import_shared3.ProviderInvalidRequestError("Image URL must be HTTPS or data URI.");
                       }
                       return { type: "image_url", image_url: { url: part.imageUrl } };
                     }
@@ -30838,26 +31006,21 @@ var require_dist14 = __commonJS({
           const response = await fetch(this.endpoint, fetchOptions);
           if (!response.ok) {
             const errorText = await response.text();
-            const sanitizedText = this.redactKey(errorText.slice(0, 200));
-            const message = `${this.displayName} API Error: ${response.status} - ${sanitizedText}`;
-            if (response.status === 401 || response.status === 403) {
-              throw new import_shared2.ProviderAuthenticationError(message);
-            } else if (response.status === 429) {
-              throw new import_shared2.ProviderRateLimitError(message);
-            } else if (response.status === 400 || response.status === 422) {
-              throw new import_shared2.ProviderInvalidRequestError(message);
-            } else if (response.status === 502 || response.status === 503 || response.status === 504) {
-              throw new import_shared2.ProviderUnavailableError(message);
-            } else {
-              throw new import_shared2.ProviderError(message);
-            }
+            throw providerHttpError({
+              providerName: this.displayName,
+              providerId: this.id,
+              status: response.status,
+              body: errorText,
+              modelId,
+              redact: (text) => this.redactKey(text)
+            });
           }
           if (sanitizedBody.stream && response.body) {
             return this.parseStream(response.body, context);
           } else {
             const data = await response.json();
             if (!data || !data.choices || !data.choices[0] || !data.choices[0].message) {
-              throw new import_shared2.ProviderProtocolError(`${this.displayName} API returned malformed response payload.`);
+              throw new import_shared3.ProviderProtocolError(`${this.displayName} API returned malformed response payload.`);
             }
             const message = data.choices[0].message;
             let toolCalls;
@@ -30893,12 +31056,12 @@ var require_dist14 = __commonJS({
             };
           }
         } catch (err) {
-          if (err instanceof import_shared2.ProviderError) throw err;
+          if (err instanceof import_shared3.ProviderError) throw err;
           if (err.name === "AbortError" || context?.signal?.aborted) {
             throw err;
           }
           const safeMessage = this.redactKey(err.message || String(err));
-          throw new import_shared2.ProviderError(`${this.displayName} request failed: ${safeMessage}`);
+          throw new import_shared3.ProviderError(`${this.displayName} request failed: ${safeMessage}`);
         }
       }
       redactKey(text) {
@@ -31040,7 +31203,7 @@ ${joinedThoughts}` : joinedThoughts;
       }
     };
     var import_node_crypto2 = require("crypto");
-    var import_shared3 = require_dist2();
+    var import_shared4 = require_dist2();
     var DEFAULT_OLLAMA_CONTEXT = 32768;
     var UNKNOWN_MODEL_CONTEXT = 8192;
     function parseShowResponse(data) {
@@ -31282,7 +31445,7 @@ ${joinedThoughts}` : joinedThoughts;
         const details = await this.describeModel(context?.signal);
         const wantsTools = !!request.tools && request.tools.length > 0;
         if (wantsTools && details && details.capabilities.length > 0 && !details.capabilities.includes("tools")) {
-          throw new import_shared3.ProviderInvalidRequestError(
+          throw new import_shared4.ProviderInvalidRequestError(
             `The local model "${model}" does not support tool calling, which agent tasks need to read and change files. Choose a model with tool support (for example qwen3-coder or gpt-oss), or use Ask or Chat mode with this one.`
           );
         }
@@ -31308,7 +31471,7 @@ ${joinedThoughts}` : joinedThoughts;
           });
         } catch (err) {
           if (err?.name === "AbortError" || context?.signal?.aborted) throw err;
-          throw new import_shared3.ProviderUnavailableError(`Could not reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
+          throw new import_shared4.ProviderUnavailableError(`Could not reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
         }
         if (!response.ok) {
           const text = (await response.text()).slice(0, 300);
@@ -31318,15 +31481,15 @@ ${joinedThoughts}` : joinedThoughts;
           } catch {
           }
           if (response.status === 404) {
-            throw new import_shared3.ProviderInvalidRequestError(`The local model "${model}" is not installed. Run \`ollama pull ${model}\`. (${detail})`);
+            throw new import_shared4.ProviderInvalidRequestError(`The local model "${model}" is not installed. Run \`ollama pull ${model}\`. (${detail})`);
           }
-          if (response.status === 400) throw new import_shared3.ProviderInvalidRequestError(`Ollama refused the request: ${detail}`);
-          if (response.status >= 500) throw new import_shared3.ProviderUnavailableError(`Ollama error ${response.status}: ${detail}`);
-          throw new import_shared3.ProviderError(`Ollama error ${response.status}: ${detail}`);
+          if (response.status === 400) throw new import_shared4.ProviderInvalidRequestError(`Ollama refused the request: ${detail}`);
+          if (response.status >= 500) throw new import_shared4.ProviderUnavailableError(`Ollama error ${response.status}: ${detail}`);
+          throw new import_shared4.ProviderError(`Ollama error ${response.status}: ${detail}`);
         }
         if (stream && response.body) return this.readNativeStream(response.body, context);
         const data = await response.json();
-        if (!data?.message) throw new import_shared3.ProviderProtocolError("Ollama returned a response without a message.");
+        if (!data?.message) throw new import_shared4.ProviderProtocolError("Ollama returned a response without a message.");
         return this.toResponse(data.message.content ?? "", data.message.thinking ?? "", data.message.tool_calls, data);
       }
       async readNativeStream(body, context) {
@@ -31343,9 +31506,9 @@ ${joinedThoughts}` : joinedThoughts;
           try {
             chunk = JSON.parse(line);
           } catch {
-            throw new import_shared3.ProviderProtocolError(`Ollama sent a line that is not JSON: ${line.slice(0, 120)}`);
+            throw new import_shared4.ProviderProtocolError(`Ollama sent a line that is not JSON: ${line.slice(0, 120)}`);
           }
-          if (chunk.error) throw new import_shared3.ProviderError(`Ollama: ${chunk.error}`);
+          if (chunk.error) throw new import_shared4.ProviderError(`Ollama: ${chunk.error}`);
           const m = chunk.message ?? {};
           if (m.content) {
             text += m.content;
@@ -33043,6 +33206,7 @@ var require_dist19 = __commonJS({
     }
     var ENGINEERING_KEYWORDS;
     var FILE_REFERENCE;
+    var CONTINUATION;
     var POLITENESS_PREFIX;
     var IntentRouter;
     var init_intent_router = __esm({
@@ -33050,6 +33214,7 @@ var require_dist19 = __commonJS({
         "use strict";
         ENGINEERING_KEYWORDS = /\b(fail|failing|broken|bug|error|tests?|issue|repair|patch|changes?|edits?|mutation|refactor|benchmark|cancellation|e2e|prompt)\b/i;
         FILE_REFERENCE = /[\\/]|\b[\w-]+\.[a-z0-9]{1,5}\b/i;
+        CONTINUATION = /^(?:(?:continue|resume|proceed|retry|carry on|keep going|go on|go ahead|try again|finish)(?:\s+(?:the|this|that|your|my))?(?:\s+(?:task|work|job|it|one|where you left off|from where you (?:left|stopped)(?: off)?|with (?:it|the task|the work)))?|pick up where you left off|do it|yes,? continue|ok,? continue)[\s.!]*$/i;
         POLITENESS_PREFIX = /^(?:(?:hey|hi|hello|ok|okay)[,!]?\s+)?(?:comu[,:]?\s+)?(?:please|kindly|can you|could you|would you|will you|would you mind|i need you to|i want you to|i'd like you to|i would like you to|i need to|i want to|i'd like to|i would like to|let's|lets|go ahead and|just)\s+/i;
         IntentRouter = class {
           /**
@@ -33126,6 +33291,15 @@ var require_dist19 = __commonJS({
           checkContext(message, context) {
             if (!context) return null;
             const text = message.trim().toLowerCase();
+            if (context.previousMode && context.previousMode !== "AMBIGUOUS" && CONTINUATION.test(stripPoliteness(text))) {
+              return {
+                mode: context.previousMode,
+                confidence: 0.9,
+                source: "context",
+                reasons: ["asks to carry on with the previous turn"],
+                requiresClarification: false
+              };
+            }
             if ((context.previousMode === "ASK" || context.previousMode === "CHAT") && context.previousChangedFiles === 0 && !FILE_REFERENCE.test(text) && !ENGINEERING_KEYWORDS.test(text)) {
               const own = this.checkDeterministic(message);
               if (!own || own.mode === "AGENT" || own.mode === "AMBIGUOUS") {
@@ -33953,7 +34127,8 @@ var require_dist19 = __commonJS({
           payload = this.filePayload("file_write", tool.name, path4, proposed, baseline);
         } else if (tool.name === "edit_file") {
           const path4 = String(a.path ?? "");
-          const applied = _ApprovalGate.applyEdits(baseline?.content ?? "", Array.isArray(a.edits) ? a.edits : []);
+          const read = (0, import_diff_engine3.readEditArgs)(a);
+          const applied = _ApprovalGate.applyEdits(baseline?.content ?? "", read.ok ? read.edits : []);
           payload = this.filePayload("file_edit", tool.name, path4, applied.content, baseline, applied.note);
         } else if (tool.name === "execute_command") {
           const executable = String(a.executable ?? "");
@@ -35530,6 +35705,8 @@ Please implement targeted fixes to resolve this failure.`
             ctx.onEvent({
               type: "task.failed",
               error: err.message,
+              // A retired model is the person's to replace; the host refreshes the models it offers.
+              payload: err instanceof import_shared2.ModelUnavailableError ? { code: "MODEL_UNAVAILABLE", message: err.message, providerId: err.providerId, modelId: err.modelId } : { code: "PROVIDER_ERROR", message: err.message },
               eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
@@ -36976,6 +37153,7 @@ var require_dist21 = __commonJS({
       NvidiaProvider: () => NvidiaProvider2
     });
     module2.exports = __toCommonJS(index_exports);
+    var import_model_core2 = require_dist14();
     var import_shared2 = require_dist2();
     var import_shared = require_dist2();
     var NVIDIA_MODELS = [
@@ -37242,6 +37420,23 @@ var require_dist21 = __commonJS({
           this.selectedModel = modelId;
         }
       }
+      /**
+       * The ids of the models this endpoint serves now, from its `/models` list, or undefined when the
+       * list cannot be had (offline, an endpoint without one, too slow). NVIDIA retires models on its
+       * own schedule, and a retired one answers 410 Gone: offering it would only lead to that.
+       */
+      static async listServedModels(apiKey, endpoint = _NvidiaProvider.DEFAULT_ENDPOINT, timeoutMs = 3e3) {
+        const url = _NvidiaProvider.normalizeEndpoint(endpoint).replace(/\/chat\/completions$/, "/models");
+        try {
+          const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+          if (!response.ok) return void 0;
+          const body = await response.json();
+          const ids = (body.data ?? []).map((m) => m.id).filter((id) => typeof id === "string" && id.length > 0);
+          return ids.length > 0 ? new Set(ids) : void 0;
+        } catch {
+          return void 0;
+        }
+      }
       static detectEnvironmentCredential() {
         return !!(process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0);
       }
@@ -37453,19 +37648,14 @@ var require_dist21 = __commonJS({
           const response = await fetch(this.endpoint, fetchOptions);
           if (!response.ok) {
             const errorText = await response.text();
-            const sanitizedText = errorText.slice(0, 100).replace(this.apiKey, "[REDACTED]");
-            const message = `NVIDIA API Error: ${response.status} - ${sanitizedText}`;
-            if (response.status === 401 || response.status === 403) {
-              throw new import_shared2.ProviderAuthenticationError(message);
-            } else if (response.status === 429) {
-              throw new import_shared2.ProviderRateLimitError(message);
-            } else if (response.status === 400 || response.status === 422) {
-              throw new import_shared2.ProviderInvalidRequestError(message);
-            } else if (response.status === 502 || response.status === 503 || response.status === 504) {
-              throw new import_shared2.ProviderUnavailableError(message);
-            } else {
-              throw new import_shared2.ProviderError(message);
-            }
+            throw (0, import_model_core2.providerHttpError)({
+              providerName: "NVIDIA",
+              providerId: "nvidia",
+              status: response.status,
+              body: errorText,
+              modelId: profile.id,
+              redact: (text) => this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text
+            });
           }
           if (body.stream && response.body) {
             return this.parseStream(response.body, context);
@@ -72777,6 +72967,21 @@ function defaultProviderFactory(selection, providers) {
   }
   throw new Error(`No provider serves model '${modelId}'.`);
 }
+var nvidiaServedCache;
+var NVIDIA_SERVED_TTL_MS = 10 * 60 * 1e3;
+async function nvidiaModelsServed(hasKey, configured) {
+  const usable = import_provider_nvidia.NvidiaModelCatalog.list().filter((m) => !(0, import_model_core.isModelUnavailable)("nvidia", m.id));
+  const key = configured?.apiKey || process.env.NVIDIA_API_KEY;
+  if (!hasKey || !key) return usable;
+  const endpoint = configured?.endpoint || import_provider_nvidia.NvidiaProvider.DEFAULT_ENDPOINT;
+  const cacheKey = `${endpoint}\0${key.slice(-6)}`;
+  if (!nvidiaServedCache || nvidiaServedCache.key !== cacheKey || Date.now() - nvidiaServedCache.at > NVIDIA_SERVED_TTL_MS) {
+    nvidiaServedCache = { key: cacheKey, at: Date.now(), ids: await import_provider_nvidia.NvidiaProvider.listServedModels(key, endpoint) };
+  }
+  const served = nvidiaServedCache.ids;
+  if (!served || !usable.some((m) => served.has(m.id))) return usable;
+  return usable.filter((m) => served.has(m.id));
+}
 function describeAcceptedModels() {
   const nvidia = import_provider_nvidia.NvidiaModelCatalog.list().map((m) => m.id).join(", ");
   return `NVIDIA: ${nvidia}. Experiential Labs: gpt-6-astra. OpenAI-compatible: an id containing "gpt-4" or "openai", such as gpt-4o. Local: ollama:<model>, such as ollama:llama3.1.`;
@@ -72963,8 +73168,9 @@ function createRuntimeApp(options = {}) {
         isLocal: false,
         status: hasNvidiaKey ? "CONNECTED" : "NOT_CONFIGURED",
         environmentDetected: envNvidia,
-        // The catalogue the provider validates against, so every id listed here is one a task accepts.
-        models: import_provider_nvidia.NvidiaModelCatalog.list().map((m) => ({ id: m.id, name: m.displayName })),
+        // The catalogue the provider validates against, so every id listed here is one a task accepts,
+        // less any model NVIDIA no longer serves.
+        models: (await nvidiaModelsServed(hasNvidiaKey, runtimeConfig.providers?.["nvidia"])).map((m) => ({ id: m.id, name: m.displayName })),
         description: "High performance cloud inference powered by NVIDIA Nemotron"
       },
       {
@@ -73109,6 +73315,13 @@ function createRuntimeApp(options = {}) {
         error: "UNKNOWN_MODEL",
         code: "UNKNOWN_MODEL",
         message: `Unknown model '${modelId}'. Accepted: ${describeAcceptedModels()}`
+      });
+    }
+    if (!options.providerFactory && selection.providerId !== "unknown" && (0, import_model_core.isModelUnavailable)(selection.providerId, modelId)) {
+      return res.status(400).json({
+        error: "MODEL_UNAVAILABLE",
+        code: "MODEL_UNAVAILABLE",
+        message: `${modelId} is no longer served by its provider. Choose another model.`
       });
     }
     if (selection.providerId === "nvidia") {

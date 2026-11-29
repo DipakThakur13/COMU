@@ -153,6 +153,20 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   digit (Esc is no). Esc stops the task and Shift+Tab changes the autonomy. `/model`, `/mode`,
   `/undo`, `/mcp` and `/help` are commands. It shares the panel's session, so you can start in
   VS Code and continue in a terminal.
+- **Fixes from a real session.** Building an app from an empty folder on Windows with an NVIDIA
+  model hit eight problems, now fixed:
+  - **Questions:** a question COMU asked never appeared, so the task waited on it. It now has a
+    card, and the prompt box answers it too. "continue" carries on without asking what was meant.
+  - **Retired models:** NVIDIA's retired models were still offered and failed as raw JSON. Only
+    models NVIDIA still serves are offered, and its refusals are shown as plain sentences.
+  - **Edits:** an edit sent in another agent's argument format failed as "edits is empty". Those
+    formats are now accepted.
+  - **Refused commands:** `npx` was refused while `npm exec` ran. It is now allowed, and a
+    refused `mkdir` now names the tool that makes folders.
+  - **Failed commands:** a failed command showed only "exit 1"; it now shows the last line of
+    its error output.
+  - **Limits:** tasks you watch now get 100 steps and 30 minutes (`comu.agent.maxSteps`,
+    `comu.agent.maxMinutes`). A task that runs out says which limit stopped it and how to continue.
 - **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
   and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
   conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
