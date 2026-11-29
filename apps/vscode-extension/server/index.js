@@ -28072,14 +28072,20 @@ var require_executable_resolver = __commonJS({
       const ext = path.extname(file).toLowerCase();
       return ext === ".cmd" || ext === ".bat";
     }
-    function pathEntries(env) {
-      const raw = env.PATH ?? env.Path ?? env.path ?? "";
-      return raw.split(path.delimiter).filter(Boolean);
+    function pathFor(platform) {
+      return platform === "win32" ? path.win32 : path.posix;
     }
-    function candidateNames(name, env) {
-      if (process.platform !== "win32")
+    function isFileOnDisk(file) {
+      return fs.existsSync(file) && fs.statSync(file).isFile();
+    }
+    function pathEntries(env, p) {
+      const raw = env.PATH ?? env.Path ?? env.path ?? "";
+      return raw.split(p.delimiter).filter(Boolean);
+    }
+    function candidateNames(name, env, platform, p) {
+      if (platform !== "win32")
         return [name];
-      if (path.extname(name))
+      if (p.extname(name))
         return [name];
       const exts = (env.PATHEXT ?? DEFAULT_PATHEXT).split(";").filter(Boolean);
       const ordered = [...exts].sort((a, b) => rank(a) - rank(b));
@@ -28093,17 +28099,20 @@ var require_executable_resolver = __commonJS({
         return 2;
       return 1;
     }
-    function resolveExecutable(name, env = process.env) {
+    function resolveExecutable(name, env = process.env, options = {}) {
       if (!name)
         return { file: name, kind: "unresolved" };
+      const platform = options.platform ?? process.platform;
+      const isFile = options.isFile ?? isFileOnDisk;
+      const p = pathFor(platform);
       const explicit = name.includes("/") || name.includes("\\");
-      const roots = explicit ? [path.dirname(path.resolve(name))] : pathEntries(env);
-      const base = explicit ? path.basename(name) : name;
+      const roots = explicit ? [p.dirname(p.resolve(name))] : pathEntries(env, p);
+      const base = explicit ? p.basename(name) : name;
       for (const dir of roots) {
-        for (const candidate of candidateNames(base, env)) {
-          const full = path.join(dir, candidate);
+        for (const candidate of candidateNames(base, env, platform, p)) {
+          const full = p.join(dir, candidate);
           try {
-            if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+            if (isFile(full)) {
               return { file: full, kind: isBatchFile(full) ? "batch" : "executable" };
             }
           } catch {
@@ -28116,8 +28125,8 @@ var require_executable_resolver = __commonJS({
       const escaped = value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
       return `"${escaped}"`;
     }
-    function buildSpawnTarget(executable, args, env = process.env) {
-      const resolved = resolveExecutable(executable, env);
+    function buildSpawnTarget(executable, args, env = process.env, options = {}) {
+      const resolved = resolveExecutable(executable, env, options);
       if (resolved.kind === "batch") {
         const comspec = env.ComSpec ?? env.COMSPEC ?? "cmd.exe";
         const line = [resolved.file, ...args].map(quoteForCmd).join(" ");
