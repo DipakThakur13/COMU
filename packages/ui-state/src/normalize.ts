@@ -380,9 +380,9 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
       toolCategory: category,
       level: "substance",
       status: "failed",
-      title: target ? `${failedVerb(category, tool)} ${shortenPath(target)}` : `${failedVerb(category, tool)}`,
+      title: target ? `${failedVerb(category, tool)} ${subjectOf(category, target)}` : `${failedVerb(category, tool)}`,
       verb: failedVerb(category, tool),
-      ...(target ? { subject: shortenPath(target) } : {}),
+      ...(target ? { subject: subjectOf(category, target) } : {}),
       shortDescription: error,
       timestamp,
       details: { tool, target }
@@ -473,8 +473,16 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         title: commandLine,
         verb: "Ran",
         subject: commandLine,
-        // A command that left the sandbox says so: it ran with the user's files and network.
-        metric: [exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}` : undefined, result?.outsideSandbox ? "outside the sandbox" : undefined].filter(Boolean).join(" · ") || undefined,
+        // A failed command says why, in the last line it printed: "exit 1" alone sent the model,
+        // and the person, back to run it again. A command that left the sandbox says so: it ran
+        // with the user's files and network.
+        metric:
+          [
+            exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}${failureLine(result) ? `: ${failureLine(result)}` : ""}` : undefined,
+            result?.outsideSandbox ? "outside the sandbox" : undefined
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined,
         timestamp,
         durationMs: typeof result?.durationMs === "number" ? result.durationMs : undefined,
         details: { tool, stdout: result?.stdout, stderr: result?.stderr, exitCode }
@@ -664,6 +672,15 @@ export function diffMetric(additions?: number, deletions?: number): string | und
   return `+${additions ?? 0} −${deletions ?? 0}`;
 }
 
+/**
+ * What a row is about, as it should read: a file by its last two parts, but a command line or a
+ * search as written. "mkdir -p src/models src/routes src/utils" through the path shortener read
+ * ".../routes src/utils".
+ */
+function subjectOf(category: ToolCategory, target: string): string {
+  return category === "Terminal" || category === "Search" ? target : shortenPath(target);
+}
+
 export function shortenPath(target: string): string {
   if (!target) return "";
   const parts = String(target).replace(/\\/g, "/").split("/");
@@ -713,6 +730,21 @@ function entryCount(result: unknown): number | undefined {
   if (Array.isArray(result)) return result.length;
   if (result && typeof result === "object" && Array.isArray((result as any).entries)) {
     return (result as any).entries.length;
+  }
+  return undefined;
+}
+
+/** The last thing a failed command said: its last line of errors, or else of output. */
+function failureLine(result: any): string | undefined {
+  for (const stream of [result?.stderr, result?.stdout]) {
+    if (typeof stream !== "string") continue;
+    const line = stream
+      .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean)
+      .pop();
+    if (line) return line.length > 160 ? `${line.slice(0, 157)}…` : line;
   }
   return undefined;
 }

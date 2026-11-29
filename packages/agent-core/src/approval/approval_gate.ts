@@ -1,4 +1,4 @@
-import { applyEdit, EditMatchError } from "@comu/diff-engine";
+import { applyEdit, EditMatchError, readEditArgs } from "@comu/diff-engine";
 import { resolve as resolvePath, posix as posixPath } from "path";
 import {
   AgentEvent,
@@ -204,7 +204,9 @@ export class ApprovalGate {
       payload = this.filePayload("file_write", tool.name, path, proposed, baseline);
     } else if (tool.name === "edit_file") {
       const path = String(a.path ?? "");
-      const applied = ApprovalGate.applyEdits(baseline?.content ?? "", Array.isArray(a.edits) ? a.edits : []);
+      // Read exactly as edit_file reads them, so the diff on the card is the one that lands.
+      const read = readEditArgs(a);
+      const applied = ApprovalGate.applyEdits(baseline?.content ?? "", read.ok ? read.edits : []);
       payload = this.filePayload("file_edit", tool.name, path, applied.content, baseline, applied.note);
     } else if (tool.name === "execute_command") {
       const executable = String(a.executable ?? "");

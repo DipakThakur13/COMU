@@ -3,7 +3,7 @@ import { resolveAndVerifyPath } from "./security.js";
 import { ToolError } from "@comu/shared";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
-import { applyEdit, EditMatchError, MatchStrategy } from "@comu/diff-engine";
+import { applyEdit, EditMatchError, MatchStrategy, readEditArgs } from "@comu/diff-engine";
 
 export interface EditFileInput {
   path: string;
@@ -64,14 +64,14 @@ export const EditFileTool: AgentTool<EditFileInput, EditFileResult> = {
       if (args.expectedHash && existingHash !== args.expectedHash) {
         throw new ToolError(`CONFLICT: The file at ${args.path} has been modified. Expected hash: ${args.expectedHash}, Current hash: ${existingHash}`);
       }
-      if (!Array.isArray(args.edits) || args.edits.length === 0) {
-        throw new ToolError("Edit failed: edits is empty.");
-      }
+      const read = readEditArgs(args);
+      if (!read.ok) throw new ToolError(read.problem);
+      const edits = read.edits;
 
       // All edits are applied in memory first: a failure part-way leaves the file untouched.
       const matchedBy: MatchStrategy[] = [];
       let replacements = 0;
-      for (const [index, edit] of args.edits.entries()) {
+      for (const [index, edit] of edits.entries()) {
         try {
           const applied = applyEdit(content, edit);
           content = applied.content;
@@ -79,7 +79,7 @@ export const EditFileTool: AgentTool<EditFileInput, EditFileResult> = {
           replacements += applied.replacements;
         } catch (e) {
           if (e instanceof EditMatchError) {
-            const which = args.edits.length > 1 ? ` (edit ${index + 1} of ${args.edits.length}; no edit was applied)` : "";
+            const which = edits.length > 1 ? ` (edit ${index + 1} of ${edits.length}; no edit was applied)` : "";
             throw new ToolError(`${e.message}${which}`);
           }
           throw e;

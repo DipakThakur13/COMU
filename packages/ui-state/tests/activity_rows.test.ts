@@ -186,10 +186,33 @@ describe("rows say what happened", () => {
       })
     ]);
     expect(state.activity[0].title).toBe("npm test");
-    expect((state.activity[0] as any).metric).toBe("exit 1");
+    // Why it failed, from the last line it printed.
+    expect((state.activity[0] as any).metric).toBe("exit 1: 2 failing");
     expect(state.activity[0].status).toBe("failed");
     expect((state.activity[1] as any).metric).toBeUndefined();
     expect(state.activity[1].status).toBe("completed");
+  });
+
+  it("says why a command failed, from its errors before its output", () => {
+    const state = reduceAll([
+      ev("tool.completed", {
+        tool: "execute_command",
+        target: "npx tsc --init",
+        result: { executable: "npx", args: ["tsc", "--init"], exitCode: 1, stdout: "Usage: tsc\n", stderr: "\u001b[31merror\u001b[0m TS5023: Unknown compiler option '--yes'.\n\n" }
+      })
+    ]);
+    expect((state.activity[0] as any).metric).toBe("exit 1: error TS5023: Unknown compiler option '--yes'.");
+  });
+
+  it("names a refused command by its command line, not as if it were a path", () => {
+    const state = reduceAll([
+      ev("tool.completed", {
+        tool: "execute_command",
+        target: "mkdir -p src/models src/controllers src/routes src/utils",
+        result: { error: "COMMAND_DENIED: Executable 'mkdir' is not on the allowed development tools list." }
+      })
+    ]);
+    expect(state.activity[0]).toMatchObject({ title: "Command failed: mkdir -p src/models src/controllers src/routes src/utils", status: "failed" });
   });
 
   it("folds a run of reads into one row that names the first file and counts the rest", () => {

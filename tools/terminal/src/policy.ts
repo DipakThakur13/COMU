@@ -1,10 +1,14 @@
 import { CommandPlan, CommandDecision, CommandCategory } from './command_plan';
 
 export class CommandPolicy {
+  /**
+   * `npx` is `npm exec`, which `npm` already allows; refusing the short form only cost turns.
+   * `python3` and `py` are what Python is called on most Linux machines and on Windows.
+   */
   private static readonly SAFE_EXECUTABLES = new Set([
-    'node', 'npm', 'pnpm', 'yarn',
+    'node', 'npm', 'npx', 'pnpm', 'yarn',
     'tsc', 'eslint', 'prettier', 'jest', 'mocha', 'vitest',
-    'python', 'pytest',
+    'python', 'python3', 'py', 'pytest',
     'go',
     'cargo', 'rustc',
     'java', 'javac', 'mvn', 'gradle',
@@ -119,12 +123,42 @@ export class CommandPolicy {
     }
 
     // UNKNOWN
+    const instead = CommandPolicy.INSTEAD[execBase];
     return {
       decision: "DENY",
       category: "UNKNOWN",
-      reason: `Executable '${execBase}' is not on the allowed development tools list.`
+      reason:
+        `Executable '${execBase}' is not on the allowed development tools list.` +
+        (instead ? ` ${instead}` : ` Commands allowed: ${[...CommandPolicy.SAFE_EXECUTABLES].join(", ")}, and git for reading.`)
     };
   }
+
+  /**
+   * What to do instead of a shell utility COMU does not run. A model that reaches for `mkdir` is
+   * usually setting up files, which the file tools do directly; told only "not allowed", it tried
+   * `python -c "os.makedirs(...)"` next, and lost two more turns.
+   */
+  private static readonly INSTEAD: Record<string, string> = {
+    mkdir: "write_file and create_file create any missing folders, so write each file at its full path; no folder needs making first.",
+    md: "write_file and create_file create any missing folders, so write each file at its full path; no folder needs making first.",
+    touch: "create_file makes a new file, empty or with content.",
+    ls: "list_directory, get_workspace_tree and find_files show what is in the workspace.",
+    dir: "list_directory, get_workspace_tree and find_files show what is in the workspace.",
+    tree: "get_workspace_tree shows the workspace's folders and files.",
+    find: "find_files finds files by name pattern; search_text searches their contents.",
+    cat: "read_file reads a file, or part of one with a line range.",
+    type: "read_file reads a file, or part of one with a line range.",
+    head: "read_file reads part of a file with a line range.",
+    tail: "read_file reads part of a file with a line range.",
+    grep: "search_text searches file contents.",
+    rg: "search_text searches file contents.",
+    findstr: "search_text searches file contents.",
+    echo: "write_file writes text to a file.",
+    sed: "edit_file changes text in a file.",
+    awk: "edit_file changes text in a file.",
+    cp: "read_file and then write_file copy a file.",
+    copy: "read_file and then write_file copy a file."
+  };
 
   /**
    * Git's surface is decided per subcommand and per caller, not by the executable alone.
@@ -204,7 +238,11 @@ export class CommandPolicy {
 
   private isInlineInterpreter(exec: string, args: string[]): boolean {
     if (exec === 'node' && (args.includes('-e') || args.includes('--eval'))) return true;
-    if ((exec === 'python' || exec === 'python3') && (args.includes('-c') || args.includes('--command'))) return true;
+    if ((exec === 'python' || exec === 'python3' || exec === 'py') && (args.includes('-c') || args.includes('--command'))) return true;
+    // npx -c (npm exec -c) runs its argument through a shell.
+    const execCall = args.includes('-c') || args.includes('--call');
+    if (exec === 'npx' && execCall) return true;
+    if (exec === 'npm' && args[0] === 'exec' && execCall) return true;
     if (exec === 'ruby' && args.includes('-e')) return true;
     if (exec === 'php' && args.includes('-r')) return true;
     return false;
