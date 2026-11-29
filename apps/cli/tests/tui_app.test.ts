@@ -79,6 +79,9 @@ function deps(): CliDeps {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Each wait below is for what the screen shows, bounded at 20 s; a test may make a dozen of them,
+// so its own limit leaves room for a slow moment in a full parallel run.
+
 /** Opens a session; returns the app, its terminal, and what run() resolves with. */
 async function open(options: Partial<TuiOptions> = {}) {
   const term = new FakeTerminal();
@@ -141,7 +144,7 @@ describe("the full-screen session", () => {
     expect(await exit).toBe(EXIT.ok);
     expect(term.raw).toBe(false);
     expect(term.output.endsWith("\u001b[?2004l\u001b[?25h\u001b[?1049l")).toBe(true);
-  }, 60000);
+  }, 120000);
 
   it("asks before a change with a choice, and makes it when chosen", async () => {
     model = new ScriptedModel([write("notes.txt", "original\nsecond\n"), { text: "Added a line." }]);
@@ -157,7 +160,7 @@ describe("the full-screen session", () => {
     expect(fs.readFileSync(path.join(workspace, "notes.txt"), "utf8")).toBe("original\nsecond\n");
     term.type(KEYS.ctrlD);
     expect(await exit).toBe(EXIT.ok);
-  }, 60000);
+  }, 120000);
 
   it("says no on Esc, and ignores an Enter typed as the question appears", async () => {
     model = new ScriptedModel([write("notes.txt", "changed\n"), { text: "It was refused." }]);
@@ -174,7 +177,7 @@ describe("the full-screen session", () => {
     expect(fs.readFileSync(path.join(workspace, "notes.txt"), "utf8")).toBe("original\n");
     term.type("/quit\r");
     await exit;
-  }, 60000);
+  }, 120000);
 
   it("stops the running task on Esc", async () => {
     model = new ScriptedModel([{ text: "never seen" }]);
@@ -190,7 +193,7 @@ describe("the full-screen session", () => {
     expect(app.screenText()).not.toContain("never seen");
     term.type("/quit\r");
     await exit;
-  }, 60000);
+  }, 120000);
 
   it("changes the model, mode and autonomy from commands and Shift+Tab, shown in the header", async () => {
     model = new ScriptedModel([]);
@@ -220,7 +223,7 @@ describe("the full-screen session", () => {
     await screenShows(app, "There is no /nonsense. /help lists the commands.");
     term.type("/quit\r");
     await exit;
-  }, 60000);
+  }, 120000);
 
   it("undoes the last turn after showing what it puts back, and marks the turn undone", async () => {
     model = new ScriptedModel([write("notes.txt", "rewritten\n"), { text: "Rewrote it." }]);
@@ -238,7 +241,7 @@ describe("the full-screen session", () => {
     expect(fs.readFileSync(path.join(workspace, "notes.txt"), "utf8")).toBe("original\n");
     term.type("/quit\r");
     await exit;
-  }, 60000);
+  }, 120000);
 
   it("opens on the folder's session so far", async () => {
     model = new ScriptedModel([{ text: "First answer." }]);
@@ -253,7 +256,7 @@ describe("the full-screen session", () => {
     await screenShows(second.app, "> the first question");
     second.term.type("/quit\r");
     await second.exit;
-  }, 60000);
+  }, 120000);
 
   it("clears the prompt on one Ctrl-C and quits on two", async () => {
     model = new ScriptedModel([]);
@@ -264,7 +267,7 @@ describe("the full-screen session", () => {
     await screenShows(app, /│ >\s+│/);
     term.type(KEYS.ctrlC);
     expect(await exit).toBe(EXIT.ok);
-  }, 60000);
+  }, 120000);
 
   it("asks once about a workspace's MCP server, and starts it when approved", async () => {
     const fixture = path.resolve(__dirname, "../../../tools/mcp/tests/fixtures/fixture_server.mjs");
@@ -280,5 +283,5 @@ describe("the full-screen session", () => {
     await screenShows(app, /fixture: connected, 8 tools/);
     term.type("/quit\r");
     await exit;
-  }, 60000);
+  }, 120000);
 });

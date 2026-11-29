@@ -30121,8 +30121,46 @@ ${decoded.trim()}
   }
 });
 
-// ../../packages/model-core/dist/index.js
+// ../../packages/protocol/dist/index.js
 var require_dist13 = __commonJS({
+  "../../packages/protocol/dist/index.js"(exports2, module2) {
+    "use strict";
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export = (target, all) => {
+      for (var name in all)
+        __defProp2(target, name, { get: all[name], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key) && key !== except)
+            __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export(index_exports, {
+      TASK_AUTONOMY_LEVELS: () => TASK_AUTONOMY_LEVELS2,
+      TASK_MODES: () => TASK_MODES2,
+      newEventId: () => newEventId2
+    });
+    module2.exports = __toCommonJS(index_exports);
+    var TASK_MODES2 = ["AUTO", "CHAT", "ASK", "PLAN", "AGENT"];
+    var TASK_AUTONOMY_LEVELS2 = ["readonly", "ask", "auto"];
+    var eventSequence = 0;
+    function newEventId2(suffix) {
+      eventSequence = (eventSequence + 1) % Number.MAX_SAFE_INTEGER;
+      return `evt-${Date.now()}-${eventSequence.toString(36)}${suffix ? `-${suffix}` : ""}`;
+    }
+  }
+});
+
+// ../../packages/model-core/dist/index.js
+var require_dist14 = __commonJS({
   "../../packages/model-core/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -31362,38 +31400,6 @@ ${joinedThoughts}` : joinedThoughts;
         };
       }
     };
-  }
-});
-
-// ../../packages/protocol/dist/index.js
-var require_dist14 = __commonJS({
-  "../../packages/protocol/dist/index.js"(exports2, module2) {
-    "use strict";
-    var __defProp2 = Object.defineProperty;
-    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
-    var __getOwnPropNames2 = Object.getOwnPropertyNames;
-    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export = (target, all) => {
-      for (var name in all)
-        __defProp2(target, name, { get: all[name], enumerable: true });
-    };
-    var __copyProps2 = (to, from, except, desc) => {
-      if (from && typeof from === "object" || typeof from === "function") {
-        for (let key of __getOwnPropNames2(from))
-          if (!__hasOwnProp2.call(to, key) && key !== except)
-            __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
-      }
-      return to;
-    };
-    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
-    var index_exports = {};
-    __export(index_exports, {
-      TASK_AUTONOMY_LEVELS: () => TASK_AUTONOMY_LEVELS2,
-      TASK_MODES: () => TASK_MODES2
-    });
-    module2.exports = __toCommonJS(index_exports);
-    var TASK_MODES2 = ["AUTO", "CHAT", "ASK", "PLAN", "AGENT"];
-    var TASK_AUTONOMY_LEVELS2 = ["readonly", "ask", "auto"];
   }
 });
 
@@ -32784,8 +32790,8 @@ var require_dist19 = __commonJS({
       if (!settings) return void 0;
       const budgetTokens = repoMapBudget(settings.maxTokens, contextWindow);
       if (budgetTokens === 0) return void 0;
-      const event = { type: "context.repo_mapped", eventId: `evt-${Date.now()}-repo-map`, taskId: ctx.taskId, budgetTokens };
-      ctx.onEvent({ type: "agent.status", eventId: `evt-${Date.now()}-mapping`, taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), status: "Mapping the repository", state: "PLANNING" });
+      const event = { type: "context.repo_mapped", eventId: (0, import_protocol2.newEventId)("repo-map"), taskId: ctx.taskId, budgetTokens };
+      ctx.onEvent({ type: "agent.status", eventId: (0, import_protocol2.newEventId)("mapping"), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), status: "Mapping the repository", state: "PLANNING" });
       try {
         const map = await (0, import_repo_map2.buildRepoMap)({
           root: ctx.workspaceRoot,
@@ -32845,6 +32851,7 @@ var require_dist19 = __commonJS({
       lines.push("", map.text);
       return { id: "repo-map", text: lines.join("\n"), evictable: true };
     }
+    var import_protocol2;
     var import_repo_map2;
     var MIN_REPO_MAP_TOKENS;
     var WINDOW_SHARE;
@@ -32853,6 +32860,7 @@ var require_dist19 = __commonJS({
     var init_repo_map = __esm({
       "src/repo_map.ts"() {
         "use strict";
+        import_protocol2 = require_dist13();
         import_repo_map2 = require_dist7();
         MIN_REPO_MAP_TOKENS = 256;
         WINDOW_SHARE = 1 / 16;
@@ -33248,7 +33256,7 @@ var require_dist19 = __commonJS({
     var init_model_intent_classifier = __esm({
       "src/interaction/model_intent_classifier.ts"() {
         "use strict";
-        import_model_core2 = require_dist13();
+        import_model_core2 = require_dist14();
         VALID_MODES = ["CHAT", "ASK", "PLAN", "AGENT", "AMBIGUOUS"];
         INTENT_CLASSIFIER_SYSTEM_PROMPT = [
           "You classify a developer's message to an AI software engineer inside VS Code into exactly one interaction mode.",
@@ -33359,7 +33367,7 @@ var require_dist19 = __commonJS({
         ...previous?.mode ? { previousMode: previous.mode, previousChangedFiles: previous.changedFiles } : {}
       };
     }
-    var import_protocol2;
+    var import_protocol22;
     var import_model_core22;
     var import_shared;
     var import_path2;
@@ -33371,8 +33379,8 @@ var require_dist19 = __commonJS({
         init_intent_router();
         init_clarification_handler();
         init_model_intent_classifier();
-        import_protocol2 = require_dist14();
-        import_model_core22 = require_dist13();
+        import_protocol22 = require_dist13();
+        import_model_core22 = require_dist14();
         import_shared = require_dist2();
         import_path2 = require("path");
         init_system_prompt();
@@ -33394,14 +33402,14 @@ var require_dist19 = __commonJS({
             if (input.abortSignal?.aborted) {
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "CANCELLED"
               });
               input.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -33412,7 +33420,7 @@ var require_dist19 = __commonJS({
             }
             input.onEvent({
               type: "agent.status",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol22.newEventId)(),
               taskId: input.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               status: "CLASSIFYING"
@@ -33420,14 +33428,14 @@ var require_dist19 = __commonJS({
             if (input.abortSignal?.aborted) {
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "CANCELLED"
               });
               input.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -33452,7 +33460,7 @@ var require_dist19 = __commonJS({
               }
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "WAITING_FOR_USER"
@@ -33500,7 +33508,7 @@ var require_dist19 = __commonJS({
               emitStatus("FAILED");
               input.onEvent({
                 type: "task.failed",
-                eventId: `evt-${Date.now()}-failed`,
+                eventId: (0, import_protocol22.newEventId)("failed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 error,
@@ -33530,7 +33538,7 @@ var require_dist19 = __commonJS({
               emitStatus("COMPLETED");
               input.onEvent({
                 type: "task.completed",
-                eventId: `evt-${Date.now()}-completed`,
+                eventId: (0, import_protocol22.newEventId)("completed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 finalText
@@ -33541,7 +33549,7 @@ var require_dist19 = __commonJS({
                 emitStatus("CANCELLED");
                 input.onEvent({
                   type: "task.cancelled",
-                  eventId: `evt-${Date.now()}-cancelled`,
+                  eventId: (0, import_protocol22.newEventId)("cancelled"),
                   taskId: input.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -33551,7 +33559,7 @@ var require_dist19 = __commonJS({
               emitStatus("FAILED");
               input.onEvent({
                 type: "task.failed",
-                eventId: `evt-${Date.now()}-failed`,
+                eventId: (0, import_protocol22.newEventId)("failed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 error,
@@ -33568,8 +33576,8 @@ var require_dist19 = __commonJS({
           async resolveClassification(input) {
             const requested = input.mode;
             if (requested && requested !== "AUTO") {
-              if (!import_protocol2.TASK_MODES.includes(requested)) {
-                throw new Error(`INVALID_MODE: '${requested}' is not one of ${import_protocol2.TASK_MODES.join(", ")}`);
+              if (!import_protocol22.TASK_MODES.includes(requested)) {
+                throw new Error(`INVALID_MODE: '${requested}' is not one of ${import_protocol22.TASK_MODES.join(", ")}`);
               }
               return {
                 mode: requested,
@@ -33607,14 +33615,14 @@ var require_dist19 = __commonJS({
           cancelled(input) {
             input.onEvent({
               type: "agent.status",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol22.newEventId)(),
               taskId: input.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               status: "CANCELLED"
             });
             input.onEvent({
               type: "task.cancelled",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol22.newEventId)(),
               taskId: input.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -33645,14 +33653,14 @@ var require_dist19 = __commonJS({
               const error = /USER_INPUT_TIMEOUT/.test(err?.message || "") ? "No clarification was received before the interaction expired." : err?.message || String(err);
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "FAILED"
               });
               input.onEvent({
                 type: "task.failed",
-                eventId: `evt-${Date.now()}-failed`,
+                eventId: (0, import_protocol22.newEventId)("failed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 error,
@@ -33816,6 +33824,7 @@ var require_dist19 = __commonJS({
       }
       return { valid: true };
     }
+    var import_protocol3 = require_dist13();
     var import_diff_engine3 = require_dist4();
     var import_path3 = require("path");
     var MAX_DIFF_CHARS = 2e4;
@@ -34173,7 +34182,7 @@ var require_dist19 = __commonJS({
         return payload.summary;
       }
     };
-    var import_model_core3 = require_dist13();
+    var import_model_core3 = require_dist14();
     var import_shared2 = require_dist2();
     var import_tool_core2 = require_dist3();
     var import_planning_engine2 = require_dist15();
@@ -35001,7 +35010,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
         let totalValidationRuns = 0;
         ctx.onEvent({
           type: "task.started",
-          eventId: `evt-${Date.now()}`,
+          eventId: (0, import_protocol3.newEventId)(),
           taskId: ctx.taskId,
           timestamp: (/* @__PURE__ */ new Date()).toISOString()
         });
@@ -35010,7 +35019,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           const s = ctx.sandbox;
           ctx.onEvent({
             type: "task.sandbox",
-            eventId: `evt-${Date.now()}-sandbox`,
+            eventId: (0, import_protocol3.newEventId)("sandbox"),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             sandbox: s.kind,
@@ -35057,7 +35066,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           this.transition(ctx, "CANCELLED", "Task was cancelled");
           ctx.onEvent({
             type: "task.cancelled",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -35075,7 +35084,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
             if (memRes.entries.length > 0) {
               ctx.onEvent({
                 type: "memory.retrieved",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 query: { workspaceId: ctx.workspaceId || ctx.workspaceRoot, text: ctx.userPrompt },
@@ -35102,7 +35111,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
             this.transition(ctx, "CANCELLED", "Task was cancelled");
             ctx.onEvent({
               type: "task.cancelled",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35112,7 +35121,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           ctx.onEvent({
             type: "task.failed",
             error: planError.message,
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -35120,7 +35129,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
         }
         ctx.onEvent({
           type: "plan.created",
-          eventId: `evt-${Date.now()}`,
+          eventId: (0, import_protocol3.newEventId)(),
           taskId: ctx.taskId,
           timestamp: (/* @__PURE__ */ new Date()).toISOString(),
           planId: currentPlan.planId,
@@ -35184,7 +35193,7 @@ ${memoryContext}` : ctx.userPrompt;
             this.transition(ctx, "CANCELLED", "Task was cancelled");
             ctx.onEvent({
               type: "task.cancelled",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35195,7 +35204,7 @@ ${memoryContext}` : ctx.userPrompt;
             ctx.onEvent({
               type: "agent.limit_reached",
               limit: "maxSteps",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35206,7 +35215,7 @@ ${memoryContext}` : ctx.userPrompt;
             ctx.onEvent({
               type: "agent.limit_reached",
               limit: "maxExecutionTimeMs",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35220,7 +35229,7 @@ ${memoryContext}` : ctx.userPrompt;
               planManager.startStep(currentStep.id);
               ctx.onEvent({
                 type: "plan.step.started",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35253,7 +35262,7 @@ ${memoryContext}` : ctx.userPrompt;
             const changedFiles = Array.from(changeSet.changes.keys());
             ctx.onEvent({
               type: "verification.started",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               verificationId: `vrun-${Date.now()}`
@@ -35272,7 +35281,7 @@ ${memoryContext}` : ctx.userPrompt;
             verifiedAtToolCall = toolCallsCount;
             ctx.onEvent({
               type: "verification.completed",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               verificationId: lastVerification.verificationId,
@@ -35292,7 +35301,7 @@ ${memoryContext}` : ctx.userPrompt;
               planManager.completeStep(currentStep.id, lastVerification.summary);
               ctx.onEvent({
                 type: "plan.step.completed",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35321,7 +35330,7 @@ ${memoryContext}` : ctx.userPrompt;
               planManager.failStep(currentStep.id, lastVerification.summary);
               ctx.onEvent({
                 type: "plan.step.failed",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35335,7 +35344,7 @@ ${memoryContext}` : ctx.userPrompt;
                 lastDiagnosis = import_diagnostics_engine.Diagnostician.diagnose(ctx.taskId, failedCheck);
                 ctx.onEvent({
                   type: "diagnosis.created",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                   diagnosisId: lastDiagnosis.diagnosisId,
@@ -35381,7 +35390,7 @@ ${memoryContext}` : ctx.userPrompt;
                   planManager = new import_planning_engine2.PlanStateManager(mutatedPlan);
                   ctx.onEvent({
                     type: "plan.updated",
-                    eventId: `evt-${Date.now()}`,
+                    eventId: (0, import_protocol3.newEventId)(),
                     taskId: ctx.taskId,
                     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                     planId: mutatedPlan.planId,
@@ -35404,7 +35413,7 @@ Please implement targeted fixes to resolve this failure.`
                     ctx.onEvent({
                       type: "agent.limit_reached",
                       limit: "duplicateRepairStrategy",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35423,7 +35432,7 @@ Please implement targeted fixes to resolve this failure.`
                     ctx.onEvent({
                       type: "task.failed",
                       error: reason,
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35448,7 +35457,7 @@ Please implement targeted fixes to resolve this failure.`
                   type: "task.failed",
                   error: errSummary,
                   payload: stop2,
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35482,7 +35491,7 @@ Please implement targeted fixes to resolve this failure.`
               requestIndex -= compaction.dropped;
               ctx.onEvent({
                 type: "context.compacted",
-                eventId: `evt-${Date.now()}-ctx`,
+                eventId: (0, import_protocol3.newEventId)("ctx"),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 tokensBefore: compaction.tokensBefore,
@@ -35511,7 +35520,7 @@ Please implement targeted fixes to resolve this failure.`
               this.transition(ctx, "CANCELLED", "Task was cancelled");
               ctx.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -35521,7 +35530,7 @@ Please implement targeted fixes to resolve this failure.`
             ctx.onEvent({
               type: "task.failed",
               error: err.message,
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35543,7 +35552,7 @@ Please implement targeted fixes to resolve this failure.`
               planManager.completeStep(currentStep.id, summary);
               ctx.onEvent({
                 type: "plan.step.completed",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35624,7 +35633,7 @@ Please implement targeted fixes to resolve this failure.`
                 ctx.onEvent({
                   type: "agent.limit_reached",
                   limit: "maxToolCalls",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35637,7 +35646,7 @@ Please implement targeted fixes to resolve this failure.`
                 target: describeToolTarget(tc.name, tc.arguments),
                 ...origin ? { origin } : {},
                 toolCallId: tc.id,
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -35656,6 +35665,7 @@ Please implement targeted fixes to resolve this failure.`
                   let baselineContent;
                   let baselineHash;
                   let baselineExists = false;
+                  let existedBefore = true;
                   const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : void 0;
                   let diagnosticsNote;
                   if (isMutating) {
@@ -35670,8 +35680,9 @@ Please implement targeted fixes to resolve this failure.`
                       } catch (e) {
                         baselineExists = false;
                       }
+                      existedBefore = baselineExists || typeof targetPath === "string" && (0, import_node_fs5.existsSync)((0, import_node_path5.resolve)(ctx.workspaceRoot, targetPath));
                       if (ctx.checkpoint && typeof targetPath === "string") {
-                        const existed = baselineExists || (0, import_node_fs5.existsSync)((0, import_node_path5.resolve)(ctx.workspaceRoot, targetPath));
+                        const existed = existedBefore;
                         ctx.checkpoint({
                           path: targetPath,
                           existed,
@@ -35690,7 +35701,7 @@ Please implement targeted fixes to resolve this failure.`
                     this.transition(ctx, "CANCELLED", "Task was cancelled");
                     ctx.onEvent({
                       type: "task.cancelled",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35719,7 +35730,7 @@ Please implement targeted fixes to resolve this failure.`
                         this.transition(ctx, "CANCELLED", "Task was cancelled");
                         ctx.onEvent({
                           type: "task.cancelled",
-                          eventId: `evt-${Date.now()}`,
+                          eventId: (0, import_protocol3.newEventId)(),
                           taskId: ctx.taskId,
                           timestamp: (/* @__PURE__ */ new Date()).toISOString()
                         });
@@ -35751,7 +35762,7 @@ Please implement targeted fixes to resolve this failure.`
                     this.transition(ctx, "CANCELLED", "Task was cancelled");
                     ctx.onEvent({
                       type: "task.cancelled",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35781,7 +35792,7 @@ Please implement targeted fixes to resolve this failure.`
                             type: "task.failed",
                             error: "Workspace state unknown",
                             payload: { code: "WORKSPACE_STATE_UNKNOWN", message: "Failed to verify state after tool error" },
-                            eventId: `evt-${Date.now()}`,
+                            eventId: (0, import_protocol3.newEventId)(),
                             taskId: ctx.taskId,
                             timestamp: (/* @__PURE__ */ new Date()).toISOString()
                           });
@@ -35792,7 +35803,7 @@ Please implement targeted fixes to resolve this failure.`
                             type: "task.failed",
                             error: "Workspace state changed after failure",
                             payload: { code: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", message: toolError.message },
-                            eventId: `evt-${Date.now()}`,
+                            eventId: (0, import_protocol3.newEventId)(),
                             taskId: ctx.taskId,
                             timestamp: (/* @__PURE__ */ new Date()).toISOString()
                           });
@@ -35801,7 +35812,7 @@ Please implement targeted fixes to resolve this failure.`
                       }
                       throw toolError;
                     } else {
-                      const operation = tc.name === "create_file" && !baselineExists ? "CREATE" : "MODIFY";
+                      const operation = existedBefore ? "MODIFY" : "CREATE";
                       const newContent = finalContent || tc.arguments.content || "edited";
                       this.diffEngine.recordChange(
                         changeSet,
@@ -35822,7 +35833,7 @@ Please implement targeted fixes to resolve this failure.`
                         additions: counts.additions,
                         deletions: counts.deletions,
                         ...finalHash ? { hash: finalHash } : {},
-                        eventId: `evt-${Date.now()}`,
+                        eventId: (0, import_protocol3.newEventId)(),
                         taskId: ctx.taskId,
                         timestamp: (/* @__PURE__ */ new Date()).toISOString()
                       });
@@ -35840,7 +35851,7 @@ Please implement targeted fixes to resolve this failure.`
                               warnings: items.length - errors,
                               introduced: items.filter((d) => d.introduced).length,
                               items: orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS),
-                              eventId: `evt-${Date.now()}-diag`,
+                              eventId: (0, import_protocol3.newEventId)("diag"),
                               taskId: ctx.taskId,
                               timestamp: (/* @__PURE__ */ new Date()).toISOString()
                             });
@@ -35863,7 +35874,7 @@ ${diagnosticsNote}`;
                   ...origin ? { origin } : {},
                   toolCallId: tc.id,
                   result,
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35895,7 +35906,7 @@ ${diagnosticsNote}`;
                   ...origin ? { origin } : {},
                   toolCallId: tc.id,
                   result: { error: e.message },
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35969,7 +35980,7 @@ ${diagnosticsNote}`;
           });
           ctx.onEvent({
             type: "verification.completed",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             verificationId: lastVerification.verificationId,
@@ -35997,7 +36008,7 @@ ${diagnosticsNote}`;
             const commitMessageProposal = `feat(${changedFiles[0]?.split("/").pop()?.split(".")[0] || "core"}): complete verified task changes`;
             ctx.onEvent({
               type: "git.commit.proposed",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               message: commitMessageProposal,
@@ -36013,7 +36024,7 @@ ${diagnosticsNote}`;
                 if (stageRes && stageRes.success) {
                   ctx.onEvent({
                     type: "git.stage.completed",
-                    eventId: `evt-${Date.now()}`,
+                    eventId: (0, import_protocol3.newEventId)(),
                     taskId: ctx.taskId,
                     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                     stagedFiles: stageRes.stagedFiles || changedFiles,
@@ -36028,7 +36039,7 @@ ${diagnosticsNote}`;
                     gitCommitResult = commitRes;
                     ctx.onEvent({
                       type: "git.commit.completed",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                       commitHash: commitRes.commitHash || "HEAD",
@@ -36082,7 +36093,7 @@ ${diagnosticsNote}`;
                 });
                 ctx.onEvent({
                   type: "memory.recorded",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                   entry: recorded
@@ -36095,7 +36106,7 @@ ${diagnosticsNote}`;
           this.transition(ctx, "COMPLETED", verified ? "Task verified and completed" : "Task completed, not verified");
           ctx.onEvent({
             type: "task.completed",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             finalText: cleanFinalText,
@@ -36144,7 +36155,7 @@ ${diagnosticsNote}`;
             type: "task.failed",
             error: gateFailureReason,
             payload: { code: gateFailureCode, message: gateFailureReason },
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -36171,6 +36182,7 @@ ${diagnosticsNote}`;
       if (group.results.length === 0 && group.notes.length === 0) lines.push("Nothing to apply.");
       return lines.join("\n");
     }
+    var import_protocol4 = require_dist13();
     var InteractionManager2 = class {
       pendingInteractions = /* @__PURE__ */ new Map();
       // key: interactionId
@@ -36215,7 +36227,7 @@ ${diagnosticsNote}`;
             if (onEvent) {
               onEvent({
                 type: "interaction.expired",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol4.newEventId)(),
                 taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 interactionId
@@ -36257,7 +36269,7 @@ ${diagnosticsNote}`;
           if (onEvent) {
             onEvent({
               type: "interaction.requested",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol4.newEventId)(),
               taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               interactionId,
@@ -36298,7 +36310,7 @@ ${diagnosticsNote}`;
             if (onEvent) {
               onEvent({
                 type: "interaction.expired",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol4.newEventId)(),
                 taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 interactionId
@@ -36340,7 +36352,7 @@ ${diagnosticsNote}`;
           if (onEvent) {
             onEvent({
               type: "interaction.requested",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol4.newEventId)(),
               taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               interactionId,
@@ -36367,7 +36379,7 @@ ${diagnosticsNote}`;
         if (onEvent) {
           onEvent({
             type: "interaction.responded",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol4.newEventId)(),
             taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             interactionId,
@@ -72178,8 +72190,8 @@ var import_repair_engine = __toESM(require_dist18());
 var import_diff_engine2 = __toESM(require_dist4());
 var import_memory_engine = __toESM(require_dist20());
 var import_provider_nvidia = __toESM(require_dist21());
-var import_model_core = __toESM(require_dist13());
-var import_protocol = __toESM(require_dist14());
+var import_model_core = __toESM(require_dist14());
+var import_protocol = __toESM(require_dist13());
 
 // src/event_store.ts
 var InMemoryTaskEventStore = class {
@@ -73250,7 +73262,7 @@ function createRuntimeApp(options = {}) {
     };
     const userPrompt = taskReq.description || taskReq.prompt || "";
     const turnStartedAt = (/* @__PURE__ */ new Date()).toISOString();
-    emit({ type: "turn.started", eventId: `evt-${Date.now()}-turn`, taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
+    emit({ type: "turn.started", eventId: (0, import_protocol.newEventId)("turn"), taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
     const recordTurn = (result) => {
       try {
         const turn = turnFromTask({
@@ -73362,7 +73374,7 @@ function createRuntimeApp(options = {}) {
       interactionManager.cancelTaskInteractions(taskId);
       const cancelEvt = {
         type: "task.cancelled",
-        eventId: `evt-${Date.now()}`,
+        eventId: (0, import_protocol.newEventId)(),
         taskId,
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       };

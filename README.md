@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Twelve engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Fifteen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -147,6 +147,12 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   `--json` prints one event per line and a final result; exit codes say done, failed or unverified
   (`--require-verified`), usage error or interrupted. `comu undo` puts the last turn back and
   `comu models` says which providers are usable here. Keys come only from the environment.
+- **The session, full screen in a terminal.** `comu` on its own opens the folder's session the
+  way the panel shows it: the thread, a live line with the elapsed time, and a prompt box at the
+  bottom. Approvals appear as a choice with the diff above it, picked with the arrow keys or a
+  digit (Esc is no). Esc stops the task and Shift+Tab changes the autonomy. `/model`, `/mode`,
+  `/undo`, `/mcp` and `/help` are commands. It shares the panel's session, so you can start in
+  VS Code and continue in a terminal.
 - **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
   and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
   conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
@@ -288,7 +294,7 @@ d:\COMU/
 ├── apps/
 │   ├── vscode-extension/         # VS Code Extension (Presentation, Webview, BYOK Manager)
 │   ├── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
-│   └── cli/                      # `comu` command line: run, undo, models over the runtime
+│   └── cli/                      # `comu`: the session full screen, and run, undo, models
 ├── packages/
 │   ├── agent-core/               # AgentKernel, Orchestrator, Subagents, State Machine
 │   ├── context-engine/           # Context compilation, WorkingSet tracker, Token budgeting
@@ -357,6 +363,11 @@ pnpm --filter @comu/cli build
 Set `NVIDIA_API_KEY` (or `OPENAI_API_KEY`, with `OPENAI_BASE_URL` for any OpenAI-compatible
 endpoint) in your environment the way you keep other secrets, or run Ollama. Keys are never
 accepted as arguments.
+```bash
+node apps/cli/dist/comu.js -m ollama:qwen2.5-coder
+```
+That opens the folder's session full screen: type what to do and press Enter. `/help` lists the
+commands. Ctrl-C twice (or `/quit`) leaves. For one task at a time, from scripts or CI:
 ```bash
 node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"
 ```

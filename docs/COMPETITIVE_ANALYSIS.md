@@ -15,10 +15,10 @@ criticised for lacking. It trailed badly on the basics that make an agent usable
 edits that fail on whitespace, no project rules file, no way to find files, no context management
 and broken local-model context. This round closes those five. Undo, diagnostics after edits, MCP,
 a command-line mode, a ranked repository map, parallel workers and an operating-system sandbox for
-commands, the sixth to twelfth blocks, have since landed, and MCP servers now run in that sandbox
-and from the CLI. COMU still trails on reach
-(VS Code and a line-mode CLI; no full-screen TUI, web or JetBrains client), and it has a fraction of
-the community.
+commands, the sixth to twelfth blocks, have since landed. MCP servers now run in that sandbox and
+from the CLI, and the session runs full screen in a terminal as well as in VS Code. COMU still
+trails on reach (no web, desktop or JetBrains client, and no ACP), and it has a fraction of the
+community.
 
 ## The landscape in late 2026
 
@@ -65,7 +65,7 @@ Y = yes, P = partial, N = no. "COMU before" is v0.3.1; "COMU now" is this branch
 | MCP | N | **Y** (approved per definition) | Y | via agent | Y | Y | Y | N |
 | CLI / headless mode | N | **Y** (`comu run`, JSON lines, exit codes) | Y | via agent | Y | Y | Y | Y |
 | OS sandbox for commands | P (allowlist, no shell) | **Y** (bubblewrap, Seatbelt; leaving it always asks) | N | via agent | N | **Y** | Y | N |
-| Form factor | VS Code | VS Code, CLI | TUI, web, desktop, ACP | launcher | VS Code, JetBrains, CLI | TUI, IDE | TUI, IDE, web | CLI |
+| Form factor | VS Code | VS Code, TUI, CLI | TUI, web, desktop, ACP | launcher | VS Code, JetBrains, CLI | TUI, IDE | TUI, IDE, web | CLI |
 
 ## Where COMU leads
 
@@ -110,13 +110,14 @@ Done in this round, in order:
 | 12 | Every command and check in an operating-system sandbox (bubblewrap on Linux, Seatbelt on macOS): workspace writable, the rest read-only, credentials and agent sockets hidden, no network by default; a command leaves it only with a person's approval, in every autonomy mode | Test scripts are arbitrary code and auto mode let them do anything the user could (decision 0021) |
 | 13 | MCP stdio servers in the same sandbox (credentials and sockets hidden, writes confined, network kept); only a user's own server may opt out | A server is often `npx -y` from a repository's definition, and kept running (decision 0022) |
 | 14 | MCP servers in the CLI, under the extension's trust rule: yours start, a workspace's after one approval in a terminal; `comu mcp` lists them | The CLI had no MCP at all |
+| 16 | The session full screen in a terminal (`comu`): the panel's thread from the same reducer, approvals as a choice under the diff (a key typed as one appears answers nothing), Esc to stop, Shift+Tab for autonomy, `/model`, `/mode`, `/undo`, `/mcp`; one session shared with VS Code | Outside VS Code there was only a line-at-a-time CLI. Building it surfaced a runtime bug: events minted the same clock-only id, and the panel dropped the end of a task as a repeat |
 
 Next, in priority order:
 
 | Block | What | Notes |
 |---|---|---|
 | 15 | A sandbox on Windows (AppContainer) | The one platform where commands still run unconfined; needs a native helper and a Windows runner |
-| 16 | A full-screen terminal interface | Reach beyond VS Code and a line-mode CLI |
+| 17 | An ACP (Agent Client Protocol) server over the same runtime | One protocol reaches Zed, JetBrains and the other editors that speak it, instead of a client for each |
 
 ## Sources
 

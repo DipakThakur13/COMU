@@ -130,3 +130,21 @@ pnpm vitest run apps/cli               # arguments, rendering, and run/undo/mode
 The end-to-end tests start the real runtime with a scripted model injected through `createApp`; only the model and the terminal are stand-ins. When changing what is printed, also run the built binary against a real (or local OpenAI-compatible) endpoint, in a pseudo-terminal for the approval prompt: streaming, piping into `head` and Ctrl-C behave differently there than in a test.
 
 MCP servers come from `apps/cli/src/mcp.ts`, by the extension's rule (`@comu/mcp-config`); tests point `HOME` at a temporary folder so this machine's own settings are never read. What the CLI does not do: there is no editor to report diagnostics after edits, so none are waited for.
+
+### The full-screen session (`apps/cli/src/tui`)
+
+`comu` alone in a terminal opens `TuiApp` (`app.ts`): the same in-process runtime, with the thread built by the panel's own reducer (`reduceEvent`, `threadEntries`), so a row looks the same in both. The rest is split so most of it is pure and tested without a terminal:
+
+- `text.ts`: widths as a terminal draws them (colour codes take none, wide characters two), cutting and wrapping without splitting either.
+- `keys.ts`: bytes to keys, bracketed paste kept whole so a pasted newline never sends.
+- `editor.ts`: the prompt being written, immutable, with history.
+- `transcript.ts`: thread rows as lines, in the panel's vocabulary.
+- `screen.ts`: `renderScreen(view, width, height)` gives exactly `height` lines, none wider than `width`, and where the cursor goes. Approvals and questions are a `Choice` in place of the prompt box.
+- `app.ts`: keys, the runtime, and drawing. Only lines that changed are written. A choice ignores keys for 300 ms after it appears, so a key typed just before it cannot answer it.
+
+```bash
+pnpm vitest run apps/cli/tests/tui_render.test.ts   # text, keys, editor, screens at any size
+pnpm vitest run apps/cli/tests/tui_app.test.ts      # the real runtime through a fake terminal
+```
+
+`tui_app.test.ts` reads the screen as a person would (`app.screenText()`) and waits for text to appear, never for a fixed time. Its scripted model and its `sessionStoreDir`, `dataDir` and `HOME` keep it off this machine's sessions and settings. Before a release, also drive the built binary in a real pseudo-terminal: send a message, approve, `/undo`, `/quit`. Then check that the terminal comes back (alternate screen and bracketed paste off). Raw mode, resizing and the alternate screen exist only there.
