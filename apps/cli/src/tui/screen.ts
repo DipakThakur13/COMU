@@ -24,6 +24,8 @@ export interface Choice {
   question: string[];
   options: Array<{ label: string }>;
   selected: number;
+  /** The first question line shown, when the question is longer than the room for it. */
+  offset?: number;
 }
 
 export interface TuiView {
@@ -61,13 +63,15 @@ export function renderScreen(view: TuiView, width: number, height: number, paint
   const bottom: string[] = [];
   let cursor: { row: number; column: number } | undefined;
   if (view.choice) {
-    bottom.push(...choiceLines(view.choice, w, Math.max(4, Math.floor(h / 2)), paint));
+    // Most of the screen: what is asked about (a diff) matters more now than the thread above.
+    bottom.push(...choiceLines(view.choice, w, Math.max(4, h - 7), paint));
   } else {
     const box = promptBox(view.editor, w, Math.min(8, Math.max(1, Math.floor(h / 4))), paint);
     cursor = { row: box.cursorRow, column: box.cursorColumn };
     bottom.push(...box.lines);
   }
-  bottom.push(truncate(paint.dim(view.hint ?? hints(view)), w));
+  // A choice's keys are always shown while it waits; otherwise a passing hint replaces the keys.
+  bottom.push(truncate(paint.dim(view.choice ? hints(view) : (view.hint ?? hints(view))), w));
 
   // The middle: the thread, as much of its end as fits, or further up when scrolled.
   const available = Math.max(1, h - header.length - bottom.length - (live ? 1 : 0));
@@ -168,9 +172,20 @@ function choiceLines(choice: Choice, width: number, maxRows: number, paint: Pain
     truncate(i === choice.selected ? `${paint.signal("❯")} ${paint.bold(`${i + 1}. ${o.label}`)}` : `  ${paint.dim(`${i + 1}.`)} ${o.label}`, width)
   );
   const room = Math.max(1, maxRows - options.length - 2);
-  const question = choice.question.slice(0, room).map(line => truncate(line, width));
-  if (choice.question.length > room) question[room - 1] = truncate(paint.dim(`… ${choice.question.length - room + 1} more lines`), width);
-  return [paint.dim("─".repeat(width)), ...question, ...options, ""];
+  const lines = choice.question;
+  if (lines.length <= room) return [paint.dim("─".repeat(width)), ...lines.map(line => truncate(line, width)), ...options, ""];
+  // Longer than the room: a window onto it, scrolled with PgUp/PgDn, saying what is above and below.
+  const shown = Math.max(1, room - 1);
+  const offset = Math.max(0, Math.min(choice.offset ?? 0, lines.length - shown));
+  const below = lines.length - offset - shown;
+  const marker = [offset > 0 ? `↑ ${offset} above` : "", below > 0 ? `↓ ${below} more below` : "", "pgup/pgdn to read it all"].filter(Boolean).join(" · ");
+  return [
+    paint.dim("─".repeat(width)),
+    ...lines.slice(offset, offset + shown).map(line => truncate(line, width)),
+    truncate(paint.dim(`  ${marker}`), width),
+    ...options,
+    ""
+  ];
 }
 
 function hints(view: TuiView): string {

@@ -49,7 +49,20 @@ export interface McpCommand {
   json: boolean;
 }
 
-export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | { command: "help"; topic?: string } | { command: "version" };
+/** `comu` in a terminal: the full-screen session. Takes run's options, without the prompt. */
+export interface TuiCommand {
+  command: "tui";
+  model?: string;
+  mode: TaskMode;
+  autonomy?: TaskAutonomy;
+  cwd?: string;
+  mapTokens?: number;
+  sandbox?: "auto" | "required" | "off";
+  sandboxNetwork?: boolean;
+  noMcp?: boolean;
+}
+
+export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | TuiCommand | { command: "help"; topic?: string } | { command: "version" };
 
 export class UsageError extends Error {}
 
@@ -57,10 +70,15 @@ const MODES: Record<string, TaskMode> = { auto: "AUTO", agent: "AGENT", plan: "P
 const AUTONOMY = new Set(["ask", "auto", "readonly"]);
 const SECRET_FLAG = /^--?(api-?key|key|token|secret|password)(=|$)/i;
 
-export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}): Command {
+/**
+ * `terminal` says whether stdin and stdout are a terminal: there, `comu` alone (or with only
+ * options, as in `comu -m ollama:qwen3-coder`) opens the full-screen session; elsewhere it is help.
+ */
+export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}, terminal = false): Command {
   const args = [...argv];
   const first = args[0];
-  if (!first || first === "help" || first === "--help" || first === "-h") return { command: "help", topic: args[1] };
+  if (terminal && (!first || (first.startsWith("-") && !["--help", "-h", "--version", "-v"].includes(first)))) args.unshift("tui");
+  else if (!first || first === "help" || first === "--help" || first === "-h") return { command: "help", topic: args[1] };
   if (first === "--version" || first === "-v" || first === "version") return { command: "version" };
 
   for (const arg of args) {
@@ -100,8 +118,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     for (const name of flags.keys()) if (!allowed.includes(name)) throw new UsageError(`Unknown option ${name} for "comu ${command}". Run "comu help ${command}".`);
   };
 
-  if (command === "run") {
-    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]);
+  if (command === "run" || command === "tui") {
+    const isRun = command === "run";
+    known([
+      "--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp",
+      ...(isRun ? ["--json", "--require-verified", "--max-steps"] : [])
+    ]);
+    if (!isRun && positional.length > 0) {
+      throw new UsageError(`"comu" opens the session in this terminal and takes no prompt (got "${positional.join(" ")}"). Type it there, or use "comu run <prompt>".`);
+    }
     const modeName = (str("--mode") ?? "auto").toLowerCase();
     const mode = MODES[modeName];
     if (!mode) throw new UsageError(`--mode must be one of ${Object.keys(MODES).join(", ")} (got "${modeName}").`);
@@ -119,20 +144,24 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (sandbox !== undefined && !["auto", "required", "off"].includes(sandbox)) {
       throw new UsageError("--sandbox must be one of auto, required, off.");
     }
-    return {
-      command: "run",
-      prompt: positional.join(" ").trim(),
+    const shared = {
       model: str("--model", "-m") ?? env.COMU_MODEL,
       mode,
       ...(autonomy ? { autonomy: autonomy as TaskAutonomy } : {}),
       cwd: str("--cwd", "-C"),
-      json: bool("--json"),
-      requireVerified: bool("--require-verified"),
-      ...(maxSteps !== undefined ? { maxSteps } : {}),
       ...(mapTokens !== undefined ? { mapTokens } : {}),
       ...(sandbox !== undefined ? { sandbox: sandbox as RunCommand["sandbox"] } : {}),
       ...(bool("--sandbox-network") ? { sandboxNetwork: true } : {}),
       ...(bool("--no-mcp") ? { noMcp: true } : {})
+    };
+    if (!isRun) return { command: "tui", ...shared };
+    return {
+      command: "run",
+      prompt: positional.join(" ").trim(),
+      ...shared,
+      json: bool("--json"),
+      requireVerified: bool("--require-verified"),
+      ...(maxSteps !== undefined ? { maxSteps } : {})
     };
   }
 
@@ -167,6 +196,7 @@ export const HELP: Record<string, string> = {
   "": `comu: the COMU coding agent from the command line
 
 Usage:
+  comu [options]                Open the session in this terminal, full screen
   comu run [options] <prompt>   Run one task in the current folder
   comu undo [options]           Put back every file the last turn changed
   comu models                   List the models COMU can use
@@ -209,6 +239,15 @@ reason, if any file cannot be proven safe to put back; nothing is changed then.
   -y, --yes         Do not ask for confirmation.
   -C, --cwd <dir>   The workspace (default: the current folder).
       --json        Print the result as JSON.`,
+  tui: `comu [options]   (or: comu tui [options])
+
+Opens this folder's session full screen: type a message, watch the work, approve changes with the
+arrow keys or a digit. It takes the options of "comu run" except --json, --require-verified and
+--max-steps; the autonomy defaults to ask.
+
+Keys: enter sends · alt+enter adds a line · esc stops the task · shift+tab changes the autonomy
+· pgup/pgdn scroll · up/down earlier messages · ctrl-c twice, ctrl-d or /quit leaves.
+Commands: /model, /mode, /autonomy, /undo, /mcp, /clear, /help, /quit.`,
   models: `comu models [--json]
 
 Lists the providers COMU knows, whether each is usable here, and their models.`,

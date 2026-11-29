@@ -156,3 +156,18 @@ describe("the screen", () => {
     expect(rendered.cursor).toBeUndefined();
   });
 });
+
+describe("a long question", () => {
+  it("is a window that scrolls, saying what is above and below, with the answers always in view", () => {
+    const question = ["Make this edit to big.ts?", ...Array.from({ length: 60 }, (_, i) => `+line ${i + 1}`)];
+    const choice = { question, options: [{ label: "Yes" }, { label: "No" }], selected: 0 };
+    const top = renderScreen(view({ choice }), 80, 24, plain).lines.join("\n");
+    expect(top).toContain("Make this edit to big.ts?");
+    expect(top).toMatch(/↓ \d+ more below · pgup\/pgdn to read it all/);
+    expect(top).toContain("❯ 1. Yes");
+    const end = renderScreen(view({ choice: { ...choice, offset: 1000 } }), 80, 24, plain).lines.join("\n");
+    expect(end).toContain("+line 60");
+    expect(end).toMatch(/↑ \d+ above · pgup\/pgdn/);
+    expect(end).toContain("2. No");
+  });
+});

@@ -53,6 +53,22 @@ describe("comu's arguments", () => {
     expect(parseArgs(["models", "--json"])).toEqual({ command: "models", json: true });
   });
 
+  it("opens the full-screen session for comu alone in a terminal, with run's options", () => {
+    expect(parseArgs([], {}, true)).toEqual({ command: "tui", model: undefined, mode: "AUTO", cwd: undefined });
+    expect(parseArgs(["-m", "ollama:qwen3-coder", "--autonomy", "auto", "--sandbox-network"], {}, true)).toMatchObject({
+      command: "tui",
+      model: "ollama:qwen3-coder",
+      autonomy: "auto",
+      sandboxNetwork: true
+    });
+    expect(parseArgs(["tui", "--mode", "plan"], { COMU_MODEL: "gpt-4o" })).toMatchObject({ command: "tui", mode: "PLAN", model: "gpt-4o" });
+    // Help and version still answer in a terminal; a prompt belongs in the session, or in run.
+    expect(parseArgs(["--help"], {}, true)).toEqual({ command: "help", topic: undefined });
+    expect(parseArgs(["--version"], {}, true)).toEqual({ command: "version" });
+    expect(() => parseArgs(["tui", "fix", "it"])).toThrow(/takes no prompt/);
+    expect(() => parseArgs(["tui", "--json"])).toThrow(/Unknown option --json/);
+  });
+
   it("answers help and version", () => {
     expect(parseArgs([])).toEqual({ command: "help", topic: undefined });
     expect(parseArgs(["help", "run"])).toEqual({ command: "help", topic: "run" });
