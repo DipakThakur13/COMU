@@ -7,7 +7,7 @@ import { TaskContract } from "./interaction/task_contract.js";
 import { ClarificationHandler } from "./interaction/clarification_handler.js";
 import { ModelIntentClassifier } from "./interaction/model_intent_classifier.js";
 import { AgentResult, DiagnosticsSource } from "./interfaces.js";
-import { AgentLimits, TaskMode, TASK_MODES, TaskAutonomy } from "@comu/protocol";
+import { AgentLimits, TaskMode, TASK_MODES, TaskAutonomy, newEventId } from "@comu/protocol";
 import { ToolCapability } from "@comu/tool-core";
 import { ModelRequestManager } from "@comu/model-core";
 import { ProviderCancelledError } from "@comu/shared";
@@ -80,14 +80,14 @@ export class AgentKernel {
     if (input.abortSignal?.aborted) {
       input.onEvent({
         type: "agent.status",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         status: "CANCELLED"
       });
       input.onEvent({
         type: "task.cancelled",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: input.taskId,
         timestamp: new Date().toISOString()
       });
@@ -99,7 +99,7 @@ export class AgentKernel {
 
     input.onEvent({
       type: "agent.status",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId: input.taskId,
       timestamp: new Date().toISOString(),
       status: "CLASSIFYING"
@@ -108,14 +108,14 @@ export class AgentKernel {
     if (input.abortSignal?.aborted) {
       input.onEvent({
         type: "agent.status",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         status: "CANCELLED"
       });
       input.onEvent({
         type: "task.cancelled",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: input.taskId,
         timestamp: new Date().toISOString()
       });
@@ -144,7 +144,7 @@ export class AgentKernel {
 
       input.onEvent({
         type: "agent.status",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         status: "WAITING_FOR_USER"
@@ -202,7 +202,7 @@ export class AgentKernel {
       emitStatus("FAILED");
       input.onEvent({
         type: "task.failed",
-        eventId: `evt-${Date.now()}-failed`,
+        eventId: newEventId("failed"),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         error,
@@ -238,7 +238,7 @@ export class AgentKernel {
       emitStatus("COMPLETED");
       input.onEvent({
         type: "task.completed",
-        eventId: `evt-${Date.now()}-completed`,
+        eventId: newEventId("completed"),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         finalText
@@ -249,7 +249,7 @@ export class AgentKernel {
         emitStatus("CANCELLED");
         input.onEvent({
           type: "task.cancelled",
-          eventId: `evt-${Date.now()}-cancelled`,
+          eventId: newEventId("cancelled"),
           taskId: input.taskId,
           timestamp: new Date().toISOString()
         });
@@ -259,7 +259,7 @@ export class AgentKernel {
       emitStatus("FAILED");
       input.onEvent({
         type: "task.failed",
-        eventId: `evt-${Date.now()}-failed`,
+        eventId: newEventId("failed"),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         error,
@@ -319,14 +319,14 @@ export class AgentKernel {
   private cancelled(input: AgentKernelInput): AgentResult {
     input.onEvent({
       type: "agent.status",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId: input.taskId,
       timestamp: new Date().toISOString(),
       status: "CANCELLED"
     });
     input.onEvent({
       type: "task.cancelled",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId: input.taskId,
       timestamp: new Date().toISOString()
     });
@@ -363,14 +363,14 @@ export class AgentKernel {
         : (err?.message || String(err));
       input.onEvent({
         type: "agent.status",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         status: "FAILED"
       });
       input.onEvent({
         type: "task.failed",
-        eventId: `evt-${Date.now()}-failed`,
+        eventId: newEventId("failed"),
         taskId: input.taskId,
         timestamp: new Date().toISOString(),
         error,

@@ -511,6 +511,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.pendingApproval = undefined;
       next.pendingInteraction = undefined;
       if (next.status === "waiting_for_user") next.status = "running";
+      next.activity = settleInteraction(next.activity, e.interactionId, event.type === "interaction.expired" ? undefined : e.response);
       break;
 
     case "approval.decided":
@@ -752,6 +753,32 @@ const TERMINAL_AGENT_STATES = new Set(["COMPLETED", "FAILED", "CANCELLED", "LIMI
 function cleanStatusMessage(message: string): string {
   const trimmed = message.replace(/\.{3}$/, "").trim();
   return trimmed || "Working";
+}
+
+/**
+ * The row a question or an approval left while it waited, once it is answered. An approval's row
+ * goes: approval.decided records the decision in its own row ("Approved: …"), and a row still
+ * saying "Waiting for your decision" beside it would be stale. A question's row stays, with the
+ * answer. One nobody answered in time says so.
+ */
+function settleInteraction(entries: ActivityEntry[], interactionId: unknown, response: { type?: string; value?: unknown } | undefined): ActivityEntry[] {
+  const waiting = (entry: ActivityEntry) =>
+    !isActivityGroup(entry) && entry.category === "APPROVAL" && entry.status === "pending" && (entry.details as { interactionId?: unknown } | undefined)?.interactionId === interactionId;
+  const out: ActivityEntry[] = [];
+  for (const entry of entries) {
+    if (!waiting(entry)) {
+      out.push(entry);
+      continue;
+    }
+    const item = entry as ActivityItem;
+    const isApproval = !!(item.details as { kind?: unknown } | undefined)?.kind;
+    if (!response) out.push({ ...item, status: "warning", shortDescription: "No answer in time" });
+    else if (!isApproval) {
+      const answer = typeof response.value === "string" && response.value.trim() ? response.value.trim() : undefined;
+      out.push({ ...item, status: "completed", shortDescription: answer ? `Answered: ${answer}` : "Answered without a choice" });
+    }
+  }
+  return out;
 }
 
 function withActivity(state: SessionState, item: ActivityItem): SessionState {

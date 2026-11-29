@@ -57,6 +57,17 @@ describe("reduceEvent: task lifecycle", () => {
     expect(state.activity).toHaveLength(1);
   });
 
+  it("applies different events that share an id, as a clock-minted id makes them", () => {
+    // Several events in one millisecond: the end of the task must not be taken for a repeat.
+    const id = "evt-1795934620410";
+    const state = reduceAll([
+      ev("task.started"),
+      { ...ev("plan.step.failed", { stepId: "validate", error: "unavailable" }), eventId: id },
+      { ...ev("task.failed", { error: "Verification could not run" }), eventId: id }
+    ]);
+    expect(state.status).toBe("failed");
+  });
+
   it("startTask resets task data but keeps the connection", () => {
     const previous = reduceAll([ev("task.started"), ev("change.created", { path: "a.ts", operation: "CREATE" })]);
     previous.connection = "online";
@@ -138,6 +149,28 @@ describe("reduceEvent: approvals", () => {
     expect(state.pendingApproval).toBeUndefined();
     expect(state.approvals).toHaveLength(1);
     expect(state.approvals[0].scopeKey).toBe("dir:src/");
+  });
+
+  it("settles the row an approval left while it waited, once answered", () => {
+    let state = reduceEvent(createInitialSessionState(), ev("interaction.requested", { interactionId: "act-1", interaction: approval }));
+    const waiting = () => state.activity.filter(a => !isActivityGroup(a) && a.shortDescription === "Waiting for your decision");
+    expect(waiting()).toHaveLength(1);
+    state = reduceEvent(state, ev("interaction.responded", { interactionId: "act-1", response: { type: "DENY" } }));
+    state = reduceEvent(state, ev("approval.decided", { tool: "write_file", kind: "file_write", summary: "Modify src/a.ts (+1 -1)", approved: false, decision: "DENIED" }));
+    // The decision's own row says what happened; nothing is left saying it is still waiting.
+    expect(waiting()).toHaveLength(0);
+    expect(state.activity.map(a => a.title)).toEqual(["Not approved: Modify src/a.ts (+1 -1)"]);
+  });
+
+  it("keeps a question's row with its answer, and says when none came in time", () => {
+    const question = { interactionId: "q-1", taskId: "t1", type: "INPUT", title: "Input required", message: "Which kind of task is this?", options: ["Edit", "Explain"] };
+    let state = reduceEvent(createInitialSessionState(), ev("interaction.requested", { interactionId: "q-1", interaction: question }));
+    state = reduceEvent(state, ev("interaction.responded", { interactionId: "q-1", response: { type: "INPUT", value: "Edit" } }));
+    expect(state.activity[0]).toMatchObject({ status: "completed", shortDescription: "Answered: Edit" });
+
+    let expired = reduceEvent(createInitialSessionState(), ev("interaction.requested", { interactionId: "q-2", interaction: { ...question, interactionId: "q-2" } }));
+    expired = reduceEvent(expired, ev("interaction.expired", { interactionId: "q-2" }));
+    expect(expired.activity[0]).toMatchObject({ status: "warning", shortDescription: "No answer in time" });
   });
 
   it("keeps the whole decision journal, including automatic denials", () => {

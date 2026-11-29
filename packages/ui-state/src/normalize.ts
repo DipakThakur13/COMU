@@ -515,7 +515,9 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
 /** Stable identity for dedupe. Falls back to the type and timestamp when the backend omits an id. */
 export function eventKey(event: any): string {
   const task = event.taskId || "task";
-  const id = event.eventId || `${event.type}-${event.timestamp || ""}`;
+  // The type too: a replayed event is the same event of the same type, while two events that
+  // share an id from a runtime that minted it from the clock alone are not the same event.
+  const id = event.eventId ? `${event.eventId}:${event.type}` : `${event.type}-${event.timestamp || ""}`;
   return `${task}:${id}`;
 }
 

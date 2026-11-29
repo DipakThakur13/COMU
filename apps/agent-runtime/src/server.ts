@@ -27,7 +27,7 @@ import {
   OllamaProvider,
   ASTRA_CAPABILITY_PROFILE
 } from '@comu/model-core';
-import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS, newEventId } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
 import { appendTurn, buildTurnContext, defaultBaseDir, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
 import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
@@ -955,7 +955,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
   const turnStartedAt = new Date().toISOString();
 
   // The thread's boundary, first in the task's stream: a new turn, and what the user said to open it.
-  emit({ type: 'turn.started', eventId: `evt-${Date.now()}-turn`, taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
+  emit({ type: 'turn.started', eventId: newEventId("turn"), taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
 
   /*
    * The turn, recorded in the workspace's session after the task has ended, however it ended.
@@ -1093,7 +1093,7 @@ app.post('/v1/tasks/:id/cancel', (req, res) => {
 
     const cancelEvt = {
       type: "task.cancelled",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId,
       timestamp: new Date().toISOString()
     };

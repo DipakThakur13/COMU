@@ -2,7 +2,8 @@ import {
   InteractionRequest,
   InteractionResponse,
   AgentEvent,
-  ApprovalPayload
+  ApprovalPayload,
+  newEventId
 } from "@comu/protocol";
 
 export interface ApprovalDecision {
@@ -76,7 +77,7 @@ export class InteractionManager {
         if (onEvent) {
           onEvent({
             type: "interaction.expired",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId,
             timestamp: new Date().toISOString(),
             interactionId
@@ -123,7 +124,7 @@ export class InteractionManager {
       if (onEvent) {
         onEvent({
           type: "interaction.requested",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId,
           timestamp: new Date().toISOString(),
           interactionId,
@@ -186,7 +187,7 @@ export class InteractionManager {
         if (onEvent) {
           onEvent({
             type: "interaction.expired",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId,
             timestamp: new Date().toISOString(),
             interactionId
@@ -234,7 +235,7 @@ export class InteractionManager {
       if (onEvent) {
         onEvent({
           type: "interaction.requested",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId,
           timestamp: new Date().toISOString(),
           interactionId,
@@ -272,7 +273,7 @@ export class InteractionManager {
     if (onEvent) {
       onEvent({
         type: "interaction.responded",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId,
         timestamp: new Date().toISOString(),
         interactionId,

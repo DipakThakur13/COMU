@@ -20,6 +20,19 @@ export const TASK_MODES: readonly TaskMode[] = ["AUTO", "CHAT", "ASK", "PLAN", "
 export type TaskAutonomy = "readonly" | "ask" | "auto";
 export const TASK_AUTONOMY_LEVELS: readonly TaskAutonomy[] = ["readonly", "ask", "auto"];
 
+let eventSequence = 0;
+
+/**
+ * An event id no other event from this process shares. A timestamp alone is not one: a turn emits
+ * several events in the same millisecond, and every reader that drops repeats (the panel's reducer
+ * does, since a reconnect replays history) would drop all but the first. `suffix` only makes the id
+ * easier to read in a log.
+ */
+export function newEventId(suffix?: string): string {
+  eventSequence = (eventSequence + 1) % Number.MAX_SAFE_INTEGER;
+  return `evt-${Date.now()}-${eventSequence.toString(36)}${suffix ? `-${suffix}` : ""}`;
+}
+
 export interface TaskRequest {
   taskId: string;
   prompt: string;

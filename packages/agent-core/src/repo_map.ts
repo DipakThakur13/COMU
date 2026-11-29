@@ -1,3 +1,4 @@
+import { newEventId } from "@comu/protocol";
 import { buildRepoMap, type FocusFile, type RepoMapFocus } from "@comu/repo-map";
 import type { OrchestratorContext } from "./interfaces.js";
 import type { PromptSection } from "./system_prompt.js";
@@ -91,8 +92,8 @@ export async function mapForTask(ctx: OrchestratorContext, contextWindow: number
   const budgetTokens = repoMapBudget(settings.maxTokens, contextWindow);
   if (budgetTokens === 0) return undefined;
 
-  const event = { type: "context.repo_mapped" as const, eventId: `evt-${Date.now()}-repo-map`, taskId: ctx.taskId, budgetTokens };
-  ctx.onEvent({ type: "agent.status", eventId: `evt-${Date.now()}-mapping`, taskId: ctx.taskId, timestamp: new Date().toISOString(), status: "Mapping the repository", state: "PLANNING" } as any);
+  const event = { type: "context.repo_mapped" as const, eventId: newEventId("repo-map"), taskId: ctx.taskId, budgetTokens };
+  ctx.onEvent({ type: "agent.status", eventId: newEventId("mapping"), taskId: ctx.taskId, timestamp: new Date().toISOString(), status: "Mapping the repository", state: "PLANNING" } as any);
   try {
     const map = await buildRepoMap({
       root: ctx.workspaceRoot,
