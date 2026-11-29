@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react";
 import { createInitialSessionState, reduceEvent, SessionState, threadEntries } from "@comu/ui-state";
 import type { AgentEvent } from "@comu/protocol";
 import { Header } from "../src/components/Header.js";
@@ -105,6 +105,22 @@ describe("Primitives", () => {
 describe("Header", () => {
   const base = stateFrom([ev("task.started"), ev("agent.status", { status: "THINKING" })]);
 
+  it("offers a new conversation and the earlier ones, but not while a task runs", () => {
+    const onNew = vi.fn();
+    const onResume = vi.fn();
+    const idle = createInitialSessionState();
+    const { rerender } = render(<Header session={idle} onOpenSettings={() => {}} onNewConversation={onNew} onResumeConversation={onResume} />);
+    expect(screen.getByRole("heading").textContent).toBe("New conversation");
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier conversations" }));
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(onResume).toHaveBeenCalledTimes(1);
+
+    rerender(<Header session={base} onOpenSettings={() => {}} onNewConversation={onNew} onResumeConversation={onResume} />);
+    expect((screen.getByRole("button", { name: "New conversation" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Earlier conversations" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("never shows a completion nothing verified as a plain, green Completed", () => {
     const unverified = reduceEvent(base, ev("task.completed", { finalText: "Done.", verification: "NOT_VERIFIED" }));
     render(<Header session={unverified} onCancel={() => {}} onOpenSettings={() => {}} />);
@@ -163,7 +179,8 @@ describe("Header", () => {
       ev("task.failed", { error: "Limit reached", payload: { code: "LIMIT_REACHED", message: "maxExecutionTimeMs" } })
     );
     render(<Header session={failed} onCancel={() => {}} onOpenSettings={() => {}} />);
-    expect(screen.getByText("Failed")).toBeTruthy();
+    // A budget running out is a stop, and says which budget.
+    expect(screen.getByText("Stopped at its limit")).toBeTruthy();
     expect(screen.getByText("time limit reached")).toBeTruthy();
   });
 
@@ -306,6 +323,47 @@ describe("Composer", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("answers the question a task is waiting on, even with no model chosen", () => {
+    const onSubmit = vi.fn();
+    renderComposer({ text: "Make changes", modelId: undefined, answering: "What would you like me to do with it?", onSubmit });
+    expect(screen.getByRole("textbox", { name: "Prompt" }).getAttribute("placeholder")).toMatch(/answer to COMU's question/);
+    expect(screen.queryByRole("button", { name: /Send/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Answer/ }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("suggests commands as one is named, the panel's and the project's, and completes the chosen one", () => {
+    const onText = vi.fn();
+    const onRequestCommands = vi.fn();
+    const commands = [{ name: "review", description: "Review a file for bugs", argumentHint: "<file>" }, { name: "release-notes" }];
+    const { rerender } = renderComposer({ text: "/", commands, onText, onRequestCommands });
+    expect(onRequestCommands).toHaveBeenCalledTimes(1);
+    const names = () => within(screen.getByRole("listbox", { name: "Commands" })).getAllByRole("option").map(o => o.querySelector("span")?.textContent);
+    expect(names()).toEqual(["/clear", "/resume", "/undo", "/review", "/release-notes"]);
+
+    rerender(<Composer text="/re" mode="AUTO" autonomy="ask" modelId="m1" providers={providers} busy={false} commands={commands} onText={onText} onMode={() => {}} onAutonomy={() => {}} onModel={() => {}} onSubmit={() => {}} />);
+    expect(names()).toEqual(["/resume", "/review", "/release-notes"]);
+    const input = screen.getByRole("textbox", { name: "Prompt" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const selected = within(screen.getByRole("listbox", { name: "Commands" })).getByRole("option", { selected: true });
+    expect(selected.textContent).toContain("/review");
+    expect(selected.textContent).toContain("<file>");
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(onText).toHaveBeenLastCalledWith("/review ");
+
+    // Once arguments follow, or Esc says so, the list goes.
+    rerender(<Composer text="/review src/a.ts" mode="AUTO" autonomy="ask" modelId="m1" providers={providers} busy={false} commands={commands} onText={onText} onMode={() => {}} onAutonomy={() => {}} onModel={() => {}} onSubmit={() => {}} />);
+    expect(screen.queryByRole("listbox", { name: "Commands" })).toBeNull();
+  });
+
+  it("sends a whole command name on Enter, and the panel's own commands even with no model", () => {
+    const onSubmit = vi.fn();
+    renderComposer({ text: "/clear", modelId: undefined, onSubmit });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("sends a model a usable provider offers", () => {
     const onSubmit = vi.fn();
     renderComposer({ text: "do something", modelId: "m1", onSubmit });
@@ -361,7 +419,7 @@ describe("ActivityStream", () => {
   it("gives an outcome a shape of its own, so a failure cannot read as a directory listing", async () => {
     const state = stateFrom([
       ev("tool.completed", { tool: "read_file", target: "src/a.ts", result: { path: "src/a.ts" } }),
-      ev("task.failed", { error: "boom", payload: { code: "LIMIT_REACHED", message: "maxToolCalls" } })
+      ev("task.failed", { error: "boom", payload: { code: "TASK_FAILED", message: "boom" } })
     ]);
     const { container } = render(
       <ActivityStream entries={state.activity} elidedCount={0} expandedIds={[]} onToggle={() => {}} status="failed" />

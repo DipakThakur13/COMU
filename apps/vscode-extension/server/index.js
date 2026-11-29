@@ -23253,6 +23253,7 @@ var require_dist2 = __commonJS({
     __export(index_exports, {
       BaseError: () => BaseError,
       ModelError: () => ModelError,
+      ModelUnavailableError: () => ModelUnavailableError,
       PermissionError: () => PermissionError,
       ProtocolError: () => ProtocolError,
       ProviderAuthenticationError: () => ProviderAuthenticationError,
@@ -23305,6 +23306,17 @@ var require_dist2 = __commonJS({
     var ProviderUnknownError = class extends ProviderError {
     };
     var UnsupportedModelError = class extends ProviderError {
+    };
+    var ModelUnavailableError = class extends ProviderInvalidRequestError {
+      constructor(message, providerId, modelId, status) {
+        super(message);
+        this.providerId = providerId;
+        this.modelId = modelId;
+        this.status = status;
+      }
+      providerId;
+      modelId;
+      status;
     };
     var ToolError = class extends BaseError {
     };
@@ -25573,6 +25585,8 @@ var require_dist4 = __commonJS({
       ComuDiffEngine: () => ComuDiffEngine2,
       EditMatchError: () => EditMatchError,
       applyEdit: () => applyEdit,
+      applyUnifiedDiff: () => applyUnifiedDiff,
+      readEditArgs: () => readEditArgs,
       rebaseChange: () => rebaseChange,
       reverseUnifiedDiff: () => reverseUnifiedDiff2
     });
@@ -25851,6 +25865,61 @@ var require_dist4 = __commonJS({
       }
       return `${base} The closest region is lines ${best.at + 1}-${best.at + span} (${best.score} of ${solid} lines agree).${diff4} Copy oldText from the file as it is now.`;
     }
+    var OLD_KEYS = ["oldText", "old_text", "old_string", "oldString", "old_str", "search", "find", "original", "old"];
+    var NEW_KEYS = ["newText", "new_text", "new_string", "newString", "new_str", "replace", "replacement", "updated", "new"];
+    var ALL_KEYS = ["replaceAll", "replace_all"];
+    var EXAMPLE = `{"path":"src/index.ts","edits":[{"oldText":"app.listen(3000);","newText":"app.use('/orders', orderRoutes);\\napp.listen(3000);"}]}`;
+    function pick(source, keys) {
+      for (const key of keys) if (key in source) return source[key];
+      return void 0;
+    }
+    function hasAny(source, keys) {
+      return keys.some((key) => key in source);
+    }
+    function parseMaybeJson(value) {
+      if (typeof value !== "string") return value;
+      const text = value.trim();
+      if (!text.startsWith("[") && !text.startsWith("{")) return value;
+      try {
+        return JSON.parse(text);
+      } catch {
+        return value;
+      }
+    }
+    function readEditArgs(args) {
+      const a = args && typeof args === "object" ? args : {};
+      let raw = parseMaybeJson(a.edits);
+      if ((raw === void 0 || Array.isArray(raw) && raw.length === 0) && hasAny(a, OLD_KEYS)) raw = [a];
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) raw = [raw];
+      const received = Object.keys(a).join(", ") || "nothing";
+      if (!Array.isArray(raw) || raw.length === 0) {
+        const writeHint = "content" in a ? ' It looks like a whole file: write_file takes {"path", "content"}.' : "";
+        return {
+          ok: false,
+          problem: `edit_file needs "edits": a list of {"oldText", "newText"}, and got ${Array.isArray(raw) ? "an empty list" : `the keys ${received}`}.${writeHint} For example: ${EXAMPLE}`
+        };
+      }
+      const edits = [];
+      for (const [index, item] of raw.entries()) {
+        const which = raw.length > 1 ? `edit ${index + 1}` : "the edit";
+        const e = item && typeof item === "object" ? item : {};
+        const oldText = pick(e, OLD_KEYS);
+        const newText = pick(e, NEW_KEYS);
+        if (typeof oldText !== "string" || typeof newText !== "string") {
+          const keys = Object.keys(e).join(", ") || "nothing";
+          return { ok: false, problem: `In ${which}, "oldText" and "newText" must both be text, and it has ${keys}. For example: ${EXAMPLE}` };
+        }
+        if (oldText.length === 0) {
+          return {
+            ok: false,
+            problem: `In ${which}, "oldText" is empty, so there is nowhere to put "newText". To add to a file, copy an existing line next to the place into "oldText" and write it again in "newText" with the addition. To write a whole file, use write_file.`
+          };
+        }
+        const replaceAll = pick(e, ALL_KEYS);
+        edits.push({ oldText, newText, ...replaceAll === true ? { replaceAll: true } : {} });
+      }
+      return { ok: true, edits };
+    }
     var diff2 = __toESM2(require_libcjs());
     function reverseUnifiedDiff2(patch, content) {
       let parsed;
@@ -25862,6 +25931,17 @@ var require_dist4 = __commonJS({
       if (parsed.length !== 1 || parsed[0].hunks.length === 0) return void 0;
       const reversed = diff2.reversePatch(parsed[0]);
       const result = diff2.applyPatch(content, reversed, { fuzzFactor: 0 });
+      return result === false ? void 0 : result;
+    }
+    function applyUnifiedDiff(patch, content) {
+      let parsed;
+      try {
+        parsed = diff2.parsePatch(patch);
+      } catch {
+        return void 0;
+      }
+      if (parsed.length !== 1 || parsed[0].hunks.length === 0) return void 0;
+      const result = diff2.applyPatch(content, parsed[0], { fuzzFactor: 0 });
       return result === false ? void 0 : result;
     }
     var diff3 = __toESM2(require_libcjs());
@@ -26242,12 +26322,12 @@ var require_dist5 = __commonJS({
           if (args.expectedHash && existingHash !== args.expectedHash) {
             throw new import_shared6.ToolError(`CONFLICT: The file at ${args.path} has been modified. Expected hash: ${args.expectedHash}, Current hash: ${existingHash}`);
           }
-          if (!Array.isArray(args.edits) || args.edits.length === 0) {
-            throw new import_shared6.ToolError("Edit failed: edits is empty.");
-          }
+          const read = (0, import_diff_engine3.readEditArgs)(args);
+          if (!read.ok) throw new import_shared6.ToolError(read.problem);
+          const edits = read.edits;
           const matchedBy = [];
           let replacements = 0;
-          for (const [index, edit] of args.edits.entries()) {
+          for (const [index, edit] of edits.entries()) {
             try {
               const applied = (0, import_diff_engine3.applyEdit)(content, edit);
               content = applied.content;
@@ -26255,7 +26335,7 @@ var require_dist5 = __commonJS({
               replacements += applied.replacements;
             } catch (e) {
               if (e instanceof import_diff_engine3.EditMatchError) {
-                const which = args.edits.length > 1 ? ` (edit ${index + 1} of ${args.edits.length}; no edit was applied)` : "";
+                const which = edits.length > 1 ? ` (edit ${index + 1} of ${edits.length}; no edit was applied)` : "";
                 throw new import_shared6.ToolError(`${e.message}${which}`);
               }
               throw e;
@@ -28144,9 +28224,14 @@ var require_policy = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CommandPolicy = void 0;
     var CommandPolicy = class _CommandPolicy {
+      /**
+       * `npx` is `npm exec`, which `npm` already allows; refusing the short form only cost turns.
+       * `python3` and `py` are what Python is called on most Linux machines and on Windows.
+       */
       static SAFE_EXECUTABLES = /* @__PURE__ */ new Set([
         "node",
         "npm",
+        "npx",
         "pnpm",
         "yarn",
         "tsc",
@@ -28156,6 +28241,8 @@ var require_policy = __commonJS({
         "mocha",
         "vitest",
         "python",
+        "python3",
+        "py",
         "pytest",
         "go",
         "cargo",
@@ -28306,12 +28393,39 @@ var require_policy = __commonJS({
             reason: "Command is an approved development tool."
           };
         }
+        const instead = _CommandPolicy.INSTEAD[execBase];
         return {
           decision: "DENY",
           category: "UNKNOWN",
-          reason: `Executable '${execBase}' is not on the allowed development tools list.`
+          reason: `Executable '${execBase}' is not on the allowed development tools list.` + (instead ? ` ${instead}` : ` Commands allowed: ${[..._CommandPolicy.SAFE_EXECUTABLES].join(", ")}, and git for reading.`)
         };
       }
+      /**
+       * What to do instead of a shell utility COMU does not run. A model that reaches for `mkdir` is
+       * usually setting up files, which the file tools do directly; told only "not allowed", it tried
+       * `python -c "os.makedirs(...)"` next, and lost two more turns.
+       */
+      static INSTEAD = {
+        mkdir: "write_file and create_file create any missing folders, so write each file at its full path; no folder needs making first.",
+        md: "write_file and create_file create any missing folders, so write each file at its full path; no folder needs making first.",
+        touch: "create_file makes a new file, empty or with content.",
+        ls: "list_directory, get_workspace_tree and find_files show what is in the workspace.",
+        dir: "list_directory, get_workspace_tree and find_files show what is in the workspace.",
+        tree: "get_workspace_tree shows the workspace's folders and files.",
+        find: "find_files finds files by name pattern; search_text searches their contents.",
+        cat: "read_file reads a file, or part of one with a line range.",
+        type: "read_file reads a file, or part of one with a line range.",
+        head: "read_file reads part of a file with a line range.",
+        tail: "read_file reads part of a file with a line range.",
+        grep: "search_text searches file contents.",
+        rg: "search_text searches file contents.",
+        findstr: "search_text searches file contents.",
+        echo: "write_file writes text to a file.",
+        sed: "edit_file changes text in a file.",
+        awk: "edit_file changes text in a file.",
+        cp: "read_file and then write_file copy a file.",
+        copy: "read_file and then write_file copy a file."
+      };
       /**
        * Git's surface is decided per subcommand and per caller, not by the executable alone.
        *
@@ -28379,7 +28493,12 @@ var require_policy = __commonJS({
       isInlineInterpreter(exec, args) {
         if (exec === "node" && (args.includes("-e") || args.includes("--eval")))
           return true;
-        if ((exec === "python" || exec === "python3") && (args.includes("-c") || args.includes("--command")))
+        if ((exec === "python" || exec === "python3" || exec === "py") && (args.includes("-c") || args.includes("--command")))
+          return true;
+        const execCall = args.includes("-c") || args.includes("--call");
+        if (exec === "npx" && execCall)
+          return true;
+        if (exec === "npm" && args[0] === "exec" && execCall)
           return true;
         if (exec === "ruby" && args.includes("-e"))
           return true;
@@ -30121,8 +30240,52 @@ ${decoded.trim()}
   }
 });
 
-// ../../packages/model-core/dist/index.js
+// ../../packages/protocol/dist/index.js
 var require_dist13 = __commonJS({
+  "../../packages/protocol/dist/index.js"(exports2, module2) {
+    "use strict";
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export = (target, all) => {
+      for (var name in all)
+        __defProp2(target, name, { get: all[name], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key) && key !== except)
+            __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export(index_exports, {
+      TASK_AUTONOMY_LEVELS: () => TASK_AUTONOMY_LEVELS2,
+      TASK_MODES: () => TASK_MODES2,
+      interactiveTaskLimits: () => interactiveTaskLimits,
+      newEventId: () => newEventId2
+    });
+    module2.exports = __toCommonJS(index_exports);
+    var TASK_MODES2 = ["AUTO", "CHAT", "ASK", "PLAN", "AGENT"];
+    var TASK_AUTONOMY_LEVELS2 = ["readonly", "ask", "auto"];
+    var eventSequence = 0;
+    function newEventId2(suffix) {
+      eventSequence = (eventSequence + 1) % Number.MAX_SAFE_INTEGER;
+      return `evt-${Date.now()}-${eventSequence.toString(36)}${suffix ? `-${suffix}` : ""}`;
+    }
+    function interactiveTaskLimits(maxSteps = 100, maxMinutes = 30) {
+      const steps = Number.isInteger(maxSteps) && maxSteps >= 5 ? Math.min(maxSteps, 1e3) : 100;
+      const minutes = Number.isFinite(maxMinutes) && maxMinutes >= 1 ? Math.min(maxMinutes, 120) : 30;
+      return { maxSteps: steps, maxToolCalls: Math.min(steps * 3, 5e3), maxExecutionTimeMs: Math.round(minutes * 6e4) };
+    }
+  }
+});
+
+// ../../packages/model-core/dist/index.js
+var require_dist14 = __commonJS({
   "../../packages/model-core/dist/index.js"(exports2, module2) {
     "use strict";
     var __defProp2 = Object.defineProperty;
@@ -30154,7 +30317,12 @@ var require_dist13 = __commonJS({
       RequestSanitizer: () => RequestSanitizer,
       UNKNOWN_MODEL_CONTEXT: () => UNKNOWN_MODEL_CONTEXT,
       chooseContextWindow: () => chooseContextWindow,
+      clearUnavailableModels: () => clearUnavailableModels,
+      isModelUnavailable: () => isModelUnavailable2,
+      markModelUnavailable: () => markModelUnavailable,
       parseShowResponse: () => parseShowResponse,
+      providerErrorText: () => providerErrorText,
+      providerHttpError: () => providerHttpError,
       toNativeMessages: () => toNativeMessages,
       toNativeTools: () => toNativeTools
     });
@@ -30315,7 +30483,17 @@ var require_dist13 = __commonJS({
             const generatePromise = this.provider.generate(request, context);
             const response = await Promise.race([generatePromise, timeoutPromise]);
             const latencyMs = Date.now() - attemptStartTime;
+            const unstreamed = {
+              text: !deltaCounters.get("text") && typeof response.text === "string" && response.text.trim() ? response.text : void 0,
+              reasoning: !deltaCounters.get("reasoning") && typeof response.thinking === "string" && response.thinking.trim() ? response.thinking : void 0
+            };
             this.onEvent({
+              ...unstreamed.text || unstreamed.reasoning ? {
+                ...unstreamed.text ? { text: unstreamed.text } : {},
+                ...unstreamed.reasoning ? { reasoning: unstreamed.reasoning } : {},
+                channel: this.config.streamChannel,
+                ...this.config.subagentId ? { subagentId: this.config.subagentId } : {}
+              } : {},
               type: "model_request.succeeded",
               eventId: `evt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
               taskId,
@@ -30417,6 +30595,56 @@ var require_dist13 = __commonJS({
         });
       }
     };
+    var import_shared2 = require_dist2();
+    function providerErrorText(body) {
+      const text = (body ?? "").trim();
+      try {
+        const parsed = JSON.parse(text);
+        const error = parsed?.error;
+        const detail = typeof parsed?.detail === "string" && parsed.detail || typeof error?.message === "string" && error.message || typeof error === "string" && error || typeof parsed?.message === "string" && parsed.message || typeof parsed?.title === "string" && parsed.title || "";
+        const title = typeof parsed?.title === "string" && parsed.title !== detail ? parsed.title : void 0;
+        if (detail) return { ...title ? { title } : {}, detail: oneLine(detail) };
+      } catch {
+      }
+      return { detail: oneLine(text) || "no reason given" };
+    }
+    function oneLine(text) {
+      const flat = text.replace(/\s+/g, " ").trim();
+      return flat.length > 300 ? `${flat.slice(0, 297)}\u2026` : flat;
+    }
+    var retired = /* @__PURE__ */ new Map();
+    function markModelUnavailable(providerId, modelId) {
+      if (!retired.has(providerId)) retired.set(providerId, /* @__PURE__ */ new Set());
+      retired.get(providerId).add(modelId);
+    }
+    function isModelUnavailable2(providerId, modelId) {
+      return retired.get(providerId)?.has(modelId) ?? false;
+    }
+    function clearUnavailableModels() {
+      retired.clear();
+    }
+    function providerHttpError(options) {
+      const { providerName, providerId, status, modelId } = options;
+      const redact = options.redact ?? ((t) => t);
+      const { title, detail } = providerErrorText(redact(options.body));
+      const said = `${detail}${/[.!?…]$/.test(detail) ? "" : "."}`;
+      const code = `${status}${title ? ` ${title}` : ""}`;
+      if (modelId && (status === 410 || status === 404 && /model/i.test(detail))) {
+        markModelUnavailable(providerId, modelId);
+        return new import_shared2.ModelUnavailableError(
+          `${providerName} no longer serves ${modelId} (${code}): ${said} Choose another model.`,
+          providerId,
+          modelId,
+          status
+        );
+      }
+      const message = `${providerName} refused the request (${code}): ${said}`;
+      if (status === 401 || status === 403) return new import_shared2.ProviderAuthenticationError(`${message} Check the API key.`);
+      if (status === 429) return new import_shared2.ProviderRateLimitError(message);
+      if (status === 400 || status === 422) return new import_shared2.ProviderInvalidRequestError(message);
+      if (status === 502 || status === 503 || status === 504) return new import_shared2.ProviderUnavailableError(message);
+      return new import_shared2.ProviderError(message);
+    }
     var DEFAULT_OPENAI_CAPABILITY_PROFILE = {
       id: "openai-standard",
       name: "OpenAI Compatible Standard",
@@ -30539,7 +30767,7 @@ var require_dist13 = __commonJS({
         return sanitized;
       }
     };
-    var import_shared2 = require_dist2();
+    var import_shared3 = require_dist2();
     var OpenAICompatibleProvider2 = class _OpenAICompatibleProvider {
       id = "openai";
       name = "OpenAI-Compatible";
@@ -30582,7 +30810,7 @@ var require_dist13 = __commonJS({
         const requiresKey = this.profile.requiresApiKey !== false;
         const resolvedKey = apiKey || (requiresKey ? process.env.OPENAI_API_KEY || (this.profile.id === "gpt-6-astra" ? process.env.EXPERIENTIAL_API_KEY : void 0) : void 0);
         if (!resolvedKey && requiresKey) {
-          throw new import_shared2.ProviderError(`${this.displayName} API Key is required`);
+          throw new import_shared3.ProviderError(`${this.displayName} API Key is required`);
         }
         this.apiKey = resolvedKey || "";
         const baseEndpoint = endpoint || this.profile.defaultEndpoint || "https://api.openai.com/v1";
@@ -30731,7 +30959,7 @@ var require_dist13 = __commonJS({
                     if (part.type === "text") return { type: "text", text: part.text };
                     if (part.type === "image_url") {
                       if (part.imageUrl.startsWith("file://") || !part.imageUrl.startsWith("https://") && !part.imageUrl.startsWith("data:")) {
-                        throw new import_shared2.ProviderInvalidRequestError("Image URL must be HTTPS or data URI.");
+                        throw new import_shared3.ProviderInvalidRequestError("Image URL must be HTTPS or data URI.");
                       }
                       return { type: "image_url", image_url: { url: part.imageUrl } };
                     }
@@ -30800,26 +31028,21 @@ var require_dist13 = __commonJS({
           const response = await fetch(this.endpoint, fetchOptions);
           if (!response.ok) {
             const errorText = await response.text();
-            const sanitizedText = this.redactKey(errorText.slice(0, 200));
-            const message = `${this.displayName} API Error: ${response.status} - ${sanitizedText}`;
-            if (response.status === 401 || response.status === 403) {
-              throw new import_shared2.ProviderAuthenticationError(message);
-            } else if (response.status === 429) {
-              throw new import_shared2.ProviderRateLimitError(message);
-            } else if (response.status === 400 || response.status === 422) {
-              throw new import_shared2.ProviderInvalidRequestError(message);
-            } else if (response.status === 502 || response.status === 503 || response.status === 504) {
-              throw new import_shared2.ProviderUnavailableError(message);
-            } else {
-              throw new import_shared2.ProviderError(message);
-            }
+            throw providerHttpError({
+              providerName: this.displayName,
+              providerId: this.id,
+              status: response.status,
+              body: errorText,
+              modelId,
+              redact: (text) => this.redactKey(text)
+            });
           }
           if (sanitizedBody.stream && response.body) {
             return this.parseStream(response.body, context);
           } else {
             const data = await response.json();
             if (!data || !data.choices || !data.choices[0] || !data.choices[0].message) {
-              throw new import_shared2.ProviderProtocolError(`${this.displayName} API returned malformed response payload.`);
+              throw new import_shared3.ProviderProtocolError(`${this.displayName} API returned malformed response payload.`);
             }
             const message = data.choices[0].message;
             let toolCalls;
@@ -30855,12 +31078,12 @@ var require_dist13 = __commonJS({
             };
           }
         } catch (err) {
-          if (err instanceof import_shared2.ProviderError) throw err;
+          if (err instanceof import_shared3.ProviderError) throw err;
           if (err.name === "AbortError" || context?.signal?.aborted) {
             throw err;
           }
           const safeMessage = this.redactKey(err.message || String(err));
-          throw new import_shared2.ProviderError(`${this.displayName} request failed: ${safeMessage}`);
+          throw new import_shared3.ProviderError(`${this.displayName} request failed: ${safeMessage}`);
         }
       }
       redactKey(text) {
@@ -31002,7 +31225,7 @@ ${joinedThoughts}` : joinedThoughts;
       }
     };
     var import_node_crypto2 = require("crypto");
-    var import_shared3 = require_dist2();
+    var import_shared4 = require_dist2();
     var DEFAULT_OLLAMA_CONTEXT = 32768;
     var UNKNOWN_MODEL_CONTEXT = 8192;
     function parseShowResponse(data) {
@@ -31244,7 +31467,7 @@ ${joinedThoughts}` : joinedThoughts;
         const details = await this.describeModel(context?.signal);
         const wantsTools = !!request.tools && request.tools.length > 0;
         if (wantsTools && details && details.capabilities.length > 0 && !details.capabilities.includes("tools")) {
-          throw new import_shared3.ProviderInvalidRequestError(
+          throw new import_shared4.ProviderInvalidRequestError(
             `The local model "${model}" does not support tool calling, which agent tasks need to read and change files. Choose a model with tool support (for example qwen3-coder or gpt-oss), or use Ask or Chat mode with this one.`
           );
         }
@@ -31270,7 +31493,7 @@ ${joinedThoughts}` : joinedThoughts;
           });
         } catch (err) {
           if (err?.name === "AbortError" || context?.signal?.aborted) throw err;
-          throw new import_shared3.ProviderUnavailableError(`Could not reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
+          throw new import_shared4.ProviderUnavailableError(`Could not reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
         }
         if (!response.ok) {
           const text = (await response.text()).slice(0, 300);
@@ -31280,15 +31503,15 @@ ${joinedThoughts}` : joinedThoughts;
           } catch {
           }
           if (response.status === 404) {
-            throw new import_shared3.ProviderInvalidRequestError(`The local model "${model}" is not installed. Run \`ollama pull ${model}\`. (${detail})`);
+            throw new import_shared4.ProviderInvalidRequestError(`The local model "${model}" is not installed. Run \`ollama pull ${model}\`. (${detail})`);
           }
-          if (response.status === 400) throw new import_shared3.ProviderInvalidRequestError(`Ollama refused the request: ${detail}`);
-          if (response.status >= 500) throw new import_shared3.ProviderUnavailableError(`Ollama error ${response.status}: ${detail}`);
-          throw new import_shared3.ProviderError(`Ollama error ${response.status}: ${detail}`);
+          if (response.status === 400) throw new import_shared4.ProviderInvalidRequestError(`Ollama refused the request: ${detail}`);
+          if (response.status >= 500) throw new import_shared4.ProviderUnavailableError(`Ollama error ${response.status}: ${detail}`);
+          throw new import_shared4.ProviderError(`Ollama error ${response.status}: ${detail}`);
         }
         if (stream && response.body) return this.readNativeStream(response.body, context);
         const data = await response.json();
-        if (!data?.message) throw new import_shared3.ProviderProtocolError("Ollama returned a response without a message.");
+        if (!data?.message) throw new import_shared4.ProviderProtocolError("Ollama returned a response without a message.");
         return this.toResponse(data.message.content ?? "", data.message.thinking ?? "", data.message.tool_calls, data);
       }
       async readNativeStream(body, context) {
@@ -31305,9 +31528,9 @@ ${joinedThoughts}` : joinedThoughts;
           try {
             chunk = JSON.parse(line);
           } catch {
-            throw new import_shared3.ProviderProtocolError(`Ollama sent a line that is not JSON: ${line.slice(0, 120)}`);
+            throw new import_shared4.ProviderProtocolError(`Ollama sent a line that is not JSON: ${line.slice(0, 120)}`);
           }
-          if (chunk.error) throw new import_shared3.ProviderError(`Ollama: ${chunk.error}`);
+          if (chunk.error) throw new import_shared4.ProviderError(`Ollama: ${chunk.error}`);
           const m = chunk.message ?? {};
           if (m.content) {
             text += m.content;
@@ -31362,38 +31585,6 @@ ${joinedThoughts}` : joinedThoughts;
         };
       }
     };
-  }
-});
-
-// ../../packages/protocol/dist/index.js
-var require_dist14 = __commonJS({
-  "../../packages/protocol/dist/index.js"(exports2, module2) {
-    "use strict";
-    var __defProp2 = Object.defineProperty;
-    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
-    var __getOwnPropNames2 = Object.getOwnPropertyNames;
-    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
-    var __export = (target, all) => {
-      for (var name in all)
-        __defProp2(target, name, { get: all[name], enumerable: true });
-    };
-    var __copyProps2 = (to, from, except, desc) => {
-      if (from && typeof from === "object" || typeof from === "function") {
-        for (let key of __getOwnPropNames2(from))
-          if (!__hasOwnProp2.call(to, key) && key !== except)
-            __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
-      }
-      return to;
-    };
-    var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
-    var index_exports = {};
-    __export(index_exports, {
-      TASK_AUTONOMY_LEVELS: () => TASK_AUTONOMY_LEVELS2,
-      TASK_MODES: () => TASK_MODES2
-    });
-    module2.exports = __toCommonJS(index_exports);
-    var TASK_MODES2 = ["AUTO", "CHAT", "ASK", "PLAN", "AGENT"];
-    var TASK_AUTONOMY_LEVELS2 = ["readonly", "ask", "auto"];
   }
 });
 
@@ -32784,8 +32975,8 @@ var require_dist19 = __commonJS({
       if (!settings) return void 0;
       const budgetTokens = repoMapBudget(settings.maxTokens, contextWindow);
       if (budgetTokens === 0) return void 0;
-      const event = { type: "context.repo_mapped", eventId: `evt-${Date.now()}-repo-map`, taskId: ctx.taskId, budgetTokens };
-      ctx.onEvent({ type: "agent.status", eventId: `evt-${Date.now()}-mapping`, taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), status: "Mapping the repository", state: "PLANNING" });
+      const event = { type: "context.repo_mapped", eventId: (0, import_protocol2.newEventId)("repo-map"), taskId: ctx.taskId, budgetTokens };
+      ctx.onEvent({ type: "agent.status", eventId: (0, import_protocol2.newEventId)("mapping"), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), status: "Mapping the repository", state: "PLANNING" });
       try {
         const map = await (0, import_repo_map2.buildRepoMap)({
           root: ctx.workspaceRoot,
@@ -32845,6 +33036,7 @@ var require_dist19 = __commonJS({
       lines.push("", map.text);
       return { id: "repo-map", text: lines.join("\n"), evictable: true };
     }
+    var import_protocol2;
     var import_repo_map2;
     var MIN_REPO_MAP_TOKENS;
     var WINDOW_SHARE;
@@ -32853,6 +33045,7 @@ var require_dist19 = __commonJS({
     var init_repo_map = __esm({
       "src/repo_map.ts"() {
         "use strict";
+        import_protocol2 = require_dist13();
         import_repo_map2 = require_dist7();
         MIN_REPO_MAP_TOKENS = 256;
         WINDOW_SHARE = 1 / 16;
@@ -33035,6 +33228,7 @@ var require_dist19 = __commonJS({
     }
     var ENGINEERING_KEYWORDS;
     var FILE_REFERENCE;
+    var CONTINUATION;
     var POLITENESS_PREFIX;
     var IntentRouter;
     var init_intent_router = __esm({
@@ -33042,6 +33236,7 @@ var require_dist19 = __commonJS({
         "use strict";
         ENGINEERING_KEYWORDS = /\b(fail|failing|broken|bug|error|tests?|issue|repair|patch|changes?|edits?|mutation|refactor|benchmark|cancellation|e2e|prompt)\b/i;
         FILE_REFERENCE = /[\\/]|\b[\w-]+\.[a-z0-9]{1,5}\b/i;
+        CONTINUATION = /^(?:(?:continue|resume|proceed|retry|carry on|keep going|go on|go ahead|try again|finish)(?:\s+(?:the|this|that|your|my))?(?:\s+(?:task|work|job|it|one|where you left off|from where you (?:left|stopped)(?: off)?|with (?:it|the task|the work)))?|pick up where you left off|do it|yes,? continue|ok,? continue)[\s.!]*$/i;
         POLITENESS_PREFIX = /^(?:(?:hey|hi|hello|ok|okay)[,!]?\s+)?(?:comu[,:]?\s+)?(?:please|kindly|can you|could you|would you|will you|would you mind|i need you to|i want you to|i'd like you to|i would like you to|i need to|i want to|i'd like to|i would like to|let's|lets|go ahead and|just)\s+/i;
         IntentRouter = class {
           /**
@@ -33118,6 +33313,15 @@ var require_dist19 = __commonJS({
           checkContext(message, context) {
             if (!context) return null;
             const text = message.trim().toLowerCase();
+            if (context.previousMode && context.previousMode !== "AMBIGUOUS" && CONTINUATION.test(stripPoliteness(text))) {
+              return {
+                mode: context.previousMode,
+                confidence: 0.9,
+                source: "context",
+                reasons: ["asks to carry on with the previous turn"],
+                requiresClarification: false
+              };
+            }
             if ((context.previousMode === "ASK" || context.previousMode === "CHAT") && context.previousChangedFiles === 0 && !FILE_REFERENCE.test(text) && !ENGINEERING_KEYWORDS.test(text)) {
               const own = this.checkDeterministic(message);
               if (!own || own.mode === "AGENT" || own.mode === "AMBIGUOUS") {
@@ -33248,7 +33452,7 @@ var require_dist19 = __commonJS({
     var init_model_intent_classifier = __esm({
       "src/interaction/model_intent_classifier.ts"() {
         "use strict";
-        import_model_core2 = require_dist13();
+        import_model_core2 = require_dist14();
         VALID_MODES = ["CHAT", "ASK", "PLAN", "AGENT", "AMBIGUOUS"];
         INTENT_CLASSIFIER_SYSTEM_PROMPT = [
           "You classify a developer's message to an AI software engineer inside VS Code into exactly one interaction mode.",
@@ -33359,7 +33563,7 @@ var require_dist19 = __commonJS({
         ...previous?.mode ? { previousMode: previous.mode, previousChangedFiles: previous.changedFiles } : {}
       };
     }
-    var import_protocol2;
+    var import_protocol22;
     var import_model_core22;
     var import_shared;
     var import_path2;
@@ -33371,8 +33575,8 @@ var require_dist19 = __commonJS({
         init_intent_router();
         init_clarification_handler();
         init_model_intent_classifier();
-        import_protocol2 = require_dist14();
-        import_model_core22 = require_dist13();
+        import_protocol22 = require_dist13();
+        import_model_core22 = require_dist14();
         import_shared = require_dist2();
         import_path2 = require("path");
         init_system_prompt();
@@ -33394,14 +33598,14 @@ var require_dist19 = __commonJS({
             if (input.abortSignal?.aborted) {
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "CANCELLED"
               });
               input.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -33412,7 +33616,7 @@ var require_dist19 = __commonJS({
             }
             input.onEvent({
               type: "agent.status",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol22.newEventId)(),
               taskId: input.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               status: "CLASSIFYING"
@@ -33420,14 +33624,14 @@ var require_dist19 = __commonJS({
             if (input.abortSignal?.aborted) {
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "CANCELLED"
               });
               input.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -33452,7 +33656,7 @@ var require_dist19 = __commonJS({
               }
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "WAITING_FOR_USER"
@@ -33500,7 +33704,7 @@ var require_dist19 = __commonJS({
               emitStatus("FAILED");
               input.onEvent({
                 type: "task.failed",
-                eventId: `evt-${Date.now()}-failed`,
+                eventId: (0, import_protocol22.newEventId)("failed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 error,
@@ -33530,7 +33734,7 @@ var require_dist19 = __commonJS({
               emitStatus("COMPLETED");
               input.onEvent({
                 type: "task.completed",
-                eventId: `evt-${Date.now()}-completed`,
+                eventId: (0, import_protocol22.newEventId)("completed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 finalText
@@ -33541,7 +33745,7 @@ var require_dist19 = __commonJS({
                 emitStatus("CANCELLED");
                 input.onEvent({
                   type: "task.cancelled",
-                  eventId: `evt-${Date.now()}-cancelled`,
+                  eventId: (0, import_protocol22.newEventId)("cancelled"),
                   taskId: input.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -33551,7 +33755,7 @@ var require_dist19 = __commonJS({
               emitStatus("FAILED");
               input.onEvent({
                 type: "task.failed",
-                eventId: `evt-${Date.now()}-failed`,
+                eventId: (0, import_protocol22.newEventId)("failed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 error,
@@ -33568,8 +33772,8 @@ var require_dist19 = __commonJS({
           async resolveClassification(input) {
             const requested = input.mode;
             if (requested && requested !== "AUTO") {
-              if (!import_protocol2.TASK_MODES.includes(requested)) {
-                throw new Error(`INVALID_MODE: '${requested}' is not one of ${import_protocol2.TASK_MODES.join(", ")}`);
+              if (!import_protocol22.TASK_MODES.includes(requested)) {
+                throw new Error(`INVALID_MODE: '${requested}' is not one of ${import_protocol22.TASK_MODES.join(", ")}`);
               }
               return {
                 mode: requested,
@@ -33607,14 +33811,14 @@ var require_dist19 = __commonJS({
           cancelled(input) {
             input.onEvent({
               type: "agent.status",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol22.newEventId)(),
               taskId: input.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               status: "CANCELLED"
             });
             input.onEvent({
               type: "task.cancelled",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol22.newEventId)(),
               taskId: input.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -33645,14 +33849,14 @@ var require_dist19 = __commonJS({
               const error = /USER_INPUT_TIMEOUT/.test(err?.message || "") ? "No clarification was received before the interaction expired." : err?.message || String(err);
               input.onEvent({
                 type: "agent.status",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol22.newEventId)(),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 status: "FAILED"
               });
               input.onEvent({
                 type: "task.failed",
-                eventId: `evt-${Date.now()}-failed`,
+                eventId: (0, import_protocol22.newEventId)("failed"),
                 taskId: input.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 error,
@@ -33737,6 +33941,7 @@ var require_dist19 = __commonJS({
       AgentKernel: () => AgentKernel,
       AgentOrchestrator: () => AgentOrchestrator2,
       ApprovalGate: () => ApprovalGate,
+      BUILT_IN_COMMANDS: () => BUILT_IN_COMMANDS,
       CHAT_SYSTEM_PROMPT: () => CHAT_SYSTEM_PROMPT,
       CLARIFICATION_OPTIONS: () => CLARIFICATION_OPTIONS,
       ClarificationHandler: () => ClarificationHandler,
@@ -33750,15 +33955,20 @@ var require_dist19 = __commonJS({
       SubagentManager: () => SubagentManager2,
       buildTaskSystemPrompt: () => buildTaskSystemPrompt,
       buildTaskSystemPromptSections: () => buildTaskSystemPromptSections,
+      commandFolders: () => commandFolders,
       compareDiagnostics: () => compareDiagnostics,
       describeDiagnostics: () => describeDiagnostics,
       describeToolTarget: () => describeToolTarget,
+      expandCommand: () => expandCommand2,
+      findCommand: () => findCommand2,
       formatStepSummary: () => formatStepSummary,
       joinSections: () => joinSections,
+      loadCustomCommands: () => loadCustomCommands2,
       loadProjectRules: () => loadProjectRules,
       mapForTask: () => mapForTask,
       mapForWorker: () => mapForWorker,
       orderForReading: () => orderForReading,
+      parseInvocation: () => parseInvocation,
       permissionsFromContract: () => permissionsFromContract,
       projectRulesSection: () => projectRulesSection,
       repoMapBudget: () => repoMapBudget,
@@ -33766,6 +33976,7 @@ var require_dist19 = __commonJS({
       repoMapSection: () => repoMapSection,
       sessionHistory: () => sessionHistory,
       sessionSection: () => sessionSection,
+      splitArguments: () => splitArguments,
       stripPoliteness: () => stripPoliteness,
       toolAllowedByContract: () => toolAllowedByContract,
       validateTaskContract: () => validateTaskContract
@@ -33816,6 +34027,7 @@ var require_dist19 = __commonJS({
       }
       return { valid: true };
     }
+    var import_protocol3 = require_dist13();
     var import_diff_engine3 = require_dist4();
     var import_path3 = require("path");
     var MAX_DIFF_CHARS = 2e4;
@@ -33939,13 +34151,14 @@ var require_dist19 = __commonJS({
         const a = args && typeof args === "object" ? args : {};
         let payload;
         if (tool.name === "write_file" || tool.name === "create_file") {
-          const path4 = String(a.path ?? "");
+          const path5 = String(a.path ?? "");
           const proposed = typeof a.content === "string" ? a.content : String(a.content ?? "");
-          payload = this.filePayload("file_write", tool.name, path4, proposed, baseline);
+          payload = this.filePayload("file_write", tool.name, path5, proposed, baseline);
         } else if (tool.name === "edit_file") {
-          const path4 = String(a.path ?? "");
-          const applied = _ApprovalGate.applyEdits(baseline?.content ?? "", Array.isArray(a.edits) ? a.edits : []);
-          payload = this.filePayload("file_edit", tool.name, path4, applied.content, baseline, applied.note);
+          const path5 = String(a.path ?? "");
+          const read = (0, import_diff_engine3.readEditArgs)(a);
+          const applied = _ApprovalGate.applyEdits(baseline?.content ?? "", read.ok ? read.edits : []);
+          payload = this.filePayload("file_edit", tool.name, path5, applied.content, baseline, applied.note);
         } else if (tool.name === "execute_command") {
           const executable = String(a.executable ?? "");
           const argv = Array.isArray(a.args) ? a.args.map((x) => String(x)) : [];
@@ -34000,10 +34213,10 @@ var require_dist19 = __commonJS({
         payload.scopes = _ApprovalGate.scopeOptions(payload);
         return payload;
       }
-      filePayload(kind, tool, path4, proposed, baseline, note) {
+      filePayload(kind, tool, path5, proposed, baseline, note) {
         const exists = !!baseline?.exists;
         const original = exists ? baseline?.content ?? "" : "";
-        let diff = this.options.createUnifiedDiff(path4, original, proposed);
+        let diff = this.options.createUnifiedDiff(path5, original, proposed);
         let truncated = false;
         if (diff.length > MAX_DIFF_CHARS) {
           diff = diff.slice(0, MAX_DIFF_CHARS) + "\n... [diff truncated]";
@@ -34018,8 +34231,8 @@ var require_dist19 = __commonJS({
         return {
           kind,
           tool,
-          summary: `${operation === "CREATE" ? "Create" : "Modify"} ${_ApprovalGate.normalizeRelativePath(path4)} (+${counts.additions} -${counts.deletions})`,
-          file: { path: path4, operation, diff, additions: counts.additions, deletions: counts.deletions, truncated, note, content },
+          summary: `${operation === "CREATE" ? "Create" : "Modify"} ${_ApprovalGate.normalizeRelativePath(path5)} (+${counts.additions} -${counts.deletions})`,
+          file: { path: path5, operation, diff, additions: counts.additions, deletions: counts.deletions, truncated, note, content },
           scopes: []
         };
       }
@@ -34173,7 +34386,7 @@ var require_dist19 = __commonJS({
         return payload.summary;
       }
     };
-    var import_model_core3 = require_dist13();
+    var import_model_core3 = require_dist14();
     var import_shared2 = require_dist2();
     var import_tool_core2 = require_dist3();
     var import_planning_engine2 = require_dist15();
@@ -34802,14 +35015,14 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
     function plural(n, word) {
       return `${n} ${word}${n === 1 ? "" : "s"}`;
     }
-    function describeDiagnostics(path4, items) {
-      if (items.length === 0) return `VS Code reports no problems in ${path4} after this change.`;
+    function describeDiagnostics(path5, items) {
+      if (items.length === 0) return `VS Code reports no problems in ${path5} after this change.`;
       const introduced = items.filter((d) => d.introduced).length;
       const errors = items.filter((d) => d.severity === "error").length;
       const warnings = items.length - errors;
       const counts = [errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(" and ");
       const lines = [
-        `VS Code reports ${counts} in ${path4} after this change${introduced < items.length ? `, ${introduced} of them new` : ""}:`
+        `VS Code reports ${counts} in ${path5} after this change${introduced < items.length ? `, ${introduced} of them new` : ""}:`
       ];
       const listed = orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS);
       for (const d of listed) {
@@ -35001,7 +35214,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
         let totalValidationRuns = 0;
         ctx.onEvent({
           type: "task.started",
-          eventId: `evt-${Date.now()}`,
+          eventId: (0, import_protocol3.newEventId)(),
           taskId: ctx.taskId,
           timestamp: (/* @__PURE__ */ new Date()).toISOString()
         });
@@ -35010,7 +35223,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           const s = ctx.sandbox;
           ctx.onEvent({
             type: "task.sandbox",
-            eventId: `evt-${Date.now()}-sandbox`,
+            eventId: (0, import_protocol3.newEventId)("sandbox"),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             sandbox: s.kind,
@@ -35048,7 +35261,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           hasHumanObserver: ctx.hasHumanObserver,
           observerGraceMs: ctx.limits.approvalObserverGraceMs,
           timeoutMs: ctx.limits.approvalTimeoutMs ?? 10 * 60 * 1e3,
-          createUnifiedDiff: (path4, original, proposed) => this.diffEngine.createUnifiedDiff(path4, original, proposed),
+          createUnifiedDiff: (path5, original, proposed) => this.diffEngine.createUnifiedDiff(path5, original, proposed),
           ...ctx.sandbox ? { sandbox: ctx.sandbox.kind } : {}
         });
         const toolsEnabled = contract.mode !== "CHAT" && contract.mode !== "PLAN";
@@ -35057,7 +35270,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           this.transition(ctx, "CANCELLED", "Task was cancelled");
           ctx.onEvent({
             type: "task.cancelled",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -35075,7 +35288,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
             if (memRes.entries.length > 0) {
               ctx.onEvent({
                 type: "memory.retrieved",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 query: { workspaceId: ctx.workspaceId || ctx.workspaceRoot, text: ctx.userPrompt },
@@ -35102,7 +35315,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
             this.transition(ctx, "CANCELLED", "Task was cancelled");
             ctx.onEvent({
               type: "task.cancelled",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35112,7 +35325,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           ctx.onEvent({
             type: "task.failed",
             error: planError.message,
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -35120,7 +35333,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
         }
         ctx.onEvent({
           type: "plan.created",
-          eventId: `evt-${Date.now()}`,
+          eventId: (0, import_protocol3.newEventId)(),
           taskId: ctx.taskId,
           timestamp: (/* @__PURE__ */ new Date()).toISOString(),
           planId: currentPlan.planId,
@@ -35184,7 +35397,7 @@ ${memoryContext}` : ctx.userPrompt;
             this.transition(ctx, "CANCELLED", "Task was cancelled");
             ctx.onEvent({
               type: "task.cancelled",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35195,7 +35408,7 @@ ${memoryContext}` : ctx.userPrompt;
             ctx.onEvent({
               type: "agent.limit_reached",
               limit: "maxSteps",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35206,7 +35419,7 @@ ${memoryContext}` : ctx.userPrompt;
             ctx.onEvent({
               type: "agent.limit_reached",
               limit: "maxExecutionTimeMs",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35220,7 +35433,7 @@ ${memoryContext}` : ctx.userPrompt;
               planManager.startStep(currentStep.id);
               ctx.onEvent({
                 type: "plan.step.started",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35253,7 +35466,7 @@ ${memoryContext}` : ctx.userPrompt;
             const changedFiles = Array.from(changeSet.changes.keys());
             ctx.onEvent({
               type: "verification.started",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               verificationId: `vrun-${Date.now()}`
@@ -35272,7 +35485,7 @@ ${memoryContext}` : ctx.userPrompt;
             verifiedAtToolCall = toolCallsCount;
             ctx.onEvent({
               type: "verification.completed",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               verificationId: lastVerification.verificationId,
@@ -35292,7 +35505,7 @@ ${memoryContext}` : ctx.userPrompt;
               planManager.completeStep(currentStep.id, lastVerification.summary);
               ctx.onEvent({
                 type: "plan.step.completed",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35321,7 +35534,7 @@ ${memoryContext}` : ctx.userPrompt;
               planManager.failStep(currentStep.id, lastVerification.summary);
               ctx.onEvent({
                 type: "plan.step.failed",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35335,7 +35548,7 @@ ${memoryContext}` : ctx.userPrompt;
                 lastDiagnosis = import_diagnostics_engine.Diagnostician.diagnose(ctx.taskId, failedCheck);
                 ctx.onEvent({
                   type: "diagnosis.created",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                   diagnosisId: lastDiagnosis.diagnosisId,
@@ -35381,7 +35594,7 @@ ${memoryContext}` : ctx.userPrompt;
                   planManager = new import_planning_engine2.PlanStateManager(mutatedPlan);
                   ctx.onEvent({
                     type: "plan.updated",
-                    eventId: `evt-${Date.now()}`,
+                    eventId: (0, import_protocol3.newEventId)(),
                     taskId: ctx.taskId,
                     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                     planId: mutatedPlan.planId,
@@ -35404,7 +35617,7 @@ Please implement targeted fixes to resolve this failure.`
                     ctx.onEvent({
                       type: "agent.limit_reached",
                       limit: "duplicateRepairStrategy",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35423,7 +35636,7 @@ Please implement targeted fixes to resolve this failure.`
                     ctx.onEvent({
                       type: "task.failed",
                       error: reason,
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35448,7 +35661,7 @@ Please implement targeted fixes to resolve this failure.`
                   type: "task.failed",
                   error: errSummary,
                   payload: stop2,
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35482,7 +35695,7 @@ Please implement targeted fixes to resolve this failure.`
               requestIndex -= compaction.dropped;
               ctx.onEvent({
                 type: "context.compacted",
-                eventId: `evt-${Date.now()}-ctx`,
+                eventId: (0, import_protocol3.newEventId)("ctx"),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 tokensBefore: compaction.tokensBefore,
@@ -35511,7 +35724,7 @@ Please implement targeted fixes to resolve this failure.`
               this.transition(ctx, "CANCELLED", "Task was cancelled");
               ctx.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -35521,7 +35734,9 @@ Please implement targeted fixes to resolve this failure.`
             ctx.onEvent({
               type: "task.failed",
               error: err.message,
-              eventId: `evt-${Date.now()}`,
+              // A retired model is the person's to replace; the host refreshes the models it offers.
+              payload: err instanceof import_shared2.ModelUnavailableError ? { code: "MODEL_UNAVAILABLE", message: err.message, providerId: err.providerId, modelId: err.modelId } : { code: "PROVIDER_ERROR", message: err.message },
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
@@ -35543,7 +35758,7 @@ Please implement targeted fixes to resolve this failure.`
               planManager.completeStep(currentStep.id, summary);
               ctx.onEvent({
                 type: "plan.step.completed",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 planId: planManager.getPlan().planId,
@@ -35624,7 +35839,7 @@ Please implement targeted fixes to resolve this failure.`
                 ctx.onEvent({
                   type: "agent.limit_reached",
                   limit: "maxToolCalls",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35637,7 +35852,7 @@ Please implement targeted fixes to resolve this failure.`
                 target: describeToolTarget(tc.name, tc.arguments),
                 ...origin ? { origin } : {},
                 toolCallId: tc.id,
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
@@ -35656,6 +35871,7 @@ Please implement targeted fixes to resolve this failure.`
                   let baselineContent;
                   let baselineHash;
                   let baselineExists = false;
+                  let existedBefore = true;
                   const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : void 0;
                   let diagnosticsNote;
                   if (isMutating) {
@@ -35670,8 +35886,9 @@ Please implement targeted fixes to resolve this failure.`
                       } catch (e) {
                         baselineExists = false;
                       }
+                      existedBefore = baselineExists || typeof targetPath === "string" && (0, import_node_fs5.existsSync)((0, import_node_path5.resolve)(ctx.workspaceRoot, targetPath));
                       if (ctx.checkpoint && typeof targetPath === "string") {
-                        const existed = baselineExists || (0, import_node_fs5.existsSync)((0, import_node_path5.resolve)(ctx.workspaceRoot, targetPath));
+                        const existed = existedBefore;
                         ctx.checkpoint({
                           path: targetPath,
                           existed,
@@ -35690,7 +35907,7 @@ Please implement targeted fixes to resolve this failure.`
                     this.transition(ctx, "CANCELLED", "Task was cancelled");
                     ctx.onEvent({
                       type: "task.cancelled",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35719,7 +35936,7 @@ Please implement targeted fixes to resolve this failure.`
                         this.transition(ctx, "CANCELLED", "Task was cancelled");
                         ctx.onEvent({
                           type: "task.cancelled",
-                          eventId: `evt-${Date.now()}`,
+                          eventId: (0, import_protocol3.newEventId)(),
                           taskId: ctx.taskId,
                           timestamp: (/* @__PURE__ */ new Date()).toISOString()
                         });
@@ -35751,7 +35968,7 @@ Please implement targeted fixes to resolve this failure.`
                     this.transition(ctx, "CANCELLED", "Task was cancelled");
                     ctx.onEvent({
                       type: "task.cancelled",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
@@ -35781,7 +35998,7 @@ Please implement targeted fixes to resolve this failure.`
                             type: "task.failed",
                             error: "Workspace state unknown",
                             payload: { code: "WORKSPACE_STATE_UNKNOWN", message: "Failed to verify state after tool error" },
-                            eventId: `evt-${Date.now()}`,
+                            eventId: (0, import_protocol3.newEventId)(),
                             taskId: ctx.taskId,
                             timestamp: (/* @__PURE__ */ new Date()).toISOString()
                           });
@@ -35792,7 +36009,7 @@ Please implement targeted fixes to resolve this failure.`
                             type: "task.failed",
                             error: "Workspace state changed after failure",
                             payload: { code: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", message: toolError.message },
-                            eventId: `evt-${Date.now()}`,
+                            eventId: (0, import_protocol3.newEventId)(),
                             taskId: ctx.taskId,
                             timestamp: (/* @__PURE__ */ new Date()).toISOString()
                           });
@@ -35801,7 +36018,7 @@ Please implement targeted fixes to resolve this failure.`
                       }
                       throw toolError;
                     } else {
-                      const operation = tc.name === "create_file" && !baselineExists ? "CREATE" : "MODIFY";
+                      const operation = existedBefore ? "MODIFY" : "CREATE";
                       const newContent = finalContent || tc.arguments.content || "edited";
                       this.diffEngine.recordChange(
                         changeSet,
@@ -35822,7 +36039,7 @@ Please implement targeted fixes to resolve this failure.`
                         additions: counts.additions,
                         deletions: counts.deletions,
                         ...finalHash ? { hash: finalHash } : {},
-                        eventId: `evt-${Date.now()}`,
+                        eventId: (0, import_protocol3.newEventId)(),
                         taskId: ctx.taskId,
                         timestamp: (/* @__PURE__ */ new Date()).toISOString()
                       });
@@ -35840,7 +36057,7 @@ Please implement targeted fixes to resolve this failure.`
                               warnings: items.length - errors,
                               introduced: items.filter((d) => d.introduced).length,
                               items: orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS),
-                              eventId: `evt-${Date.now()}-diag`,
+                              eventId: (0, import_protocol3.newEventId)("diag"),
                               taskId: ctx.taskId,
                               timestamp: (/* @__PURE__ */ new Date()).toISOString()
                             });
@@ -35863,7 +36080,7 @@ ${diagnosticsNote}`;
                   ...origin ? { origin } : {},
                   toolCallId: tc.id,
                   result,
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35895,7 +36112,7 @@ ${diagnosticsNote}`;
                   ...origin ? { origin } : {},
                   toolCallId: tc.id,
                   result: { error: e.message },
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
@@ -35969,7 +36186,7 @@ ${diagnosticsNote}`;
           });
           ctx.onEvent({
             type: "verification.completed",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             verificationId: lastVerification.verificationId,
@@ -35997,7 +36214,7 @@ ${diagnosticsNote}`;
             const commitMessageProposal = `feat(${changedFiles[0]?.split("/").pop()?.split(".")[0] || "core"}): complete verified task changes`;
             ctx.onEvent({
               type: "git.commit.proposed",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol3.newEventId)(),
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               message: commitMessageProposal,
@@ -36013,7 +36230,7 @@ ${diagnosticsNote}`;
                 if (stageRes && stageRes.success) {
                   ctx.onEvent({
                     type: "git.stage.completed",
-                    eventId: `evt-${Date.now()}`,
+                    eventId: (0, import_protocol3.newEventId)(),
                     taskId: ctx.taskId,
                     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                     stagedFiles: stageRes.stagedFiles || changedFiles,
@@ -36028,7 +36245,7 @@ ${diagnosticsNote}`;
                     gitCommitResult = commitRes;
                     ctx.onEvent({
                       type: "git.commit.completed",
-                      eventId: `evt-${Date.now()}`,
+                      eventId: (0, import_protocol3.newEventId)(),
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                       commitHash: commitRes.commitHash || "HEAD",
@@ -36050,8 +36267,8 @@ ${diagnosticsNote}`;
                 workspaceId: ctx.workspaceId || ctx.workspaceRoot,
                 goal: ctx.userPrompt,
                 summary: finalText || `Task completed in ${steps} steps`,
-                changes: Array.from(changeSet.changes.entries()).map(([path4, record]) => ({
-                  path: path4,
+                changes: Array.from(changeSet.changes.entries()).map(([path5, record]) => ({
+                  path: path5,
                   operation: record.operation
                 })),
                 verificationStatus: lastVerification.status,
@@ -36082,7 +36299,7 @@ ${diagnosticsNote}`;
                 });
                 ctx.onEvent({
                   type: "memory.recorded",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: (0, import_protocol3.newEventId)(),
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                   entry: recorded
@@ -36095,7 +36312,7 @@ ${diagnosticsNote}`;
           this.transition(ctx, "COMPLETED", verified ? "Task verified and completed" : "Task completed, not verified");
           ctx.onEvent({
             type: "task.completed",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             finalText: cleanFinalText,
@@ -36128,8 +36345,8 @@ ${diagnosticsNote}`;
                 workspaceId: ctx.workspaceId || ctx.workspaceRoot,
                 goal: ctx.userPrompt,
                 summary: gateFailureReason,
-                changes: Array.from(changeSet.changes.entries()).map(([path4, record]) => ({
-                  path: path4,
+                changes: Array.from(changeSet.changes.entries()).map(([path5, record]) => ({
+                  path: path5,
                   operation: record.operation
                 })),
                 verificationStatus: lastVerification ? lastVerification.status : "FAILED",
@@ -36144,7 +36361,7 @@ ${diagnosticsNote}`;
             type: "task.failed",
             error: gateFailureReason,
             payload: { code: gateFailureCode, message: gateFailureReason },
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol3.newEventId)(),
             taskId: ctx.taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -36171,6 +36388,7 @@ ${diagnosticsNote}`;
       if (group.results.length === 0 && group.notes.length === 0) lines.push("Nothing to apply.");
       return lines.join("\n");
     }
+    var import_protocol4 = require_dist13();
     var InteractionManager2 = class {
       pendingInteractions = /* @__PURE__ */ new Map();
       // key: interactionId
@@ -36215,7 +36433,7 @@ ${diagnosticsNote}`;
             if (onEvent) {
               onEvent({
                 type: "interaction.expired",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol4.newEventId)(),
                 taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 interactionId
@@ -36257,7 +36475,7 @@ ${diagnosticsNote}`;
           if (onEvent) {
             onEvent({
               type: "interaction.requested",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol4.newEventId)(),
               taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               interactionId,
@@ -36298,7 +36516,7 @@ ${diagnosticsNote}`;
             if (onEvent) {
               onEvent({
                 type: "interaction.expired",
-                eventId: `evt-${Date.now()}`,
+                eventId: (0, import_protocol4.newEventId)(),
                 taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
                 interactionId
@@ -36340,7 +36558,7 @@ ${diagnosticsNote}`;
           if (onEvent) {
             onEvent({
               type: "interaction.requested",
-              eventId: `evt-${Date.now()}`,
+              eventId: (0, import_protocol4.newEventId)(),
               taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString(),
               interactionId,
@@ -36367,7 +36585,7 @@ ${diagnosticsNote}`;
         if (onEvent) {
           onEvent({
             type: "interaction.responded",
-            eventId: `evt-${Date.now()}`,
+            eventId: (0, import_protocol4.newEventId)(),
             taskId,
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             interactionId,
@@ -36408,6 +36626,131 @@ ${diagnosticsNote}`;
     init_system_prompt();
     init_project_rules();
     init_repo_map();
+    var import_node_fs6 = require("fs");
+    var import_node_os2 = __toESM2(require("os"));
+    var import_node_path6 = __toESM2(require("path"));
+    var BUILT_IN_COMMANDS = /* @__PURE__ */ new Set(["undo", "clear", "new", "resume", "help", "quit", "exit", "q", "model", "models", "mode", "autonomy", "mcp", "commands"]);
+    var NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
+    var MAX_COMMAND_BYTES = 64 * 1024;
+    var MAX_COMMANDS = 200;
+    var MAX_DEPTH = 3;
+    var MODES = { agent: "AGENT", plan: "PLAN", ask: "ASK", chat: "CHAT" };
+    function commandFolders(sources) {
+      const env = sources.env ?? process.env;
+      const home = sources.home ?? env.HOME ?? env.USERPROFILE ?? import_node_os2.default.homedir();
+      const config = process.platform === "win32" ? env.APPDATA ?? import_node_path6.default.join(home, "AppData", "Roaming") : env.XDG_CONFIG_HOME ?? import_node_path6.default.join(home, ".config");
+      const out = [];
+      if (sources.workspaceRoot) {
+        out.push({ dir: import_node_path6.default.join(sources.workspaceRoot, ".comu", "commands"), source: "project" });
+        out.push({ dir: import_node_path6.default.join(sources.workspaceRoot, ".claude", "commands"), source: "project" });
+      }
+      out.push({ dir: import_node_path6.default.join(config, "comu", "commands"), source: "user" });
+      out.push({ dir: import_node_path6.default.join(home, ".claude", "commands"), source: "user" });
+      return out;
+    }
+    function loadCustomCommands2(sources) {
+      const commands = [];
+      const problems = [];
+      const taken = /* @__PURE__ */ new Set();
+      for (const { dir, source } of commandFolders(sources)) {
+        for (const file of markdownFiles(dir)) {
+          if (commands.length >= MAX_COMMANDS) break;
+          const parts = import_node_path6.default.relative(dir, file).replace(/\.md$/i, "").split(import_node_path6.default.sep);
+          const name = parts.join(":");
+          if (!parts.every((p) => NAME.test(p))) {
+            problems.push(`${file}: "${name}" is not a command name (letters, digits, - and _ only).`);
+            continue;
+          }
+          const key = name.toLowerCase();
+          if (BUILT_IN_COMMANDS.has(key)) {
+            problems.push(`${file}: /${name} is one of COMU's own commands, so this file is not used.`);
+            continue;
+          }
+          if (taken.has(key)) continue;
+          let text;
+          try {
+            if ((0, import_node_fs6.statSync)(file).size > MAX_COMMAND_BYTES) {
+              problems.push(`${file}: larger than ${MAX_COMMAND_BYTES / 1024} KB, so it is not a command.`);
+              continue;
+            }
+            text = (0, import_node_fs6.readFileSync)(file, "utf8");
+          } catch {
+            continue;
+          }
+          const { meta, body } = frontMatter(text);
+          if (!body.trim()) {
+            problems.push(`${file}: the file has no prompt.`);
+            continue;
+          }
+          taken.add(key);
+          const mode = meta.mode ? MODES[meta.mode.toLowerCase()] : void 0;
+          commands.push({
+            name,
+            ...meta.description ? { description: meta.description } : {},
+            ...meta["argument-hint"] ? { argumentHint: meta["argument-hint"] } : {},
+            ...mode ? { mode } : {},
+            body: body.trim(),
+            source,
+            file
+          });
+        }
+      }
+      return { commands, problems };
+    }
+    function markdownFiles(dir, depth = 0) {
+      let entries;
+      try {
+        entries = (0, import_node_fs6.readdirSync)(dir, { withFileTypes: true });
+      } catch {
+        return [];
+      }
+      const out = [];
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        const full = import_node_path6.default.join(dir, entry.name);
+        if (entry.isFile() && /\.md$/i.test(entry.name)) out.push(full);
+        else if (entry.isDirectory() && depth < MAX_DEPTH && !entry.name.startsWith(".")) out.push(...markdownFiles(full, depth + 1));
+      }
+      return out;
+    }
+    function frontMatter(text) {
+      const normalised = text.replace(/^﻿/, "").replace(/\r\n/g, "\n");
+      const match = /^---\n([\s\S]*?)\n---\n?/.exec(normalised);
+      if (!match) return { meta: {}, body: normalised };
+      const meta = {};
+      for (const line of match[1].split("\n")) {
+        const kv = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line.trim());
+        if (kv) meta[kv[1].toLowerCase()] = kv[2].replace(/^["']|["']$/g, "").trim();
+      }
+      return { meta, body: normalised.slice(match[0].length) };
+    }
+    function parseInvocation(prompt) {
+      const match = /^\/([A-Za-z0-9][\w-]*(?::[A-Za-z0-9][\w-]*)*)(?:\s+([\s\S]*))?$/.exec(prompt.trim());
+      return match ? { name: match[1], args: (match[2] ?? "").trim() } : void 0;
+    }
+    function splitArguments(args) {
+      const out = [];
+      const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+      let m;
+      while (m = re.exec(args)) out.push(m[1] ?? m[2] ?? m[3]);
+      return out;
+    }
+    function expandCommand2(command, args) {
+      const words = splitArguments(args);
+      const hasPlaceholder = /\$ARGUMENTS|\$[1-9]/.test(command.body);
+      let body = command.body.replace(/\$ARGUMENTS/g, args).replace(/\$([1-9])/g, (_, n) => words[Number(n) - 1] ?? "");
+      if (!hasPlaceholder && args) body = `${body}
+
+${args}`;
+      return `/${command.name}${args ? ` ${args}` : ""}
+
+${body}`;
+    }
+    function findCommand2(set, prompt) {
+      const invocation = parseInvocation(prompt);
+      if (!invocation) return void 0;
+      const command = set.commands.find((c) => c.name.toLowerCase() === invocation.name.toLowerCase());
+      return command ? { command, args: invocation.args } : void 0;
+    }
   }
 });
 
@@ -36964,6 +37307,7 @@ var require_dist21 = __commonJS({
       NvidiaProvider: () => NvidiaProvider2
     });
     module2.exports = __toCommonJS(index_exports);
+    var import_model_core2 = require_dist14();
     var import_shared2 = require_dist2();
     var import_shared = require_dist2();
     var NVIDIA_MODELS = [
@@ -37230,6 +37574,23 @@ var require_dist21 = __commonJS({
           this.selectedModel = modelId;
         }
       }
+      /**
+       * The ids of the models this endpoint serves now, from its `/models` list, or undefined when the
+       * list cannot be had (offline, an endpoint without one, too slow). NVIDIA retires models on its
+       * own schedule, and a retired one answers 410 Gone: offering it would only lead to that.
+       */
+      static async listServedModels(apiKey, endpoint = _NvidiaProvider.DEFAULT_ENDPOINT, timeoutMs = 3e3) {
+        const url = _NvidiaProvider.normalizeEndpoint(endpoint).replace(/\/chat\/completions$/, "/models");
+        try {
+          const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+          if (!response.ok) return void 0;
+          const body = await response.json();
+          const ids = (body.data ?? []).map((m) => m.id).filter((id) => typeof id === "string" && id.length > 0);
+          return ids.length > 0 ? new Set(ids) : void 0;
+        } catch {
+          return void 0;
+        }
+      }
       static detectEnvironmentCredential() {
         return !!(process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0);
       }
@@ -37441,19 +37802,14 @@ var require_dist21 = __commonJS({
           const response = await fetch(this.endpoint, fetchOptions);
           if (!response.ok) {
             const errorText = await response.text();
-            const sanitizedText = errorText.slice(0, 100).replace(this.apiKey, "[REDACTED]");
-            const message = `NVIDIA API Error: ${response.status} - ${sanitizedText}`;
-            if (response.status === 401 || response.status === 403) {
-              throw new import_shared2.ProviderAuthenticationError(message);
-            } else if (response.status === 429) {
-              throw new import_shared2.ProviderRateLimitError(message);
-            } else if (response.status === 400 || response.status === 422) {
-              throw new import_shared2.ProviderInvalidRequestError(message);
-            } else if (response.status === 502 || response.status === 503 || response.status === 504) {
-              throw new import_shared2.ProviderUnavailableError(message);
-            } else {
-              throw new import_shared2.ProviderError(message);
-            }
+            throw (0, import_model_core2.providerHttpError)({
+              providerName: "NVIDIA",
+              providerId: "nvidia",
+              status: response.status,
+              body: errorText,
+              modelId: profile.id,
+              redact: (text) => this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text
+            });
           }
           if (body.stream && response.body) {
             return this.parseStream(response.body, context);
@@ -37664,25 +38020,33 @@ var require_dist22 = __commonJS({
     var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
     __export(index_exports, {
+      ConversationNotFoundError: () => ConversationNotFoundError2,
       LAST_CHANGE_DIFF_CHAR_BUDGET: () => LAST_CHANGE_DIFF_CHAR_BUDGET,
       MAX_DIFF_CHARS_PER_FILE: () => MAX_DIFF_CHARS_PER_FILE,
       MAX_FINAL_TEXT_CHARS: () => MAX_FINAL_TEXT_CHARS,
+      MAX_SAVED_CONVERSATIONS: () => MAX_SAVED_CONVERSATIONS,
       MAX_SESSION_BYTES: () => MAX_SESSION_BYTES,
       MAX_USER_MESSAGE_CHARS: () => MAX_USER_MESSAGE_CHARS,
       RECENT_HISTORY_CHAR_BUDGET: () => RECENT_HISTORY_CHAR_BUDGET,
       appendTurn: () => appendTurn2,
       buildTurnContext: () => buildTurnContext2,
+      currentConversation: () => currentConversation2,
       defaultBaseDir: () => defaultBaseDir2,
       deriveWorkingState: () => deriveWorkingState,
       emptyWorkingState: () => emptyWorkingState,
+      listConversations: () => listConversations2,
       loadSession: () => loadSession2,
       newSession: () => newSession,
       normaliseRoot: () => normaliseRoot,
+      readConversation: () => readConversation,
       recordCheckpoint: () => recordCheckpoint2,
       recordUndo: () => recordUndo2,
       redactSecrets: () => redactSecrets,
       relativePath: () => relativePath3,
-      sessionFilePath: () => sessionFilePath
+      resumeConversation: () => resumeConversation2,
+      sessionFilePath: () => sessionFilePath,
+      startNewConversation: () => startNewConversation2,
+      writeSession: () => writeSession
     });
     module2.exports = __toCommonJS(index_exports);
     var import_node_fs2 = __toESM2(require("fs"));
@@ -37982,6 +38346,99 @@ ${pair[1].content.slice(-(historyBudget - Math.min(pair[0].content.length, histo
         return { path: change.path, operation: change.operation, diff };
       });
       return { taskId: turn.taskId, userMessage: turn.userMessage, files, diffOmitted };
+    }
+    var import_node_fs22 = __toESM2(require("fs"));
+    var import_node_path22 = __toESM2(require("path"));
+    var MAX_SAVED_CONVERSATIONS = 50;
+    var ConversationNotFoundError2 = class extends Error {
+    };
+    var SESSION_ID = /^session-[0-9]+-[0-9a-f]+$/;
+    function savedDir(workspaceRoot, options) {
+      return import_node_path22.default.join(import_node_path22.default.dirname(sessionFilePath(workspaceRoot, options)), "sessions");
+    }
+    function savedFile(workspaceRoot, sessionId, options) {
+      if (!SESSION_ID.test(sessionId)) throw new ConversationNotFoundError2(`There is no conversation ${sessionId}.`);
+      return import_node_path22.default.join(savedDir(workspaceRoot, options), `${sessionId}.json`);
+    }
+    function readSession(file, workspaceRoot) {
+      try {
+        const parsed = JSON.parse(import_node_fs22.default.readFileSync(file, "utf8"));
+        return parsed.version === 1 && parsed.workspaceRoot === normaliseRoot(workspaceRoot) && typeof parsed.sessionId === "string" ? parsed : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+    function summary(session, current) {
+      const first = session.turns.find((t) => t.userMessage?.trim())?.userMessage.trim().split("\n")[0] ?? "";
+      return {
+        sessionId: session.sessionId,
+        title: first ? first.length > 80 ? `${first.slice(0, 79)}\u2026` : first : "New conversation",
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+        turns: session.turns.length,
+        current
+      };
+    }
+    function replaceCurrent(workspaceRoot, next, options) {
+      const currentFile = sessionFilePath(workspaceRoot, options);
+      const current = import_node_fs22.default.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : void 0;
+      if (current) {
+        import_node_fs22.default.mkdirSync(savedDir(workspaceRoot, options), { recursive: true, mode: 448 });
+        import_node_fs22.default.renameSync(currentFile, savedFile(workspaceRoot, current.sessionId, options));
+      }
+      if ("from" in next) import_node_fs22.default.renameSync(next.from, currentFile);
+      else writeSession(currentFile, next.session);
+      prune(workspaceRoot, options);
+    }
+    function currentConversation2(workspaceRoot, options = {}) {
+      const file = sessionFilePath(workspaceRoot, options);
+      const existing = import_node_fs22.default.existsSync(file) ? readSession(file, workspaceRoot) : void 0;
+      if (existing) return existing;
+      const session = loadSession2(workspaceRoot, options);
+      writeSession(file, session);
+      return session;
+    }
+    function startNewConversation2(workspaceRoot, options = {}) {
+      const fresh = newSession(workspaceRoot);
+      replaceCurrent(workspaceRoot, { session: fresh }, options);
+      return fresh;
+    }
+    function resumeConversation2(workspaceRoot, sessionId, options = {}) {
+      const current = loadSession2(workspaceRoot, { ...options, readOnly: true });
+      if (current.sessionId === sessionId) return current;
+      const file = savedFile(workspaceRoot, sessionId, options);
+      const saved = import_node_fs22.default.existsSync(file) ? readSession(file, workspaceRoot) : void 0;
+      if (!saved) throw new ConversationNotFoundError2(`There is no conversation ${sessionId} in this folder.`);
+      replaceCurrent(workspaceRoot, { from: file }, options);
+      return saved;
+    }
+    function readConversation(workspaceRoot, sessionId, options = {}) {
+      const currentFile = sessionFilePath(workspaceRoot, options);
+      const current = import_node_fs22.default.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : void 0;
+      if (current?.sessionId === sessionId) return current;
+      const file = savedFile(workspaceRoot, sessionId, options);
+      const saved = import_node_fs22.default.existsSync(file) ? readSession(file, workspaceRoot) : void 0;
+      if (!saved) throw new ConversationNotFoundError2(`There is no conversation ${sessionId} in this folder.`);
+      return saved;
+    }
+    function listConversations2(workspaceRoot, options = {}) {
+      const out = [];
+      const currentFile = sessionFilePath(workspaceRoot, options);
+      const current = import_node_fs22.default.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : void 0;
+      if (current) out.push(summary(current, true));
+      const dir = savedDir(workspaceRoot, options);
+      for (const name of import_node_fs22.default.existsSync(dir) ? import_node_fs22.default.readdirSync(dir) : []) {
+        if (!name.endsWith(".json")) continue;
+        const saved = readSession(import_node_path22.default.join(dir, name), workspaceRoot);
+        if (saved && saved.sessionId !== current?.sessionId && saved.turns.length > 0) out.push(summary(saved, false));
+      }
+      return out.sort((a, b) => a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+    }
+    function prune(workspaceRoot, options) {
+      const dir = savedDir(workspaceRoot, options);
+      if (!import_node_fs22.default.existsSync(dir)) return;
+      const files = import_node_fs22.default.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => ({ file: import_node_path22.default.join(dir, n), at: import_node_fs22.default.statSync(import_node_path22.default.join(dir, n)).mtimeMs })).sort((a, b) => b.at - a.at);
+      for (const old of files.slice(MAX_SAVED_CONVERSATIONS)) import_node_fs22.default.rmSync(old.file, { force: true });
     }
   }
 });
@@ -72178,8 +72635,8 @@ var import_repair_engine = __toESM(require_dist18());
 var import_diff_engine2 = __toESM(require_dist4());
 var import_memory_engine = __toESM(require_dist20());
 var import_provider_nvidia = __toESM(require_dist21());
-var import_model_core = __toESM(require_dist13());
-var import_protocol = __toESM(require_dist14());
+var import_model_core = __toESM(require_dist14());
+var import_protocol = __toESM(require_dist13());
 
 // src/event_store.ts
 var InMemoryTaskEventStore = class {
@@ -72765,6 +73222,21 @@ function defaultProviderFactory(selection, providers) {
   }
   throw new Error(`No provider serves model '${modelId}'.`);
 }
+var nvidiaServedCache;
+var NVIDIA_SERVED_TTL_MS = 10 * 60 * 1e3;
+async function nvidiaModelsServed(hasKey, configured) {
+  const usable = import_provider_nvidia.NvidiaModelCatalog.list().filter((m) => !(0, import_model_core.isModelUnavailable)("nvidia", m.id));
+  const key = configured?.apiKey || process.env.NVIDIA_API_KEY;
+  if (!hasKey || !key) return usable;
+  const endpoint = configured?.endpoint || import_provider_nvidia.NvidiaProvider.DEFAULT_ENDPOINT;
+  const cacheKey = `${endpoint}\0${key.slice(-6)}`;
+  if (!nvidiaServedCache || nvidiaServedCache.key !== cacheKey || Date.now() - nvidiaServedCache.at > NVIDIA_SERVED_TTL_MS) {
+    nvidiaServedCache = { key: cacheKey, at: Date.now(), ids: await import_provider_nvidia.NvidiaProvider.listServedModels(key, endpoint) };
+  }
+  const served = nvidiaServedCache.ids;
+  if (!served || !usable.some((m) => served.has(m.id))) return usable;
+  return usable.filter((m) => served.has(m.id));
+}
 function describeAcceptedModels() {
   const nvidia = import_provider_nvidia.NvidiaModelCatalog.list().map((m) => m.id).join(", ");
   return `NVIDIA: ${nvidia}. Experiential Labs: gpt-6-astra. OpenAI-compatible: an id containing "gpt-4" or "openai", such as gpt-4o. Local: ollama:<model>, such as ollama:llama3.1.`;
@@ -72878,6 +73350,8 @@ function createRuntimeApp(options = {}) {
   const mcp = new import_tool_mcp.McpManager(options.mcp);
   app2.locals.mcp = mcp;
   const taskWorkspaces = /* @__PURE__ */ new Map();
+  const commandsFor = (workspaceRoot) => (0, import_agent_core.loadCustomCommands)(options.commandsHome ? { workspaceRoot, home: options.commandsHome, env: {} } : { workspaceRoot });
+  const workspaceBusy = (workspaceRoot) => [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
   const sessionContextFor = (workspaceRoot) => {
     try {
       return (0, import_session_store2.buildTurnContext)((0, import_session_store2.loadSession)(workspaceRoot, { baseDir: options.sessionStoreDir }));
@@ -72951,8 +73425,9 @@ function createRuntimeApp(options = {}) {
         isLocal: false,
         status: hasNvidiaKey ? "CONNECTED" : "NOT_CONFIGURED",
         environmentDetected: envNvidia,
-        // The catalogue the provider validates against, so every id listed here is one a task accepts.
-        models: import_provider_nvidia.NvidiaModelCatalog.list().map((m) => ({ id: m.id, name: m.displayName })),
+        // The catalogue the provider validates against, so every id listed here is one a task accepts,
+        // less any model NVIDIA no longer serves.
+        models: (await nvidiaModelsServed(hasNvidiaKey, runtimeConfig.providers?.["nvidia"])).map((m) => ({ id: m.id, name: m.displayName })),
         description: "High performance cloud inference powered by NVIDIA Nemotron"
       },
       {
@@ -73099,6 +73574,13 @@ function createRuntimeApp(options = {}) {
         message: `Unknown model '${modelId}'. Accepted: ${describeAcceptedModels()}`
       });
     }
+    if (!options.providerFactory && selection.providerId !== "unknown" && (0, import_model_core.isModelUnavailable)(selection.providerId, modelId)) {
+      return res.status(400).json({
+        error: "MODEL_UNAVAILABLE",
+        code: "MODEL_UNAVAILABLE",
+        message: `${modelId} is no longer served by its provider. Choose another model.`
+      });
+    }
     if (selection.providerId === "nvidia") {
       const hasNvidia = !!(runtimeConfig.providers?.["nvidia"]?.apiKey || process.env.NVIDIA_API_KEY);
       if (!hasNvidia) {
@@ -73170,6 +73652,15 @@ function createRuntimeApp(options = {}) {
       }
       mode = requested;
     }
+    const typedPrompt = taskReq.description || taskReq.prompt || "";
+    let modelPrompt = typedPrompt;
+    if (typedPrompt.trimStart().startsWith("/")) {
+      const invoked = (0, import_agent_core.findCommand)(commandsFor(workspaceRoot), typedPrompt);
+      if (invoked) {
+        modelPrompt = (0, import_agent_core.expandCommand)(invoked.command, invoked.args);
+        if (mode === "AUTO" && invoked.command.mode) mode = invoked.command.mode;
+      }
+    }
     let autonomy = "ask";
     if (taskReq.autonomy !== void 0 && taskReq.autonomy !== null) {
       const requested = String(taskReq.autonomy).toLowerCase();
@@ -73200,11 +73691,40 @@ function createRuntimeApp(options = {}) {
     if (!sandboxResolution.ok) {
       return res.status(400).json({ error: "INVALID_SANDBOX", code: "INVALID_SANDBOX", message: sandboxResolution.message });
     }
+    let conversationId;
+    const store = { baseDir: options.sessionStoreDir };
+    if (typeof taskReq.sessionId === "string" && taskReq.sessionId.trim()) {
+      const wanted = taskReq.sessionId.trim();
+      try {
+        if ((0, import_session_store2.currentConversation)(workspaceRoot, store).sessionId !== wanted) {
+          if (workspaceBusy(workspaceRoot)) {
+            return res.status(409).json({
+              error: "CONVERSATION_BUSY",
+              code: "CONVERSATION_BUSY",
+              message: "A task is running in another conversation in this folder. Let it finish or stop it first."
+            });
+          }
+          (0, import_session_store2.resumeConversation)(workspaceRoot, wanted, store);
+        }
+        conversationId = wanted;
+      } catch (e) {
+        if (e instanceof import_session_store2.ConversationNotFoundError) {
+          return res.status(404).json({ error: "CONVERSATION_NOT_FOUND", code: "CONVERSATION_NOT_FOUND", message: e.message });
+        }
+        console.error(`The conversation for ${workspaceRoot} could not be prepared; this turn runs in the current one: ${e?.message || e}`);
+      }
+    } else {
+      try {
+        conversationId = (0, import_session_store2.currentConversation)(workspaceRoot, store).sessionId;
+      } catch (e) {
+        console.error(`The session for ${workspaceRoot} could not be read: ${e?.message || e}`);
+      }
+    }
     const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const controller = new AbortController();
     taskControllers.set(taskId, controller);
     taskWorkspaces.set(taskId, workspaceRoot);
-    res.status(201).json({ taskId, workspaceRoot, limits: taskLimits });
+    res.status(201).json({ taskId, workspaceRoot, limits: taskLimits, ...conversationId ? { sessionId: conversationId } : {} });
     const emit = (event) => {
       eventStore.append(event);
       const streams = eventStreams.get(taskId) || [];
@@ -73248,9 +73768,9 @@ function createRuntimeApp(options = {}) {
         payload: { code: failure.code, message: failure.message }
       });
     };
-    const userPrompt = taskReq.description || taskReq.prompt || "";
+    const userPrompt = typedPrompt;
     const turnStartedAt = (/* @__PURE__ */ new Date()).toISOString();
-    emit({ type: "turn.started", eventId: `evt-${Date.now()}-turn`, taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
+    emit({ type: "turn.started", eventId: (0, import_protocol.newEventId)("turn"), taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
     const recordTurn = (result) => {
       try {
         const turn = turnFromTask({
@@ -73298,7 +73818,7 @@ function createRuntimeApp(options = {}) {
           // The orchestrator builds the task's instructions from its contract and the tools it is
           // offered (agent-core system_prompt.ts). This is only for anything a host wants to add.
           systemPrompt: "",
-          userPrompt,
+          userPrompt: modelPrompt,
           // The session this turn continues. Undefined on a workspace's first turn, which is then built
           // exactly as a single task always was.
           session: sessionContextFor(workspaceRoot),
@@ -73362,7 +73882,7 @@ function createRuntimeApp(options = {}) {
       interactionManager.cancelTaskInteractions(taskId);
       const cancelEvt = {
         type: "task.cancelled",
-        eventId: `evt-${Date.now()}`,
+        eventId: (0, import_protocol.newEventId)(),
         taskId,
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       };
@@ -73540,6 +74060,52 @@ function createRuntimeApp(options = {}) {
       res.status(500).json({ error: err.message });
     }
   }));
+  const conversationRoute = (handler) => (req, res) => {
+    const workspace = resolveWorkspaceRoot(req.body?.workspace);
+    if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+    try {
+      return handler(workspace.rootPath, req.body ?? {}, res);
+    } catch (e) {
+      if (e instanceof import_session_store2.ConversationNotFoundError) return res.status(404).json({ ok: false, code: "CONVERSATION_NOT_FOUND", message: e.message });
+      return res.status(500).json({ ok: false, code: "SESSION_UNREADABLE", message: `The conversations could not be read: ${e?.message || e}` });
+    }
+  };
+  const busyResponse = (res) => res.status(409).json({ ok: false, code: "TASK_RUNNING", message: "A task is running in this folder. Let it finish or stop it first." });
+  app2.post("/v1/commands/list", (req, res) => {
+    const workspace = resolveWorkspaceRoot(req.body?.workspace);
+    if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+    const set = commandsFor(workspace.rootPath);
+    return res.json({
+      ok: true,
+      commands: set.commands.map((c) => ({
+        name: c.name,
+        ...c.description ? { description: c.description } : {},
+        ...c.argumentHint ? { argumentHint: c.argumentHint } : {},
+        ...c.mode ? { mode: c.mode } : {},
+        source: c.source,
+        file: c.file
+      })),
+      problems: set.problems
+    });
+  });
+  app2.post("/v1/sessions/list", conversationRoute((root, _body, res) => {
+    const store = { baseDir: options.sessionStoreDir, readOnly: true };
+    return res.json({ ok: true, conversations: (0, import_session_store2.listConversations)(root, store) });
+  }));
+  app2.post("/v1/sessions/new", conversationRoute((root, _body, res) => {
+    if (workspaceBusy(root)) return busyResponse(res);
+    const fresh = (0, import_session_store2.startNewConversation)(root, { baseDir: options.sessionStoreDir });
+    return res.json({ ok: true, sessionId: fresh.sessionId });
+  }));
+  app2.post("/v1/sessions/resume", conversationRoute((root, body, res) => {
+    if (typeof body.sessionId !== "string" || !body.sessionId) {
+      return res.status(400).json({ ok: false, code: "SESSION_ID_REQUIRED", message: "Name the conversation to resume (sessionId)." });
+    }
+    const current = (0, import_session_store2.currentConversation)(root, { baseDir: options.sessionStoreDir });
+    if (current.sessionId !== body.sessionId && workspaceBusy(root)) return busyResponse(res);
+    const resumed = (0, import_session_store2.resumeConversation)(root, body.sessionId, { baseDir: options.sessionStoreDir });
+    return res.json({ ok: true, sessionId: resumed.sessionId, turns: resumed.turns.length });
+  }));
   app2.post("/v1/session/undo", (req, res) => {
     const body = req.body || {};
     const workspace = resolveWorkspaceRoot(body.workspace);
@@ -73548,8 +74114,7 @@ function createRuntimeApp(options = {}) {
     }
     const workspaceRoot = workspace.rootPath;
     const taskId = typeof body.taskId === "string" && body.taskId.trim() ? body.taskId.trim() : void 0;
-    const running = [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
-    if (running) {
+    if (workspaceBusy(workspaceRoot)) {
       return res.status(409).json({
         ok: false,
         code: "TASK_RUNNING",

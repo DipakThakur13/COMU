@@ -186,10 +186,33 @@ describe("rows say what happened", () => {
       })
     ]);
     expect(state.activity[0].title).toBe("npm test");
-    expect((state.activity[0] as any).metric).toBe("exit 1");
+    // Why it failed, from the last line it printed.
+    expect((state.activity[0] as any).metric).toBe("exit 1: 2 failing");
     expect(state.activity[0].status).toBe("failed");
     expect((state.activity[1] as any).metric).toBeUndefined();
     expect(state.activity[1].status).toBe("completed");
+  });
+
+  it("says why a command failed, from its errors before its output", () => {
+    const state = reduceAll([
+      ev("tool.completed", {
+        tool: "execute_command",
+        target: "npx tsc --init",
+        result: { executable: "npx", args: ["tsc", "--init"], exitCode: 1, stdout: "Usage: tsc\n", stderr: "\u001b[31merror\u001b[0m TS5023: Unknown compiler option '--yes'.\n\n" }
+      })
+    ]);
+    expect((state.activity[0] as any).metric).toBe("exit 1: error TS5023: Unknown compiler option '--yes'.");
+  });
+
+  it("names a refused command by its command line, not as if it were a path", () => {
+    const state = reduceAll([
+      ev("tool.completed", {
+        tool: "execute_command",
+        target: "mkdir -p src/models src/controllers src/routes src/utils",
+        result: { error: "COMMAND_DENIED: Executable 'mkdir' is not on the allowed development tools list." }
+      })
+    ]);
+    expect(state.activity[0]).toMatchObject({ title: "Command failed: mkdir -p src/models src/controllers src/routes src/utils", status: "failed" });
   });
 
   it("folds a run of reads into one row that names the first file and counts the rest", () => {
@@ -216,8 +239,21 @@ describe("the outcome is the row the eye lands on", () => {
     expect(state.activity).toHaveLength(1);
     const outcome = state.activity[0];
     expect(outcome.level).toBe("outcome");
-    expect(outcome.title).toBe("Task failed");
-    expect(outcome.shortDescription).toBe("time limit reached");
+    // A budget running out is a stop, not a failure, and says how to carry on.
+    expect(outcome).toMatchObject({ title: "Stopped at its limit", status: "warning" });
+    expect(outcome.shortDescription).toBe("time limit reached. Say “continue” to carry on");
+  });
+
+  it("keeps a repair tried twice a failure: continuing would only try it again", () => {
+    const state = reduceAll([
+      ev("task.started"),
+      ev("agent.limit_reached", { limit: "duplicateRepairStrategy" }),
+      ev("task.failed", { error: "Repair limit reached", payload: { code: "DUPLICATE_REPAIR_STRATEGY", message: "The same repair was attempted twice." } })
+    ]);
+    const outcome = state.activity[state.activity.length - 1];
+    expect(outcome).toMatchObject({ title: "Task failed", status: "failed" });
+    expect(outcome.shortDescription).not.toMatch(/continue/);
+    expect(state.error?.hint).toBeUndefined();
   });
 
   it("marks a pending approval as an outcome, because nothing proceeds until it is answered", () => {

@@ -3,6 +3,7 @@
  * conversation is the panel, and the change review is one toggle away.
  */
 .header {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -90,4 +91,19 @@
   font-variant-numeric: tabular-nums;
   color: var(--comu-text-muted);
   overflow-wrap: break-word;
+}
+
+/*
+ * In a narrow panel the title needs the room more than the word does: Changes keeps its icon and
+ * count, and its name stays in the tooltip and the accessible name.
+ */
+@container (max-width: 340px) {
+  .changesLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }

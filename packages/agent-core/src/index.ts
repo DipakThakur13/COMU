@@ -9,3 +9,4 @@ export * from "./system_prompt.js";
 export * from "./project_rules.js";
 export * from "./diagnostics_feedback.js";
 export * from "./repo_map.js";
+export * from "./custom_commands.js";

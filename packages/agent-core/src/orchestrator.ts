@@ -1,9 +1,9 @@
 import { AgentState, OrchestratorContext, AgentResult } from "./interfaces.js";
 import { TaskContract, permissionsFromContract, toolAllowedByContract, validateTaskContract } from "./interaction/task_contract.js";
-import { AgentEvent, SubagentType, TaskAutonomy } from "@comu/protocol";
+import { AgentEvent, SubagentType, TaskAutonomy, newEventId } from "@comu/protocol";
 import { ApprovalGate } from "./approval/approval_gate.js";
 import { ModelProvider, ModelMessage, ToolDefinition, ModelRequestManager, RequestManagerConfig } from "@comu/model-core";
-import { ProviderCancelledError } from "@comu/shared";
+import { ModelUnavailableError, ProviderCancelledError } from "@comu/shared";
 import { ToolExecutor, ToolRegistry, ToolContext, ToolCapability, neverAborted } from "@comu/tool-core";
 import { DiffEngine, ChangeSet } from "@comu/diff-engine";
 import { TaskPlanner, PlanStateManager } from "@comu/planning-engine";
@@ -268,7 +268,7 @@ export class AgentOrchestrator {
 
     ctx.onEvent({
       type: "task.started",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId: ctx.taskId,
       timestamp: new Date().toISOString()
     });
@@ -281,7 +281,7 @@ export class AgentOrchestrator {
       const s = ctx.sandbox;
       ctx.onEvent({
         type: "task.sandbox",
-        eventId: `evt-${Date.now()}-sandbox`,
+        eventId: newEventId("sandbox"),
         taskId: ctx.taskId,
         timestamp: new Date().toISOString(),
         sandbox: s.kind,
@@ -350,7 +350,7 @@ export class AgentOrchestrator {
       this.transition(ctx, "CANCELLED", "Task was cancelled");
       ctx.onEvent({
         type: "task.cancelled",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: ctx.taskId,
         timestamp: new Date().toISOString()
       });
@@ -374,7 +374,7 @@ export class AgentOrchestrator {
         if (memRes.entries.length > 0) {
           ctx.onEvent({
             type: "memory.retrieved",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
             query: { workspaceId: ctx.workspaceId || ctx.workspaceRoot, text: ctx.userPrompt },
@@ -406,7 +406,7 @@ export class AgentOrchestrator {
         this.transition(ctx, "CANCELLED", "Task was cancelled");
         ctx.onEvent({
           type: "task.cancelled",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
@@ -416,7 +416,7 @@ export class AgentOrchestrator {
       ctx.onEvent({
         type: "task.failed",
         error: planError.message,
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: ctx.taskId,
         timestamp: new Date().toISOString()
       });
@@ -425,7 +425,7 @@ export class AgentOrchestrator {
 
     ctx.onEvent({
       type: "plan.created",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId: ctx.taskId,
       timestamp: new Date().toISOString(),
       planId: currentPlan.planId,
@@ -534,7 +534,7 @@ export class AgentOrchestrator {
         this.transition(ctx, "CANCELLED", "Task was cancelled");
         ctx.onEvent({
           type: "task.cancelled",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
@@ -546,7 +546,7 @@ export class AgentOrchestrator {
         ctx.onEvent({
           type: "agent.limit_reached",
           limit: "maxSteps",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
@@ -558,7 +558,7 @@ export class AgentOrchestrator {
         ctx.onEvent({
           type: "agent.limit_reached",
           limit: "maxExecutionTimeMs",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
@@ -576,7 +576,7 @@ export class AgentOrchestrator {
           planManager.startStep(currentStep.id);
           ctx.onEvent({
             type: "plan.step.started",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
             planId: planManager.getPlan().planId,
@@ -614,7 +614,7 @@ export class AgentOrchestrator {
         const changedFiles = Array.from(changeSet.changes.keys());
         ctx.onEvent({
           type: "verification.started",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString(),
           verificationId: `vrun-${Date.now()}`
@@ -635,7 +635,7 @@ export class AgentOrchestrator {
 
         ctx.onEvent({
           type: "verification.completed",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString(),
           verificationId: lastVerification.verificationId,
@@ -659,7 +659,7 @@ export class AgentOrchestrator {
           planManager.completeStep(currentStep.id, lastVerification.summary);
           ctx.onEvent({
             type: "plan.step.completed",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
             planId: planManager.getPlan().planId,
@@ -691,7 +691,7 @@ export class AgentOrchestrator {
           planManager.failStep(currentStep.id, lastVerification.summary);
           ctx.onEvent({
             type: "plan.step.failed",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
             planId: planManager.getPlan().planId,
@@ -711,7 +711,7 @@ export class AgentOrchestrator {
 
             ctx.onEvent({
               type: "diagnosis.created",
-              eventId: `evt-${Date.now()}`,
+              eventId: newEventId(),
               taskId: ctx.taskId,
               timestamp: new Date().toISOString(),
               diagnosisId: lastDiagnosis.diagnosisId,
@@ -764,7 +764,7 @@ export class AgentOrchestrator {
               planManager = new PlanStateManager(mutatedPlan);
               ctx.onEvent({
                 type: "plan.updated",
-                eventId: `evt-${Date.now()}`,
+                eventId: newEventId(),
                 taskId: ctx.taskId,
                 timestamp: new Date().toISOString(),
                 planId: mutatedPlan.planId,
@@ -789,7 +789,7 @@ export class AgentOrchestrator {
                 ctx.onEvent({
                   type: "agent.limit_reached",
                   limit: "duplicateRepairStrategy",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: newEventId(),
                   taskId: ctx.taskId,
                   timestamp: new Date().toISOString()
                 });
@@ -808,7 +808,7 @@ export class AgentOrchestrator {
                 ctx.onEvent({
                   type: "task.failed",
                   error: reason,
-                  eventId: `evt-${Date.now()}`,
+                  eventId: newEventId(),
                   taskId: ctx.taskId,
                   timestamp: new Date().toISOString()
                 });
@@ -834,7 +834,7 @@ export class AgentOrchestrator {
               type: "task.failed",
               error: errSummary,
               payload: stop,
-              eventId: `evt-${Date.now()}`,
+              eventId: newEventId(),
               taskId: ctx.taskId,
               timestamp: new Date().toISOString()
             });
@@ -878,7 +878,7 @@ export class AgentOrchestrator {
           requestIndex -= compaction.dropped;
           ctx.onEvent({
             type: "context.compacted",
-            eventId: `evt-${Date.now()}-ctx`,
+            eventId: newEventId("ctx"),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
             tokensBefore: compaction.tokensBefore,
@@ -908,7 +908,7 @@ export class AgentOrchestrator {
           this.transition(ctx, "CANCELLED", "Task was cancelled");
           ctx.onEvent({
             type: "task.cancelled",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString()
           });
@@ -919,7 +919,12 @@ export class AgentOrchestrator {
         ctx.onEvent({
           type: "task.failed",
           error: err.message,
-          eventId: `evt-${Date.now()}`,
+          // A retired model is the person's to replace; the host refreshes the models it offers.
+          payload:
+            err instanceof ModelUnavailableError
+              ? { code: "MODEL_UNAVAILABLE", message: err.message, providerId: err.providerId, modelId: err.modelId }
+              : { code: "PROVIDER_ERROR", message: err.message },
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
@@ -945,7 +950,7 @@ export class AgentOrchestrator {
           planManager.completeStep(currentStep.id, summary);
           ctx.onEvent({
             type: "plan.step.completed",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
             planId: planManager.getPlan().planId,
@@ -1047,7 +1052,7 @@ export class AgentOrchestrator {
           ctx.onEvent({
             type: "agent.limit_reached",
             limit: "maxToolCalls",
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString()
           });
@@ -1062,7 +1067,7 @@ export class AgentOrchestrator {
           target: describeToolTarget(tc.name, tc.arguments),
           ...(origin ? { origin } : {}),
           toolCallId: tc.id,
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
@@ -1084,6 +1089,8 @@ export class AgentOrchestrator {
             let baselineContent: string | undefined;
             let baselineHash: string | undefined;
             let baselineExists = false;
+            // Whether the file was there before this write: what makes it a creation or an edit.
+            let existedBefore = true;
             // What the editor knew about the file before this write, to tell new problems from old.
             const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : undefined;
             let diagnosticsNote: string | undefined;
@@ -1101,11 +1108,12 @@ export class AgentOrchestrator {
                 } catch (e) {
                   baselineExists = false;
                 }
+                existedBefore = baselineExists || (typeof targetPath === "string" && existsSync(resolvePath(ctx.workspaceRoot, targetPath)));
                 // The turn's first change to this file: record what it was before the write happens.
                 // A failed read is not proof of absence (a file over the read limit fails too), so
                 // existence is checked on its own; a restore must never delete a file that existed.
                 if (ctx.checkpoint && typeof targetPath === "string") {
-                  const existed = baselineExists || existsSync(resolvePath(ctx.workspaceRoot, targetPath));
+                  const existed = existedBefore;
                   ctx.checkpoint({
                     path: targetPath,
                     existed,
@@ -1125,7 +1133,7 @@ export class AgentOrchestrator {
               this.transition(ctx, "CANCELLED", "Task was cancelled");
               ctx.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: newEventId(),
                 taskId: ctx.taskId,
                 timestamp: new Date().toISOString()
               });
@@ -1160,7 +1168,7 @@ export class AgentOrchestrator {
                   this.transition(ctx, "CANCELLED", "Task was cancelled");
                   ctx.onEvent({
                     type: "task.cancelled",
-                    eventId: `evt-${Date.now()}`,
+                    eventId: newEventId(),
                     taskId: ctx.taskId,
                     timestamp: new Date().toISOString()
                   });
@@ -1195,7 +1203,7 @@ export class AgentOrchestrator {
               this.transition(ctx, "CANCELLED", "Task was cancelled");
               ctx.onEvent({
                 type: "task.cancelled",
-                eventId: `evt-${Date.now()}`,
+                eventId: newEventId(),
                 taskId: ctx.taskId,
                 timestamp: new Date().toISOString()
               });
@@ -1228,7 +1236,7 @@ export class AgentOrchestrator {
                       type: "task.failed",
                       error: "Workspace state unknown",
                       payload: { code: "WORKSPACE_STATE_UNKNOWN", message: "Failed to verify state after tool error" },
-                      eventId: `evt-${Date.now()}`,
+                      eventId: newEventId(),
                       taskId: ctx.taskId,
                       timestamp: new Date().toISOString()
                     });
@@ -1239,7 +1247,7 @@ export class AgentOrchestrator {
                       type: "task.failed",
                       error: "Workspace state changed after failure",
                       payload: { code: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", message: toolError.message },
-                      eventId: `evt-${Date.now()}`,
+                      eventId: newEventId(),
                       taskId: ctx.taskId,
                       timestamp: new Date().toISOString()
                     });
@@ -1248,7 +1256,9 @@ export class AgentOrchestrator {
                 }
                 throw toolError;
               } else {
-                const operation = tc.name === "create_file" && !baselineExists ? "CREATE" : "MODIFY";
+                // Any write to a path that was not there creates the file, whichever tool wrote it:
+                // the approval said "Create", and the change says so too.
+                const operation = existedBefore ? "MODIFY" : "CREATE";
                 const newContent = finalContent || tc.arguments.content || "edited";
                 this.diffEngine.recordChange(
                   changeSet,
@@ -1272,7 +1282,7 @@ export class AgentOrchestrator {
                   additions: counts.additions,
                   deletions: counts.deletions,
                   ...(finalHash ? { hash: finalHash } : {}),
-                  eventId: `evt-${Date.now()}`,
+                  eventId: newEventId(),
                   taskId: ctx.taskId,
                   timestamp: new Date().toISOString()
                 });
@@ -1297,7 +1307,7 @@ export class AgentOrchestrator {
                         warnings: items.length - errors,
                         introduced: items.filter(d => d.introduced).length,
                         items: orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS),
-                        eventId: `evt-${Date.now()}-diag`,
+                        eventId: newEventId("diag"),
                         taskId: ctx.taskId,
                         timestamp: new Date().toISOString()
                       });
@@ -1319,7 +1329,7 @@ export class AgentOrchestrator {
             ...(origin ? { origin } : {}),
             toolCallId: tc.id,
             result,
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString()
           });
@@ -1353,7 +1363,7 @@ export class AgentOrchestrator {
             ...(origin ? { origin } : {}),
             toolCallId: tc.id,
             result: { error: e.message },
-            eventId: `evt-${Date.now()}`,
+            eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString()
           });
@@ -1451,7 +1461,7 @@ export class AgentOrchestrator {
 
       ctx.onEvent({
         type: "verification.completed",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: ctx.taskId,
         timestamp: new Date().toISOString(),
         verificationId: lastVerification.verificationId,
@@ -1501,7 +1511,7 @@ export class AgentOrchestrator {
 
         ctx.onEvent({
           type: "git.commit.proposed",
-          eventId: `evt-${Date.now()}`,
+          eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString(),
           message: commitMessageProposal,
@@ -1518,7 +1528,7 @@ export class AgentOrchestrator {
             if (stageRes && stageRes.success) {
               ctx.onEvent({
                 type: "git.stage.completed",
-                eventId: `evt-${Date.now()}`,
+                eventId: newEventId(),
                 taskId: ctx.taskId,
                 timestamp: new Date().toISOString(),
                 stagedFiles: stageRes.stagedFiles || changedFiles,
@@ -1534,7 +1544,7 @@ export class AgentOrchestrator {
                 gitCommitResult = commitRes;
                 ctx.onEvent({
                   type: "git.commit.completed",
-                  eventId: `evt-${Date.now()}`,
+                  eventId: newEventId(),
                   taskId: ctx.taskId,
                   timestamp: new Date().toISOString(),
                   commitHash: commitRes.commitHash || "HEAD",
@@ -1593,7 +1603,7 @@ export class AgentOrchestrator {
 
             ctx.onEvent({
               type: "memory.recorded",
-              eventId: `evt-${Date.now()}`,
+              eventId: newEventId(),
               taskId: ctx.taskId,
               timestamp: new Date().toISOString(),
               entry: recorded
@@ -1609,7 +1619,7 @@ export class AgentOrchestrator {
       this.transition(ctx, "COMPLETED", verified ? "Task verified and completed" : "Task completed, not verified");
       ctx.onEvent({
         type: "task.completed",
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: ctx.taskId,
         timestamp: new Date().toISOString(),
         finalText: cleanFinalText,
@@ -1661,7 +1671,7 @@ export class AgentOrchestrator {
         type: "task.failed",
         error: gateFailureReason,
         payload: { code: gateFailureCode, message: gateFailureReason },
-        eventId: `evt-${Date.now()}`,
+        eventId: newEventId(),
         taskId: ctx.taskId,
         timestamp: new Date().toISOString()
       });

@@ -100,6 +100,16 @@ class HarnessHost {
     if (message.type === "request_snapshot") {
       this.deliver({ type: "session_snapshot", seq: this.sequencer.current("fixture-task"), state: this.state });
     }
+    // Answered only when asked, as the extension does, so no fixture's first render changes.
+    if (message.type === "request_commands") {
+      this.deliver({
+        type: "commands_update",
+        commands: [
+          { name: "review", description: "Review a file for off-by-one errors and missing null checks", argumentHint: "<file>", source: "project" },
+          { name: "release-notes", description: "Draft release notes from the commits since the last tag", source: "user" }
+        ]
+      });
+    }
     if (message.type === "webview_ready") {
       this.deliver({ type: "providers_update", providers: PROVIDERS });
       this.deliver({ type: "settings_update", defaultAutonomy: "ask", defaultModelId: PROVIDERS[0].models[0].id, experimentalUi: true });

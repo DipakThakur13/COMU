@@ -52,6 +52,14 @@
         "title": "COMU: Undo Last Turn"
       },
       {
+        "command": "comu.newConversation",
+        "title": "COMU: New Conversation"
+      },
+      {
+        "command": "comu.resumeConversation",
+        "title": "COMU: Resume Conversation…"
+      },
+      {
         "command": "comu.mcp.showServers",
         "title": "COMU: Show MCP Servers"
       },
@@ -133,6 +141,20 @@
           "type": "boolean",
           "default": true,
           "description": "After COMU changes a file, wait briefly for VS Code's language services (TypeScript, Pylance, ESLint and others) to report problems in it, and tell the model, so it can fix what it broke before moving on. Problems that were already there are marked as such."
+        },
+        "comu.agent.maxSteps": {
+          "type": "integer",
+          "default": 100,
+          "minimum": 5,
+          "maximum": 1000,
+          "markdownDescription": "The most model steps one message may take before COMU stops and says so. Building something from an empty folder takes dozens. You can stop a task at any time; this only guards against one that never ends. Ask COMU to *continue* to carry on after it stops."
+        },
+        "comu.agent.maxMinutes": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 1,
+          "maximum": 120,
+          "markdownDescription": "The most minutes one message may run (time waiting for you to approve does not count). Ask COMU to *continue* to carry on after it stops."
         },
         "comu.repoMap.maxTokens": {
           "type": "integer",

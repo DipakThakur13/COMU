@@ -4,7 +4,7 @@ import type { AgentEvent, InteractionRequest, InteractionResponse, ProviderConfi
 import type { McpManager } from "@comu/tool-mcp";
 import { createRuntimeApp, generateRuntimeToken, startRuntimeServer } from "@comu/agent-runtime";
 import { defaultBaseDir } from "@comu/session-store";
-import type { McpCommand, ModelsCommand, RunCommand, UndoCommand } from "./args.js";
+import type { CommandsCommand, McpCommand, ModelsCommand, RunCommand, SessionsCommand, UndoCommand } from "./args.js";
 import { McpApprovals, describeStatus, planMcp, readMcpSources, userConfigFile } from "./mcp.js";
 import { describeDeclared, partition, trustKey } from "@comu/mcp-config";
 import { HumanRenderer, Paint, Sink, describeApproval, scopeAnswer } from "./render.js";
@@ -35,20 +35,22 @@ export interface CliDeps {
   createApp?: (token: string) => ReturnType<typeof createRuntimeApp>;
   /** COMU's data folder, where MCP approvals are remembered. Defaults beside the sessions. */
   dataDir?: string;
+  /** Where sessions are kept, when not the default: the runtime's createApp must agree. */
+  sessionStoreDir?: string;
 }
 
-const dataDirOf = (deps: CliDeps) => deps.dataDir ?? path.dirname(defaultBaseDir());
+export const dataDirOf = (deps: CliDeps) => deps.dataDir ?? path.dirname(defaultBaseDir());
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, interrupted: 130 } as const;
 
-interface Runtime {
+export interface Runtime {
   base: string;
   token: string;
   request(route: string, method?: string, body?: unknown): Promise<{ status: number; body: any }>;
   close(): Promise<void>;
 }
 
-async function startRuntime(deps: CliDeps): Promise<Runtime> {
+export async function startRuntime(deps: CliDeps): Promise<Runtime> {
   const token = generateRuntimeToken();
   const app = deps.createApp ? deps.createApp(token) : createRuntimeApp({ authToken: token });
   const server = await startRuntimeServer(app, 0);
@@ -73,20 +75,20 @@ async function startRuntime(deps: CliDeps): Promise<Runtime> {
   };
 }
 
-function workspaceOf(deps: CliDeps, dir: string | undefined): string | undefined {
+export function workspaceOf(deps: CliDeps, dir: string | undefined): string | undefined {
   const root = path.resolve(deps.cwd, dir ?? ".");
   return existsSync(root) && statSync(root).isDirectory() ? root : undefined;
 }
 
 /** Endpoints the environment names; keys themselves are read from the environment by the runtime. */
-function providerConfigFrom(env: Record<string, string | undefined>): Record<string, unknown> | undefined {
+export function providerConfigFrom(env: Record<string, string | undefined>): Record<string, unknown> | undefined {
   const config: Record<string, unknown> = {};
   if (env.OPENAI_BASE_URL) config.openai = { apiKey: env.OPENAI_API_KEY, endpoint: env.OPENAI_BASE_URL };
   if (env.NVIDIA_BASE_URL) config.nvidia = { apiKey: env.NVIDIA_API_KEY, endpoint: env.NVIDIA_BASE_URL };
   return Object.keys(config).length > 0 ? config : undefined;
 }
 
-async function* events(runtime: Runtime, taskId: string, signal: AbortSignal): AsyncGenerator<AgentEvent & Record<string, any>> {
+export async function* events(runtime: Runtime, taskId: string, signal: AbortSignal): AsyncGenerator<AgentEvent & Record<string, any>> {
   const res = await fetch(`${runtime.base}/v1/tasks/${taskId}/events`, { headers: { Authorization: `Bearer ${runtime.token}` }, signal });
   if (!res.ok || !res.body) throw new Error(`The task's event stream could not be opened (HTTP ${res.status}).`);
   const reader = res.body.getReader();
@@ -156,18 +158,26 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
       }
     }
 
+    // A fresh conversation, when asked: the earlier one is kept, and `comu sessions` lists it.
+    if (cmd.newConversation) {
+      const fresh = await runtime.request("/v1/sessions/new", "POST", { workspace: { rootPath: root } });
+      if (fresh.status !== 200) return fail(fresh.body?.message || `A new conversation could not be started (HTTP ${fresh.status}).`);
+    }
+
     const created = await runtime.request("/v1/tasks", "POST", {
       prompt,
       modelId: cmd.model,
       mode: cmd.mode,
       autonomy,
       workspace: { rootPath: root },
+      ...(cmd.sessionId ? { sessionId: cmd.sessionId } : {}),
       ...(cmd.maxSteps ? { limits: { maxSteps: cmd.maxSteps } } : {}),
       ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {}),
       ...(cmd.sandbox || cmd.sandboxNetwork ? { sandbox: { ...(cmd.sandbox ? { mode: cmd.sandbox } : {}), ...(cmd.sandboxNetwork ? { network: true } : {}) } } : {})
     });
     if (created.status !== 201) return fail(created.body?.message || `The task could not start (HTTP ${created.status}).`);
     const taskId: string = created.body.taskId;
+    const conversation: string | undefined = created.body.sessionId;
 
     renderer?.header([cmd.model, cmd.mode.toLowerCase(), autonomy === "ask" ? "ask before edits" : autonomy === "auto" ? "edit automatically" : "read only", root]);
     renderer?.prompt(prompt);
@@ -226,6 +236,7 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
         `${JSON.stringify({
           type: "comu.result",
           taskId,
+          ...(conversation ? { sessionId: conversation } : {}),
           status,
           verification: verification ?? null,
           finalText: terminal?.finalText ?? null,
@@ -251,7 +262,7 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
   }
 }
 
-async function respond(runtime: Runtime, taskId: string, interactionId: string, response: InteractionResponse) {
+export async function respond(runtime: Runtime, taskId: string, interactionId: string, response: InteractionResponse) {
   await runtime.request(`/v1/tasks/${taskId}/interactions/${interactionId}/respond`, "POST", { response });
 }
 
@@ -375,6 +386,82 @@ export async function modelsCommand(cmd: ModelsCommand, deps: CliDeps): Promise<
       sink.out(`${usable ? paint.green("●") : paint.dim("●")} ${paint.bold(p.displayName)}${paint.dim(why)}\n`);
       for (const m of p.models) sink.out(`    ${m.id}${m.name && m.name !== m.id ? paint.dim(`  ${m.name}`) : ""}\n`);
     }
+    return EXIT.ok;
+  } finally {
+    await runtime.close();
+  }
+}
+
+/** `comu commands`: the custom slash commands a message in this folder can run, and any left out. */
+export async function commandsCommand(cmd: CommandsCommand, deps: CliDeps): Promise<number> {
+  const { sink, paint } = deps;
+  const root = workspaceOf(deps, cmd.cwd);
+  if (!root) {
+    sink.err(`${paint.red("comu:")} ${cmd.cwd ?? deps.cwd} is not a folder.\n`);
+    return EXIT.usage;
+  }
+  const runtime = await startRuntime(deps);
+  try {
+    const res = await runtime.request("/v1/commands/list", "POST", { workspace: { rootPath: root } });
+    const commands: Array<{ name: string; description?: string; argumentHint?: string; source: string; file: string }> = res.body?.commands ?? [];
+    const problems: string[] = res.body?.problems ?? [];
+    if (cmd.json) {
+      sink.out(`${JSON.stringify({ commands, problems })}\n`);
+      return EXIT.ok;
+    }
+    if (commands.length === 0) sink.out("No custom commands here. Save a prompt as .comu/commands/<name>.md and run it as /<name>.\n");
+    for (const c of commands) {
+      sink.out(`${paint.bold(`/${c.name}`)}${c.argumentHint ? ` ${paint.dim(c.argumentHint)}` : ""}${c.description ? `  ${c.description}` : ""}\n    ${paint.dim(`${c.source === "project" ? "project" : "yours"} · ${c.file}`)}\n`);
+    }
+    for (const problem of problems) sink.err(`${paint.yellow("comu:")} ${problem}\n`);
+    return EXIT.ok;
+  } finally {
+    await runtime.close();
+  }
+}
+
+/**
+ * `comu sessions`: the folder's conversations, and starting or resuming one. The same
+ * conversations as the panel's history and an editor's thread list.
+ */
+export async function sessionsCommand(cmd: SessionsCommand, deps: CliDeps): Promise<number> {
+  const { sink, paint } = deps;
+  const root = workspaceOf(deps, cmd.cwd);
+  if (!root) {
+    sink.err(`${paint.red("comu:")} ${cmd.cwd ?? deps.cwd} is not a folder.\n`);
+    return EXIT.usage;
+  }
+  const runtime = await startRuntime(deps);
+  try {
+    const workspace = { rootPath: root };
+    if (cmd.action === "new" || cmd.action === "resume") {
+      const res =
+        cmd.action === "new"
+          ? await runtime.request("/v1/sessions/new", "POST", { workspace })
+          : await runtime.request("/v1/sessions/resume", "POST", { workspace, sessionId: cmd.sessionId });
+      if (res.status !== 200) {
+        sink.err(`${paint.red("comu:")} ${res.body?.message ?? `HTTP ${res.status}`}\n`);
+        return res.status === 404 ? EXIT.usage : EXIT.failed;
+      }
+      if (cmd.json) sink.out(`${JSON.stringify(res.body)}\n`);
+      else sink.out(cmd.action === "new" ? `Started a new conversation. The next message here starts from nothing.\n` : `Resumed ${res.body.sessionId} (${res.body.turns} message${res.body.turns === 1 ? "" : "s"}). The next message here continues it.\n`);
+      return EXIT.ok;
+    }
+    const res = await runtime.request("/v1/sessions/list", "POST", { workspace });
+    const conversations: Array<{ sessionId: string; title: string; updatedAt: string; turns: number; current: boolean }> = res.body?.conversations ?? [];
+    if (cmd.json) {
+      sink.out(`${JSON.stringify(conversations)}\n`);
+      return EXIT.ok;
+    }
+    if (conversations.length === 0) {
+      sink.out("No conversations in this folder yet.\n");
+      return EXIT.ok;
+    }
+    for (const c of conversations) {
+      const mark = c.current ? paint.signal("●") : paint.dim("○");
+      sink.out(`${mark} ${paint.bold(c.title)}\n    ${paint.dim(`${c.sessionId} · ${c.turns} message${c.turns === 1 ? "" : "s"} · ${c.updatedAt.slice(0, 16).replace("T", " ")}${c.current ? " · current" : ""}`)}\n`);
+    }
+    sink.out(paint.dim("\ncomu sessions resume <id> continues one; comu sessions new starts afresh.\n"));
     return EXIT.ok;
   } finally {
     await runtime.close();

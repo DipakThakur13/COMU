@@ -62,6 +62,19 @@ export class ReplicaPublisher {
         this.sendSnapshot();
     }
 
+    /**
+     * Shows another conversation: the thread empties, then holds the given turns (none for a new
+     * conversation). The connection is kept; nothing of the previous thread is.
+     */
+    public showConversation(turns: TurnView[]) {
+        this.coalescer.flushNow();
+        this.sequencer.forget(this.currentTaskId);
+        this.currentTaskId = 'idle';
+        const empty = { ...createInitialSessionState(this.state.autonomy), connection: this.state.connection };
+        this.state = turns.length > 0 ? restoreThread(empty, turns) : empty;
+        this.sendSnapshot();
+    }
+
     /** Puts turns rebuilt from the session file into a panel that has none yet. */
     public restoreThread(turns: TurnView[]) {
         const next = restoreThread(this.state, turns);

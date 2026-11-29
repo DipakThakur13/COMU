@@ -1,6 +1,6 @@
 import { AgentEvent, TaskAutonomy, TurnStartedEvent, TurnUndoneEvent } from "@comu/protocol";
 import { appendActivity, groupActivity } from "./group.js";
-import { categorizeToolName, describeFailure, diffMetric, eventKey, humanAgentState, liveToolLabel, normalizeEvent } from "./normalize.js";
+import { categorizeToolName, describeFailure, diffMetric, eventKey, humanAgentState, isBudgetStop, liveToolLabel, normalizeEvent } from "./normalize.js";
 import {
   ActivityEntry,
   ActivityItem,
@@ -511,6 +511,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.pendingApproval = undefined;
       next.pendingInteraction = undefined;
       if (next.status === "waiting_for_user") next.status = "running";
+      next.activity = settleInteraction(next.activity, e.interactionId, event.type === "interaction.expired" ? undefined : e.response);
       break;
 
     case "approval.decided":
@@ -528,6 +529,13 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       const folded = foldStreamingRequest(next, e.requestId);
       next.streaming = folded.streaming;
       next.activity = folded.activity;
+      // A reply that did not stream arrives whole, here: the same row a streamed one becomes. Not a
+      // worker's, which belongs to the worker. The final answer later merges into it, not beside it.
+      const unstreamed = typeof e.text === "string" ? e.text.trim() : "";
+      if (unstreamed && (e.channel ?? "main") === "main" && !e.subagentId) {
+        const reasoning = typeof e.reasoning === "string" && e.reasoning.trim() ? e.reasoning.trim() : undefined;
+        next.activity = capActivity(appendActivity(next.activity, messageItem(`msg-${e.requestId}`, unstreamed, e.timestamp, reasoning))).entries;
+      }
       break;
     }
 
@@ -551,7 +559,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.error = {
         code: e.payload?.code || (next.limit ? "LIMIT_REACHED" : "TASK_FAILED"),
         message: e.payload?.message || e.error || "Task failed",
-        hint: next.limit ? "Raise the limit or split the task." : undefined
+        hint: isBudgetStop(undefined, next.limit) ? "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes." : undefined
       };
       next.timing = { ...next.timing, endedAt: Date.parse(e.timestamp) || Date.now() };
       next.pendingApproval = undefined;
@@ -578,7 +586,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.error = {
         code: "LIMIT_REACHED",
         message: describeFailure({ code: "LIMIT_REACHED", message: "" }, e.limit) ?? `Limit reached: ${e.limit}`,
-        hint: "Raise the limit or split the task."
+        ...(isBudgetStop(undefined, e.limit) ? { hint: "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes." } : {})
       };
       break;
 
@@ -752,6 +760,32 @@ const TERMINAL_AGENT_STATES = new Set(["COMPLETED", "FAILED", "CANCELLED", "LIMI
 function cleanStatusMessage(message: string): string {
   const trimmed = message.replace(/\.{3}$/, "").trim();
   return trimmed || "Working";
+}
+
+/**
+ * The row a question or an approval left while it waited, once it is answered. An approval's row
+ * goes: approval.decided records the decision in its own row ("Approved: …"), and a row still
+ * saying "Waiting for your decision" beside it would be stale. A question's row stays, with the
+ * answer. One nobody answered in time says so.
+ */
+function settleInteraction(entries: ActivityEntry[], interactionId: unknown, response: { type?: string; value?: unknown } | undefined): ActivityEntry[] {
+  const waiting = (entry: ActivityEntry) =>
+    !isActivityGroup(entry) && entry.category === "APPROVAL" && entry.status === "pending" && (entry.details as { interactionId?: unknown } | undefined)?.interactionId === interactionId;
+  const out: ActivityEntry[] = [];
+  for (const entry of entries) {
+    if (!waiting(entry)) {
+      out.push(entry);
+      continue;
+    }
+    const item = entry as ActivityItem;
+    const isApproval = !!(item.details as { kind?: unknown } | undefined)?.kind;
+    if (!response) out.push({ ...item, status: "warning", shortDescription: "No answer in time" });
+    else if (!isApproval) {
+      const answer = typeof response.value === "string" && response.value.trim() ? response.value.trim() : undefined;
+      out.push({ ...item, status: "completed", shortDescription: answer ? `Answered: ${answer}` : "Answered without a choice" });
+    }
+  }
+  return out;
 }
 
 function withActivity(state: SessionState, item: ActivityItem): SessionState {

@@ -20,6 +20,19 @@ export const TASK_MODES: readonly TaskMode[] = ["AUTO", "CHAT", "ASK", "PLAN", "
 export type TaskAutonomy = "readonly" | "ask" | "auto";
 export const TASK_AUTONOMY_LEVELS: readonly TaskAutonomy[] = ["readonly", "ask", "auto"];
 
+let eventSequence = 0;
+
+/**
+ * An event id no other event from this process shares. A timestamp alone is not one: a turn emits
+ * several events in the same millisecond, and every reader that drops repeats (the panel's reducer
+ * does, since a reconnect replays history) would drop all but the first. `suffix` only makes the id
+ * easier to read in a log.
+ */
+export function newEventId(suffix?: string): string {
+  eventSequence = (eventSequence + 1) % Number.MAX_SAFE_INTEGER;
+  return `evt-${Date.now()}-${eventSequence.toString(36)}${suffix ? `-${suffix}` : ""}`;
+}
+
 export interface TaskRequest {
   taskId: string;
   prompt: string;
@@ -47,6 +60,25 @@ export interface TaskRequest {
     mode?: "auto" | "required" | "off";
     network?: boolean;
   };
+  /** The task's budget. Omitted means the runtime's defaults (30 steps, 5 minutes). */
+  limits?: Partial<Pick<AgentLimits, "maxSteps" | "maxToolCalls" | "maxExecutionTimeMs">>;
+  /**
+   * The conversation this message continues. If another is current in the folder, this one
+   * becomes current first (refused while a task runs there). Omitted: the current conversation.
+   */
+  sessionId?: string;
+}
+
+/**
+ * The budget for a task someone is watching, in the panel or the terminal: room to build
+ * something from an empty folder, where the runtime's defaults (30 steps, 5 minutes) stop a few
+ * files in. The person can stop it at any time; the limit only guards against a task that never
+ * ends. Tool calls scale with steps, since a step can make several.
+ */
+export function interactiveTaskLimits(maxSteps = 100, maxMinutes = 30): { maxSteps: number; maxToolCalls: number; maxExecutionTimeMs: number } {
+  const steps = Number.isInteger(maxSteps) && maxSteps >= 5 ? Math.min(maxSteps, 1000) : 100;
+  const minutes = Number.isFinite(maxMinutes) && maxMinutes >= 1 ? Math.min(maxMinutes, 120) : 30;
+  return { maxSteps: steps, maxToolCalls: Math.min(steps * 3, 5000), maxExecutionTimeMs: Math.round(minutes * 60_000) };
 }
 
 export type TraceEventType =
@@ -99,6 +131,17 @@ export interface ModelRequestSucceededEvent extends ModelRequestEventBase {
   /** Cost in USD when the model's profile carries a price. Absent means unknown, never zero. */
   costUsd?: number;
   model?: string;
+  /**
+   * The reply's text, present only when none of it streamed. A provider that answers in one piece
+   * emits no token deltas, and without this a reply between tool calls ("Now let me update the
+   * routes") reached no surface at all: only the task's final answer did.
+   */
+  text?: string;
+  /** The reply's reasoning, on the same terms as `text`. */
+  reasoning?: string;
+  /** With `text` or `reasoning`: the stream it belongs to, as on token deltas. A worker's reply is not the thread's. */
+  channel?: ModelStreamChannel;
+  subagentId?: string;
 }
 
 /**
@@ -345,6 +388,9 @@ export interface TaskFailedEvent extends AgentEventBase {
   payload?: {
     code: string;
     message: string;
+    /** With MODEL_UNAVAILABLE: the model its provider no longer serves, so a host stops offering it. */
+    providerId?: string;
+    modelId?: string;
   };
 }
 

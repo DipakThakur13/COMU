@@ -14,7 +14,7 @@ import { TerminalTool } from '@comu/terminal';
 import { GitStatusTool, GitDiffTool, GitCreateBranchTool, GitStageFilesTool, GitCommitTool, GitPushTool } from '@comu/git';
 import { RunTestsTool, RunBuildTool, RunLinterTool, RunTypecheckTool } from '@comu/validation';
 import { WebDocsTool } from '@comu/tool-web-docs';
-import { AgentOrchestrator, OrchestratorContext, InteractionManager, SubagentManager } from '@comu/agent-core';
+import { AgentOrchestrator, OrchestratorContext, InteractionManager, SubagentManager, expandCommand, findCommand, loadCustomCommands } from '@comu/agent-core';
 import { TaskPlanner } from '@comu/planning-engine';
 import { VerificationEngine } from '@comu/verification-engine';
 import { RepairEngine } from '@comu/repair-engine';
@@ -25,11 +25,26 @@ import {
   ModelProvider,
   OpenAICompatibleProvider,
   OllamaProvider,
-  ASTRA_CAPABILITY_PROFILE
+  ASTRA_CAPABILITY_PROFILE,
+  isModelUnavailable
 } from '@comu/model-core';
-import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS, newEventId } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
-import { appendTurn, buildTurnContext, defaultBaseDir, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
+import {
+  ConversationNotFoundError,
+  appendTurn,
+  buildTurnContext,
+  currentConversation,
+  defaultBaseDir,
+  listConversations,
+  loadSession,
+  recordCheckpoint,
+  recordUndo,
+  relativePath,
+  resumeConversation,
+  startNewConversation,
+  type TurnContext
+} from '@comu/session-store';
 import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
 import { DiagnosticsHub, type DiagnosticsHubOptions } from './diagnostics_hub.js';
 import { McpManager, type McpManagerOptions } from '@comu/tool-mcp';
@@ -53,6 +68,12 @@ export interface RuntimeServerOptions {
   approvalObserverGraceMs?: number;
   /** Where session files live. Defaults to the app data directory, beside the memory store. */
   sessionStoreDir?: string;
+  /**
+   * The home folder custom slash commands are read from (~/.config/comu/commands,
+   * ~/.claude/commands). Tests point it at a temporary folder, so this machine's own commands
+   * never reach them. Defaults to the user's home and environment.
+   */
+  commandsHome?: string;
   /** How long a task waits for the editor's diagnostics after a write. Test seam; see DiagnosticsHub. */
   diagnostics?: DiagnosticsHubOptions;
   /** MCP connection timeouts. Test seam; see McpManager. */
@@ -374,6 +395,30 @@ export function defaultProviderFactory(selection: ProviderSelection, providers: 
   throw new Error(`No provider serves model '${modelId}'.`);
 }
 
+/** NVIDIA's served-model list, kept briefly: the providers list is asked for often. */
+let nvidiaServedCache: { key: string; at: number; ids: Set<string> | undefined } | undefined;
+const NVIDIA_SERVED_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * The catalogue's NVIDIA models that can still be used: not one a task found retired (410 Gone)
+ * in this process, and, when NVIDIA's own list of served models can be had, only ones on it.
+ * Without a key, or when the list cannot be fetched, the catalogue less the retired ones.
+ */
+async function nvidiaModelsServed(hasKey: boolean, configured?: { apiKey?: string; endpoint?: string }) {
+  const usable = NvidiaModelCatalog.list().filter(m => !isModelUnavailable('nvidia', m.id));
+  const key = configured?.apiKey || process.env.NVIDIA_API_KEY;
+  if (!hasKey || !key) return usable;
+  const endpoint = configured?.endpoint || NvidiaProvider.DEFAULT_ENDPOINT;
+  const cacheKey = `${endpoint}\u0000${key.slice(-6)}`;
+  if (!nvidiaServedCache || nvidiaServedCache.key !== cacheKey || Date.now() - nvidiaServedCache.at > NVIDIA_SERVED_TTL_MS) {
+    nvidiaServedCache = { key: cacheKey, at: Date.now(), ids: await NvidiaProvider.listServedModels(key, endpoint) };
+  }
+  const served = nvidiaServedCache.ids;
+  // A list that names none of the catalogue is a different endpoint's, not news of retirement.
+  if (!served || !usable.some(m => served.has(m.id))) return usable;
+  return usable.filter(m => served.has(m.id));
+}
+
 /** What the runtime accepts as a model id, for a refusal that tells the caller what to send instead. */
 function describeAcceptedModels(): string {
   const nvidia = NvidiaModelCatalog.list().map(m => m.id).join(', ');
@@ -520,6 +565,14 @@ app.locals.mcp = mcp;
 /** The workspace each task runs in, so an undo can refuse while a task there may still write. */
 const taskWorkspaces = new Map<string, string>();
 
+/** The custom slash commands a task in this workspace can run: the project's, then the person's. */
+const commandsFor = (workspaceRoot: string) =>
+  loadCustomCommands(options.commandsHome ? { workspaceRoot, home: options.commandsHome, env: {} } : { workspaceRoot });
+
+/** A task in this workspace has not finished: it may still write files and record its turn. */
+const workspaceBusy = (workspaceRoot: string): boolean =>
+  [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
+
 /**
  * The context a new turn in this workspace is built from. A session that cannot be read never
  * stops the task: it runs as a first turn, and the reason is logged.
@@ -610,8 +663,9 @@ app.get('/v1/config/providers', asyncRoute(async (req, res) => {
       isLocal: false,
       status: hasNvidiaKey ? 'CONNECTED' : 'NOT_CONFIGURED',
       environmentDetected: envNvidia,
-      // The catalogue the provider validates against, so every id listed here is one a task accepts.
-      models: NvidiaModelCatalog.list().map(m => ({ id: m.id, name: m.displayName })),
+      // The catalogue the provider validates against, so every id listed here is one a task accepts,
+      // less any model NVIDIA no longer serves.
+      models: (await nvidiaModelsServed(hasNvidiaKey, runtimeConfig.providers?.['nvidia'])).map(m => ({ id: m.id, name: m.displayName })),
       description: 'High performance cloud inference powered by NVIDIA Nemotron'
     },
     {
@@ -772,6 +826,15 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     });
   }
 
+  // A model the provider already said it no longer serves would only fail the same way again.
+  if (!options.providerFactory && selection.providerId !== 'unknown' && isModelUnavailable(selection.providerId, modelId)) {
+    return res.status(400).json({
+      error: 'MODEL_UNAVAILABLE',
+      code: 'MODEL_UNAVAILABLE',
+      message: `${modelId} is no longer served by its provider. Choose another model.`
+    });
+  }
+
   // Task-Start Guard: verify provider credential exists before task launch
   if (selection.providerId === 'nvidia') {
     const hasNvidia = !!(runtimeConfig.providers?.['nvidia']?.apiKey || process.env.NVIDIA_API_KEY);
@@ -849,6 +912,18 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     mode = requested as TaskMode;
   }
 
+  // A custom slash command (`/review src/a.ts`): the model gets its prompt, expanded. The thread
+  // and the conversation keep what was typed, and a command's own mode applies when none was chosen.
+  const typedPrompt: string = taskReq.description || taskReq.prompt || "";
+  let modelPrompt = typedPrompt;
+  if (typedPrompt.trimStart().startsWith('/')) {
+    const invoked = findCommand(commandsFor(workspaceRoot), typedPrompt);
+    if (invoked) {
+      modelPrompt = expandCommand(invoked.command, invoked.args);
+      if (mode === 'AUTO' && invoked.command.mode) mode = invoked.command.mode;
+    }
+  }
+
   // Autonomy Guard: readonly | ask | auto, defaulting to ask.
   let autonomy: TaskAutonomy = 'ask';
   if (taskReq.autonomy !== undefined && taskReq.autonomy !== null) {
@@ -887,6 +962,38 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'INVALID_SANDBOX', code: 'INVALID_SANDBOX', message: sandboxResolution.message });
   }
 
+  // Conversation: the one the caller continues, made current again if another one is; else the
+  // current one. Its id is reported back, so a surface knows which conversation it is showing.
+  let conversationId: string | undefined;
+  const store = { baseDir: options.sessionStoreDir };
+  if (typeof taskReq.sessionId === 'string' && taskReq.sessionId.trim()) {
+    const wanted = taskReq.sessionId.trim();
+    try {
+      if (currentConversation(workspaceRoot, store).sessionId !== wanted) {
+        if (workspaceBusy(workspaceRoot)) {
+          return res.status(409).json({
+            error: 'CONVERSATION_BUSY',
+            code: 'CONVERSATION_BUSY',
+            message: 'A task is running in another conversation in this folder. Let it finish or stop it first.'
+          });
+        }
+        resumeConversation(workspaceRoot, wanted, store);
+      }
+      conversationId = wanted;
+    } catch (e: any) {
+      if (e instanceof ConversationNotFoundError) {
+        return res.status(404).json({ error: 'CONVERSATION_NOT_FOUND', code: 'CONVERSATION_NOT_FOUND', message: e.message });
+      }
+      console.error(`The conversation for ${workspaceRoot} could not be prepared; this turn runs in the current one: ${e?.message || e}`);
+    }
+  } else {
+    try {
+      conversationId = currentConversation(workspaceRoot, store).sessionId;
+    } catch (e: any) {
+      console.error(`The session for ${workspaceRoot} could not be read: ${e?.message || e}`);
+    }
+  }
+
   const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 
   const controller = new AbortController();
@@ -894,7 +1001,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
   taskWorkspaces.set(taskId, workspaceRoot);
 
   // The resolved budget is reported back, so a caller that measures a run knows what it ran under.
-  res.status(201).json({ taskId, workspaceRoot, limits: taskLimits });
+  res.status(201).json({ taskId, workspaceRoot, limits: taskLimits, ...(conversationId ? { sessionId: conversationId } : {}) });
 
   const emit = (event: AgentEvent) => {
     eventStore.append(event);
@@ -951,11 +1058,11 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     } as AgentEvent);
   };
 
-  const userPrompt = taskReq.description || taskReq.prompt || "";
+  const userPrompt = typedPrompt;
   const turnStartedAt = new Date().toISOString();
 
   // The thread's boundary, first in the task's stream: a new turn, and what the user said to open it.
-  emit({ type: 'turn.started', eventId: `evt-${Date.now()}-turn`, taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
+  emit({ type: 'turn.started', eventId: newEventId("turn"), taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
 
   /*
    * The turn, recorded in the workspace's session after the task has ended, however it ended.
@@ -1019,7 +1126,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
         // The orchestrator builds the task's instructions from its contract and the tools it is
         // offered (agent-core system_prompt.ts). This is only for anything a host wants to add.
         systemPrompt: "",
-        userPrompt,
+        userPrompt: modelPrompt,
         // The session this turn continues. Undefined on a workspace's first turn, which is then built
         // exactly as a single task always was.
         session: sessionContextFor(workspaceRoot),
@@ -1093,7 +1200,7 @@ app.post('/v1/tasks/:id/cancel', (req, res) => {
 
     const cancelEvt = {
       type: "task.cancelled",
-      eventId: `evt-${Date.now()}`,
+      eventId: newEventId(),
       taskId,
       timestamp: new Date().toISOString()
     };
@@ -1311,6 +1418,65 @@ app.delete('/v1/workspace/memory/:id', asyncRoute(async (req, res) => {
  * changes left to undo. dryRun answers what would happen and changes nothing. All or nothing: a turn
  * with any file that cannot be proven restorable is refused whole, with each file's reason.
  */
+/**
+ * A folder's conversations: list them, start a new one, go back to an earlier one. The current
+ * conversation is the one the next task continues, with its history; the others are kept as they
+ * were. Starting or resuming waits for the folder's running task, which records its turn into
+ * the current conversation when it ends.
+ */
+const conversationRoute = (handler: (workspaceRoot: string, body: any, res: any) => unknown) => (req: any, res: any) => {
+  const workspace = resolveWorkspaceRoot(req.body?.workspace);
+  if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+  try {
+    return handler(workspace.rootPath, req.body ?? {}, res);
+  } catch (e: any) {
+    if (e instanceof ConversationNotFoundError) return res.status(404).json({ ok: false, code: 'CONVERSATION_NOT_FOUND', message: e.message });
+    return res.status(500).json({ ok: false, code: 'SESSION_UNREADABLE', message: `The conversations could not be read: ${e?.message || e}` });
+  }
+};
+const busyResponse = (res: any) =>
+  res.status(409).json({ ok: false, code: 'TASK_RUNNING', message: 'A task is running in this folder. Let it finish or stop it first.' });
+
+/** The custom slash commands for a folder, for a surface to list and suggest. */
+app.post('/v1/commands/list', (req, res) => {
+  const workspace = resolveWorkspaceRoot(req.body?.workspace);
+  if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+  const set = commandsFor(workspace.rootPath);
+  return res.json({
+    ok: true,
+    commands: set.commands.map(c => ({
+      name: c.name,
+      ...(c.description ? { description: c.description } : {}),
+      ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}),
+      ...(c.mode ? { mode: c.mode } : {}),
+      source: c.source,
+      file: c.file
+    })),
+    problems: set.problems
+  });
+});
+
+app.post('/v1/sessions/list', conversationRoute((root, _body, res) => {
+  const store = { baseDir: options.sessionStoreDir, readOnly: true };
+  return res.json({ ok: true, conversations: listConversations(root, store) });
+}));
+
+app.post('/v1/sessions/new', conversationRoute((root, _body, res) => {
+  if (workspaceBusy(root)) return busyResponse(res);
+  const fresh = startNewConversation(root, { baseDir: options.sessionStoreDir });
+  return res.json({ ok: true, sessionId: fresh.sessionId });
+}));
+
+app.post('/v1/sessions/resume', conversationRoute((root, body, res) => {
+  if (typeof body.sessionId !== 'string' || !body.sessionId) {
+    return res.status(400).json({ ok: false, code: 'SESSION_ID_REQUIRED', message: 'Name the conversation to resume (sessionId).' });
+  }
+  const current = currentConversation(root, { baseDir: options.sessionStoreDir });
+  if (current.sessionId !== body.sessionId && workspaceBusy(root)) return busyResponse(res);
+  const resumed = resumeConversation(root, body.sessionId, { baseDir: options.sessionStoreDir });
+  return res.json({ ok: true, sessionId: resumed.sessionId, turns: resumed.turns.length });
+}));
+
 app.post('/v1/session/undo', (req, res) => {
   const body = req.body || {};
   const workspace = resolveWorkspaceRoot(body.workspace);
@@ -1321,8 +1487,7 @@ app.post('/v1/session/undo', (req, res) => {
   const taskId = typeof body.taskId === 'string' && body.taskId.trim() ? body.taskId.trim() : undefined;
 
   // A running task may be about to write any of the files, and would record its turn over ours.
-  const running = [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
-  if (running) {
+  if (workspaceBusy(workspaceRoot)) {
     return res.status(409).json({
       ok: false,
       code: 'TASK_RUNNING',

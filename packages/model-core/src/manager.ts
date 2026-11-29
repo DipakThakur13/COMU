@@ -220,7 +220,20 @@ export class ModelRequestManager {
         const response = await Promise.race([generatePromise, timeoutPromise]);
 
         const latencyMs = Date.now() - attemptStartTime;
+        // What did not stream is carried here instead, once, so a reply is shown however it came.
+        const unstreamed = {
+          text: !deltaCounters.get("text") && typeof response.text === "string" && response.text.trim() ? response.text : undefined,
+          reasoning: !deltaCounters.get("reasoning") && typeof response.thinking === "string" && response.thinking.trim() ? response.thinking : undefined
+        };
         this.onEvent({
+          ...(unstreamed.text || unstreamed.reasoning
+            ? {
+                ...(unstreamed.text ? { text: unstreamed.text } : {}),
+                ...(unstreamed.reasoning ? { reasoning: unstreamed.reasoning } : {}),
+                channel: this.config.streamChannel,
+                ...(this.config.subagentId ? { subagentId: this.config.subagentId } : {})
+              }
+            : {}),
           type: "model_request.succeeded",
           eventId: `evt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           taskId,

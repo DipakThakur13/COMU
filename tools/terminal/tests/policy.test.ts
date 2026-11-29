@@ -70,3 +70,31 @@ describe('CommandPolicy', () => {
     expect(decision.category).to.equal('NETWORK');
   });
 });
+
+describe('CommandPolicy: refusals that say what to do instead', () => {
+  const policy = new CommandPolicy();
+  const plan = (executable: string, ...args: string[]): CommandPlan => ({ executable, args, cwd: '/tmp', source: 'AGENT' });
+
+  it('allows npx, which npm exec already allowed, and python under its other names', () => {
+    for (const p of [plan('npx', 'tsc', '--init'), plan('npx.cmd', 'prisma', 'generate'), plan('python3', 'manage.py', 'test'), plan('py', '-m', 'pytest')]) {
+      expect(policy.evaluate(p).decision).to.equal('ALLOW');
+    }
+  });
+
+  it('still refuses inline code through them', () => {
+    for (const p of [plan('npx', '-c', 'echo hi'), plan('npm', 'exec', '--call', 'x'), plan('py', '-c', 'print(1)'), plan('python3', '-c', 'import os')]) {
+      expect(policy.evaluate(p).decision).to.equal('DENY');
+    }
+  });
+
+  it('points mkdir, ls, cat and grep at the tool that does the job', () => {
+    expect(policy.evaluate(plan('mkdir', '-p', 'src/models')).reason).to.match(/write_file and create_file create any missing folders/);
+    expect(policy.evaluate(plan('ls', 'src')).reason).to.match(/list_directory/);
+    expect(policy.evaluate(plan('cat', 'a.ts')).reason).to.match(/read_file/);
+    expect(policy.evaluate(plan('grep', 'x')).reason).to.match(/search_text/);
+  });
+
+  it('lists what is allowed for anything else it refuses', () => {
+    expect(policy.evaluate(plan('docker', 'ps')).reason).to.match(/not on the allowed development tools list\. Commands allowed: node, npm, npx, pnpm/);
+  });
+});

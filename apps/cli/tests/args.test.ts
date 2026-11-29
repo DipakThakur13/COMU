@@ -53,6 +53,44 @@ describe("comu's arguments", () => {
     expect(parseArgs(["models", "--json"])).toEqual({ command: "models", json: true });
   });
 
+  it("opens the full-screen session for comu alone in a terminal, with run's options", () => {
+    expect(parseArgs([], {}, true)).toEqual({ command: "tui", model: undefined, mode: "AUTO", cwd: undefined });
+    expect(parseArgs(["-m", "ollama:qwen3-coder", "--autonomy", "auto", "--sandbox-network"], {}, true)).toMatchObject({
+      command: "tui",
+      model: "ollama:qwen3-coder",
+      autonomy: "auto",
+      sandboxNetwork: true
+    });
+    expect(parseArgs(["tui", "--mode", "plan"], { COMU_MODEL: "gpt-4o" })).toMatchObject({ command: "tui", mode: "PLAN", model: "gpt-4o" });
+    // Help and version still answer in a terminal; a prompt belongs in the session, or in run.
+    expect(parseArgs(["--help"], {}, true)).toEqual({ command: "help", topic: undefined });
+    expect(parseArgs(["--version"], {}, true)).toEqual({ command: "version" });
+    expect(() => parseArgs(["tui", "fix", "it"])).toThrow(/takes no prompt/);
+    expect(() => parseArgs(["tui", "--json"])).toThrow(/Unknown option --json/);
+  });
+
+  it("reads comu acp, which leaves the folder, mode and autonomy to the editor", () => {
+    expect(parseArgs(["acp", "-m", "ollama:qwen3-coder", "--sandbox-network"], {}, true)).toEqual({ command: "acp", model: "ollama:qwen3-coder", sandboxNetwork: true });
+    expect(parseArgs(["acp"], { COMU_MODEL: "gpt-4o" })).toEqual({ command: "acp", model: "gpt-4o" });
+    expect(() => parseArgs(["acp", "--cwd", "x"])).toThrow(/Unknown option --cwd for "comu acp"/);
+    expect(() => parseArgs(["acp", "fix it"])).toThrow(/takes no arguments/);
+  });
+
+  it("reads conversations: run --new or --session, and comu sessions", () => {
+    expect(parseArgs(["run", "--new", "hi"])).toMatchObject({ command: "run", newConversation: true, prompt: "hi" });
+    expect(parseArgs(["run", "--session", "session-1-ab", "hi"])).toMatchObject({ command: "run", sessionId: "session-1-ab" });
+    expect(() => parseArgs(["run", "--new", "--session", "session-1-ab", "hi"])).toThrow(/choose one of them/);
+    expect(parseArgs(["sessions"])).toEqual({ command: "sessions", action: "list", cwd: undefined, json: false });
+    expect(parseArgs(["sessions", "resume", "session-1-ab", "--json"])).toMatchObject({ action: "resume", sessionId: "session-1-ab", json: true });
+    expect(() => parseArgs(["sessions", "resume"])).toThrow(/needs the id/);
+    expect(() => parseArgs(["sessions", "delete", "x"])).toThrow(/takes list, new, or resume/);
+  });
+
+  it("reads comu commands", () => {
+    expect(parseArgs(["commands", "--json"])).toEqual({ command: "commands", cwd: undefined, json: true });
+    expect(() => parseArgs(["commands", "review"])).toThrow(/takes no arguments/);
+  });
+
   it("answers help and version", () => {
     expect(parseArgs([])).toEqual({ command: "help", topic: undefined });
     expect(parseArgs(["help", "run"])).toEqual({ command: "help", topic: "run" });

@@ -50,9 +50,19 @@ export interface StoreState {
   toggleExpanded: (id: string) => void;
   setShowElided: (show: boolean) => void;
   submit: () => void;
+  /** Sends the prompt box's text as the answer to the question the task is waiting on. */
+  answerFromComposer: () => void;
   cancel: () => void;
   /** Asks the host to rewind the code to before a turn. The host confirms with the person first. */
   undoTurn: (taskId: string) => void;
+  /** The project's and the person's slash commands, as the host last reported them. */
+  commands: Array<{ name: string; description?: string; argumentHint?: string; source: "project" | "user" }>;
+  /** Asks the host for the commands again, as "/" is typed. */
+  requestCommands: () => void;
+  /** A new conversation in the folder; the host empties the panel when it has started. */
+  newConversation: () => void;
+  /** Asks the host for the list of earlier conversations, to resume one. */
+  resumeConversation: () => void;
   respondInteraction: (response: InteractionResponse) => void;
   saveProviderKey: (providerId: string, key: string, endpoint?: string) => void;
   removeProviderKey: (providerId: string) => void;
@@ -113,6 +123,10 @@ export const useStore = create<StoreState>((set, get) => ({
 
       case "providers_update":
         set({ providers: message.providers });
+        break;
+
+      case "commands_update":
+        set({ commands: message.commands });
         break;
 
       case "provider_test_result":
@@ -187,6 +201,14 @@ export const useStore = create<StoreState>((set, get) => ({
   submit: () => {
     const { ui, post } = get();
     const prompt = ui.composer.text.trim();
+    // The panel's own commands are actions, never a message to the model.
+    const own = /^\/(clear|new|resume|undo)$/i.exec(prompt)?.[1]?.toLowerCase();
+    if (own) {
+      if (own === "undo") post({ type: "undo_turn" });
+      else post({ type: own === "resume" ? "resume_conversation" : "new_conversation" });
+      set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
+      return;
+    }
     if (!prompt || !ui.composer.modelId) return;
     post({
       type: "submit_prompt",
@@ -198,6 +220,14 @@ export const useStore = create<StoreState>((set, get) => ({
     set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
   },
 
+  answerFromComposer: () => {
+    const { ui, session } = get();
+    const value = ui.composer.text.trim();
+    if (!value || !session.pendingInteraction || session.pendingInteraction.type === "APPROVAL") return;
+    get().respondInteraction({ type: "INPUT", value });
+    set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
+  },
+
   cancel: () => {
     get().post({ type: "cancel_task" });
     set(state => ({ session: { ...state.session, status: "cancelling" } }));
@@ -205,6 +235,20 @@ export const useStore = create<StoreState>((set, get) => ({
 
   undoTurn: taskId => {
     get().post({ type: "undo_turn", taskId });
+  },
+
+  commands: [],
+
+  requestCommands: () => {
+    get().post({ type: "request_commands" });
+  },
+
+  newConversation: () => {
+    get().post({ type: "new_conversation" });
+  },
+
+  resumeConversation: () => {
+    get().post({ type: "resume_conversation" });
   },
 
   respondInteraction: response => {

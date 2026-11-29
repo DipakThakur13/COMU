@@ -216,7 +216,7 @@ function readOwner(file: string): string | undefined {
  * mode is what protects it. On Windows the mode bits only toggle read-only; the protection there
  * is the per-user ACL on the app data directory the file lives in.
  */
-function writeSession(file: string, session: Session): void {
+export function writeSession(file: string, session: Session): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(temp, `${JSON.stringify(session, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });

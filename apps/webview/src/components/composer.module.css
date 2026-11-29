@@ -145,3 +145,55 @@
 .box .stop:hover:not(:disabled) {
   background: var(--comu-text-muted);
 }
+
+/*
+ * Slash commands, as a name is typed: a list above the input, inside the box, the highlighted one
+ * marked like a selected row. Tab completes, Enter completes a partial name, Esc closes.
+ */
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  margin: 4px 4px 0;
+  padding: 2px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--comu-border);
+  list-style: none;
+}
+
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: var(--comu-radius-sm);
+  cursor: pointer;
+  font-size: var(--comu-text-sm);
+}
+
+.suggestion[aria-selected="true"],
+.suggestion:hover {
+  background: var(--comu-selected);
+}
+
+.suggestionName {
+  font-family: var(--comu-font-mono);
+  color: var(--comu-text);
+}
+
+.suggestionHint {
+  font-family: var(--comu-font-mono);
+  color: var(--comu-text-muted);
+}
+
+.suggestionText {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
+}

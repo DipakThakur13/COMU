@@ -49,8 +49,14 @@ describe("EditFileTool with the matcher", () => {
     expect(await fs.readFile(path.join(root, "b.ts"), "utf8")).toBe("one\ntwo\n");
   });
 
-  it("rejects an empty edit list", async () => {
+  it("rejects an empty edit list, saying what it needs", async () => {
     await fs.writeFile(path.join(root, "c.ts"), "x\n");
-    await expect(EditFileTool.execute({ path: "c.ts", edits: [] }, ctx)).rejects.toThrow(/edits is empty/);
+    await expect(EditFileTool.execute({ path: "c.ts", edits: [] }, ctx)).rejects.toThrow(/needs "edits": a list of \{"oldText", "newText"\}, and got an empty list/);
+  });
+
+  it("applies an edit sent the way other agents' tools taught the model", async () => {
+    await fs.writeFile(path.join(root, "d.ts"), "app.listen(3000);\n");
+    await EditFileTool.execute({ path: "d.ts", old_string: "app.listen(3000);", new_string: "app.use(routes);\napp.listen(3000);" }, ctx);
+    expect(await fs.readFile(path.join(root, "d.ts"), "utf8")).toBe("app.use(routes);\napp.listen(3000);\n");
   });
 });

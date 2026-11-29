@@ -121,6 +121,35 @@ describe("ModelRequestManager delta and usage events", () => {
     expect(ok.costUsd).toBeUndefined();
   });
 
+  it("carries a reply that did not stream on its success event, once, and nothing that did", async () => {
+    const whole: ModelProvider = {
+      id: "whole",
+      name: "Whole",
+      getCapabilities: () => ({ toolCalling: true, streaming: false, reasoning: true, vision: false, structuredOutput: true, maxContextTokens: 1000 }),
+      generate: async () => ({ text: "Now let me update the routes.", thinking: "The index needs the order routes." })
+    };
+    const events: any[] = [];
+    await new ModelRequestManager(whole, e => events.push(e)).execute("t1", "r1", { prompt: "hi" });
+    expect(events.filter(e => e.type === "model.token_delta")).toEqual([]);
+    expect(events.find(e => e.type === "model_request.succeeded")).toMatchObject({
+      text: "Now let me update the routes.",
+      reasoning: "The index needs the order routes.",
+      channel: "main"
+    });
+
+    // Streamed: the deltas carried it, and the success event does not repeat it.
+    const streamed: any[] = [];
+    await new ModelRequestManager(new DeltaModel([{ kind: "text", text: "streamed" }]), e => streamed.push(e)).execute("t1", "r1", { prompt: "hi" });
+    const ok = streamed.find(e => e.type === "model_request.succeeded");
+    expect(ok.text).toBeUndefined();
+    expect(ok.channel).toBeUndefined();
+
+    // A worker's says whose it is.
+    const worker: any[] = [];
+    await new ModelRequestManager(whole, e => worker.push(e), { streamChannel: "subagent", subagentId: "sub-3" }).execute("t1", "sub-3", { prompt: "hi" });
+    expect(worker.find(e => e.type === "model_request.succeeded")).toMatchObject({ channel: "subagent", subagentId: "sub-3" });
+  });
+
   it("tags deltas with a subagent channel when configured", async () => {
     const events: any[] = [];
     const manager = new ModelRequestManager(

@@ -88,7 +88,8 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
         level: "outcome",
         status: "pending",
         title: approval ? approval.summary : interaction.title || "Input required",
-        shortDescription: approval ? "Waiting for your decision" : interaction.message,
+        // The card above the thread shows the question; its row only marks the wait.
+        shortDescription: approval ? "Waiting for your decision" : "Waiting for your answer",
         timestamp,
         details: { interactionId: event.interactionId, kind: approval?.kind }
       };
@@ -321,6 +322,21 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
       };
 
     case "task.failed":
+      // A budget ran out: nothing went wrong, and the work so far is on disk. It says which budget
+      // and how to carry on, instead of "Task failed · execution limit reached".
+      if (isBudgetStop(event.payload?.code, context.limit)) {
+        const which = describeFailure({ code: "LIMIT_REACHED", message: "" }, context.limit);
+        return {
+          id,
+          category: "SYSTEM_EVENT",
+          level: "outcome",
+          status: "warning",
+          title: "Stopped at its limit",
+          shortDescription: `${which}. Say “continue” to carry on`,
+          timestamp,
+          details: { code: "LIMIT_REACHED", ...(context.limit ? { limit: context.limit } : {}) }
+        };
+      }
       return {
         id,
         category: "SYSTEM_EVENT",
@@ -380,9 +396,9 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
       toolCategory: category,
       level: "substance",
       status: "failed",
-      title: target ? `${failedVerb(category, tool)} ${shortenPath(target)}` : `${failedVerb(category, tool)}`,
+      title: target ? `${failedVerb(category, tool)} ${subjectOf(category, target)}` : `${failedVerb(category, tool)}`,
       verb: failedVerb(category, tool),
-      ...(target ? { subject: shortenPath(target) } : {}),
+      ...(target ? { subject: subjectOf(category, target) } : {}),
       shortDescription: error,
       timestamp,
       details: { tool, target }
@@ -473,8 +489,16 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         title: commandLine,
         verb: "Ran",
         subject: commandLine,
-        // A command that left the sandbox says so: it ran with the user's files and network.
-        metric: [exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}` : undefined, result?.outsideSandbox ? "outside the sandbox" : undefined].filter(Boolean).join(" · ") || undefined,
+        // A failed command says why, in the last line it printed: "exit 1" alone sent the model,
+        // and the person, back to run it again. A command that left the sandbox says so: it ran
+        // with the user's files and network.
+        metric:
+          [
+            exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}${failureLine(result) ? `: ${failureLine(result)}` : ""}` : undefined,
+            result?.outsideSandbox ? "outside the sandbox" : undefined
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined,
         timestamp,
         durationMs: typeof result?.durationMs === "number" ? result.durationMs : undefined,
         details: { tool, stdout: result?.stdout, stderr: result?.stderr, exitCode }
@@ -515,7 +539,9 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
 /** Stable identity for dedupe. Falls back to the type and timestamp when the backend omits an id. */
 export function eventKey(event: any): string {
   const task = event.taskId || "task";
-  const id = event.eventId || `${event.type}-${event.timestamp || ""}`;
+  // The type too: a replayed event is the same event of the same type, while two events that
+  // share an id from a runtime that minted it from the clock alone are not the same event.
+  const id = event.eventId ? `${event.eventId}:${event.type}` : `${event.type}-${event.timestamp || ""}`;
   return `${task}:${id}`;
 }
 
@@ -637,6 +663,18 @@ const LIMIT_WORDS: Record<string, string> = {
   duplicateRepairStrategy: "the same repair was tried twice"
 };
 
+/** The budgets a task can run out of. Running out of one is a stop the person can continue. */
+const BUDGETS = new Set(["maxSteps", "maxExecutionTimeMs", "maxToolCalls", "maxIterations"]);
+
+/**
+ * Whether a failure is a budget running out rather than something going wrong. A repair tried
+ * twice with the same result is recorded as a limit too, but continuing would only try it again.
+ */
+export function isBudgetStop(code: string | undefined, limit: string | undefined): boolean {
+  if (limit) return BUDGETS.has(limit);
+  return code === "LIMIT_REACHED";
+}
+
 const FAILURE_WORDS: Record<string, string> = {
   LIMIT_REACHED: "execution limit reached",
   DUPLICATE_REPAIR_STRATEGY: "the same repair was tried twice with the same result",
@@ -660,6 +698,15 @@ export function describeFailure(error: Pick<ErrorView, "code" | "message"> | und
 export function diffMetric(additions?: number, deletions?: number): string | undefined {
   if (typeof additions !== "number" && typeof deletions !== "number") return undefined;
   return `+${additions ?? 0} −${deletions ?? 0}`;
+}
+
+/**
+ * What a row is about, as it should read: a file by its last two parts, but a command line or a
+ * search as written. "mkdir -p src/models src/routes src/utils" through the path shortener read
+ * ".../routes src/utils".
+ */
+function subjectOf(category: ToolCategory, target: string): string {
+  return category === "Terminal" || category === "Search" ? target : shortenPath(target);
 }
 
 export function shortenPath(target: string): string {
@@ -711,6 +758,21 @@ function entryCount(result: unknown): number | undefined {
   if (Array.isArray(result)) return result.length;
   if (result && typeof result === "object" && Array.isArray((result as any).entries)) {
     return (result as any).entries.length;
+  }
+  return undefined;
+}
+
+/** The last thing a failed command said: its last line of errors, or else of output. */
+function failureLine(result: any): string | undefined {
+  for (const stream of [result?.stderr, result?.stdout]) {
+    if (typeof stream !== "string") continue;
+    const line = stream
+      .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean)
+      .pop();
+    if (line) return line.length > 160 ? `${line.slice(0, 157)}…` : line;
   }
   return undefined;
 }

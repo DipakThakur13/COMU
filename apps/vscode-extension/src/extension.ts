@@ -108,6 +108,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
       vscode.commands.registerCommand('comu.undoLastTurn', async () => {
           await chatProvider.undoTurn();
+      }),
+      vscode.commands.registerCommand('comu.newConversation', async () => {
+          await chatProvider.newConversation();
+      }),
+      vscode.commands.registerCommand('comu.resumeConversation', async () => {
+          await chatProvider.resumeConversation();
       })
   );
 

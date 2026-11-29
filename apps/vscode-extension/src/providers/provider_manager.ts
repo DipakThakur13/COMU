@@ -20,6 +20,37 @@ export interface ProviderSettingsReader {
 export class ProviderManager {
     constructor(private readonly settings: ProviderSettingsReader = { get: () => undefined }) {}
 
+    /** Models a provider said it no longer serves (a task failed with MODEL_UNAVAILABLE). */
+    private readonly unavailable = new Map<string, Set<string>>();
+    /** NVIDIA's own list of the models it serves, fetched with the key, kept briefly. */
+    private nvidiaServed?: { key: string; at: number; ids: Set<string> | undefined };
+    private static readonly NVIDIA_SERVED_TTL_MS = 10 * 60 * 1000;
+
+    /** Stops offering a model its provider has retired, from the next providers update on. */
+    public markModelUnavailable(providerId: string, modelId: string): void {
+        if (!this.unavailable.has(providerId)) this.unavailable.set(providerId, new Set());
+        this.unavailable.get(providerId)!.add(modelId);
+        this.cachedProvidersState = null;
+    }
+
+    /**
+     * The models to offer for a provider: not one it retired, and for NVIDIA, when its list of served
+     * models can be had, only ones on it. NVIDIA retires models on its own schedule and a retired one
+     * answers 410 Gone. A list that names none of ours is another endpoint's, and is not used.
+     */
+    private async offeredModels(providerId: string, models: ProviderModel[], key: string | undefined, endpoint: string | undefined): Promise<ProviderModel[]> {
+        const retired = this.unavailable.get(providerId);
+        const usable = retired ? models.filter(m => !retired.has(m.id)) : models;
+        if (providerId !== 'nvidia' || !key) return usable;
+        const cacheKey = `${endpoint}\u0000${key.slice(-6)}`;
+        if (!this.nvidiaServed || this.nvidiaServed.key !== cacheKey || Date.now() - this.nvidiaServed.at > ProviderManager.NVIDIA_SERVED_TTL_MS) {
+            this.nvidiaServed = { key: cacheKey, at: Date.now(), ids: await NvidiaProvider.listServedModels(key, endpoint) };
+        }
+        const served = this.nvidiaServed.ids;
+        if (!served || !usable.some(m => served.has(m.id))) return usable;
+        return usable.filter(m => served.has(m.id));
+    }
+
     private static readonly REGISTERED_PROVIDERS: ProviderDefinition[] = [
         {
             id: 'nvidia',
@@ -183,18 +214,20 @@ export class ProviderManager {
 
                 const status = this.statusFor(p.id, hasCredential);
                 const endpoint = this.providerEndpoints.get(p.id) || p.defaultEndpoint;
+                const apiKey = p.isLocal ? undefined : (await secrets.getProviderKey(p.id)) || (p.id === 'nvidia' ? process.env.NVIDIA_API_KEY : undefined);
+                const models = await this.offeredModels(p.id, p.models, hasCredential ? apiKey : undefined, endpoint);
 
                 return {
                     providerId: p.id,
                     displayName: p.displayName,
                     enabled: true,
                     endpoint,
-                    selectedModel: p.models[0]?.name,
+                    selectedModel: models[0]?.name,
                     hasCredential,
                     isLocal: p.isLocal || false,
                     status,
                     lastCheck: hasCredential ? this.lastChecks.get(p.id) : undefined,
-                    models: p.models,
+                    models,
                     environmentDetected,
                     description: p.description
                 };

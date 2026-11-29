@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Twelve engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Eighteen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -147,6 +147,49 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   `--json` prints one event per line and a final result; exit codes say done, failed or unverified
   (`--require-verified`), usage error or interrupted. `comu undo` puts the last turn back and
   `comu models` says which providers are usable here. Keys come only from the environment.
+- **The session, full screen in a terminal.** `comu` on its own opens the folder's session the
+  way the panel shows it: the thread, a live line with the elapsed time, and a prompt box at the
+  bottom. Approvals appear as a choice with the diff above it, picked with the arrow keys or a
+  digit (Esc is no). Esc stops the task and Shift+Tab changes the autonomy. `/model`, `/mode`,
+  `/undo`, `/mcp` and `/help` are commands. It shares the panel's session, so you can start in
+  VS Code and continue in a terminal.
+- **In any editor that speaks ACP.** `comu acp` is COMU as an [Agent Client Protocol](https://agentclientprotocol.com)
+  agent, so Zed (and the other editors that speak it) can use COMU as their agent. Replies and
+  thinking stream in; each file COMU reads or edits is linked; an edit is shown as the file
+  before and after; COMU's plan appears as the editor's plan. Every approval is the editor's own
+  permission prompt. The mode menu offers Ask before edits, Edit automatically, Plan and Read
+  only, and the model menu lists the models usable here. Sessions are COMU's, one per folder:
+  one started in VS Code continues in Zed.
+- **Your own slash commands.** Save a prompt you use often as `.comu/commands/review.md` (the
+  project's) or in `~/.config/comu/commands/` (yours) and run it as `/review src/order.ts`:
+  `$ARGUMENTS` stands for what you type after the name, `$1` to `$9` for its words, and optional
+  front matter gives a description, an argument hint and a mode. Commands written for Claude
+  Code (`.claude/commands/`, `~/.claude/commands/`) work as they are. The prompt box suggests
+  them as you type `/`, and so do the full-screen session (`/help`, `/commands`), `comu run`,
+  `comu commands` and an ACP editor's `/` menu. A command is only text: building one never runs a
+  shell, so a repository's command cannot run code by being typed.
+- **Conversations.** A folder keeps its conversations: start a new one (no history from the
+  last) and go back to any earlier one with all of its history. In VS Code, use the panel's
+  *New conversation* and *Earlier conversations* buttons, or **COMU: New Conversation** and
+  **COMU: Resume Conversation…**. In the terminal, `/clear` and `/resume` in the full-screen
+  session, or `comu sessions` and `comu run --new`. In an ACP editor, a new thread is a new
+  conversation and its history lists them all. Each surface names the conversation it shows, so
+  two of them in one folder never write into each other's conversation. Undo works on the
+  conversation you are looking at.
+- **Fixes from a real session.** Building an app from an empty folder on Windows with an NVIDIA
+  model hit eight problems, now fixed:
+  - **Questions:** a question COMU asked never appeared, so the task waited on it. It now has a
+    card, and the prompt box answers it too. "continue" carries on without asking what was meant.
+  - **Retired models:** NVIDIA's retired models were still offered and failed as raw JSON. Only
+    models NVIDIA still serves are offered, and its refusals are shown as plain sentences.
+  - **Edits:** an edit sent in another agent's argument format failed as "edits is empty". Those
+    formats are now accepted.
+  - **Refused commands:** `npx` was refused while `npm exec` ran. It is now allowed, and a
+    refused `mkdir` now names the tool that makes folders.
+  - **Failed commands:** a failed command showed only "exit 1"; it now shows the last line of
+    its error output.
+  - **Limits:** tasks you watch now get 100 steps and 30 minutes (`comu.agent.maxSteps`,
+    `comu.agent.maxMinutes`). A task that runs out says which limit stopped it and how to continue.
 - **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
   and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
   conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
@@ -288,7 +331,7 @@ d:\COMU/
 ├── apps/
 │   ├── vscode-extension/         # VS Code Extension (Presentation, Webview, BYOK Manager)
 │   ├── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
-│   └── cli/                      # `comu` command line: run, undo, models over the runtime
+│   └── cli/                      # `comu`: the session full screen; run, undo, models; acp for editors
 ├── packages/
 │   ├── agent-core/               # AgentKernel, Orchestrator, Subagents, State Machine
 │   ├── context-engine/           # Context compilation, WorkingSet tracker, Token budgeting
@@ -358,8 +401,21 @@ Set `NVIDIA_API_KEY` (or `OPENAI_API_KEY`, with `OPENAI_BASE_URL` for any OpenAI
 endpoint) in your environment the way you keep other secrets, or run Ollama. Keys are never
 accepted as arguments.
 ```bash
+node apps/cli/dist/comu.js -m ollama:qwen2.5-coder
+```
+That opens the folder's current conversation full screen: type what to do and press Enter.
+`/clear` starts a new conversation and `/resume` goes back to an earlier one; `/help` lists the
+commands. Ctrl-C twice (or `/quit`) leaves. For one task at a time, from scripts or CI:
+```bash
 node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"
 ```
+To use COMU from Zed, or another editor that speaks the Agent Client Protocol, add it as a
+custom agent (in Zed's settings.json), with the CLI on your PATH:
+```json
+"agent_servers": { "COMU": { "command": "comu", "args": ["acp", "-m", "ollama:qwen3-coder"] } }
+```
+Keys come from the environment the editor was started in, never from its settings file.
+
 In a terminal COMU asks before each change; in CI it is read only unless you pass
 `--autonomy auto`, and `--json` gives machine-readable events; `--map-tokens` sizes the repository
 map (0 for none), and `--sandbox` / `--sandbox-network` set how commands are confined. `comu help`

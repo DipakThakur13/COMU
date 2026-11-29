@@ -91,6 +91,17 @@ describe("Agent Kernel & Interaction Boundary (Batch 1)", () => {
       expect(router.route("revert the last change").mode).toBe("AGENT");
     });
 
+    it("carries on in the previous turn's mode when asked to continue, without asking what was meant", () => {
+      for (const message of ["resume task", "continue", "Continue the task.", "please keep going", "try again", "resume where you left off", "go on"]) {
+        expect(router.route(message, { previousMode: "AGENT", previousChangedFiles: 5 })).toMatchObject({ mode: "AGENT", requiresClarification: false });
+      }
+      expect(router.route("continue", { previousMode: "PLAN" }).mode).toBe("PLAN");
+      // With no previous turn there is nothing to continue.
+      expect(router.route("resume task").mode).toBe("AMBIGUOUS");
+      // More than a continuation is routed on its own words.
+      expect(router.route("continue but explain the order model first", { previousMode: "AGENT" }).mode).not.toBe("AGENT");
+    });
+
     it("should use context for follow-up additive requests", () => {
       const result = router.route("also update the documentation", { previousMode: "AGENT" });
       expect(result.mode).toBe("AGENT");

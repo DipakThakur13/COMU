@@ -27,6 +27,26 @@ export interface RunCommand {
   sandboxNetwork?: boolean;
   /** Start no MCP servers. */
   noMcp?: boolean;
+  /** Start a new conversation for this message, rather than continue the folder's current one. */
+  newConversation?: boolean;
+  /** Continue this conversation (one of `comu sessions`), rather than the current one. */
+  sessionId?: string;
+}
+
+/** `comu commands`: the folder's custom slash commands, the project's and yours. */
+export interface CommandsCommand {
+  command: "commands";
+  cwd?: string;
+  json: boolean;
+}
+
+/** `comu sessions`: the folder's conversations; `new` starts one, `resume <id>` goes back to one. */
+export interface SessionsCommand {
+  command: "sessions";
+  action: "list" | "new" | "resume";
+  sessionId?: string;
+  cwd?: string;
+  json: boolean;
 }
 
 export interface UndoCommand {
@@ -49,7 +69,30 @@ export interface McpCommand {
   json: boolean;
 }
 
-export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | { command: "help"; topic?: string } | { command: "version" };
+/** `comu` in a terminal: the full-screen session. Takes run's options, without the prompt. */
+export interface TuiCommand {
+  command: "tui";
+  model?: string;
+  mode: TaskMode;
+  autonomy?: TaskAutonomy;
+  cwd?: string;
+  mapTokens?: number;
+  sandbox?: "auto" | "required" | "off";
+  sandboxNetwork?: boolean;
+  noMcp?: boolean;
+}
+
+/** `comu acp`: an Agent Client Protocol agent on stdin and stdout, for an editor to start. */
+export interface AcpCommand {
+  command: "acp";
+  model?: string;
+  sandbox?: "auto" | "required" | "off";
+  sandboxNetwork?: boolean;
+  noMcp?: boolean;
+  mapTokens?: number;
+}
+
+export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | SessionsCommand | CommandsCommand | TuiCommand | AcpCommand | { command: "help"; topic?: string } | { command: "version" };
 
 export class UsageError extends Error {}
 
@@ -57,10 +100,15 @@ const MODES: Record<string, TaskMode> = { auto: "AUTO", agent: "AGENT", plan: "P
 const AUTONOMY = new Set(["ask", "auto", "readonly"]);
 const SECRET_FLAG = /^--?(api-?key|key|token|secret|password)(=|$)/i;
 
-export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}): Command {
+/**
+ * `terminal` says whether stdin and stdout are a terminal: there, `comu` alone (or with only
+ * options, as in `comu -m ollama:qwen3-coder`) opens the full-screen session; elsewhere it is help.
+ */
+export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}, terminal = false): Command {
   const args = [...argv];
   const first = args[0];
-  if (!first || first === "help" || first === "--help" || first === "-h") return { command: "help", topic: args[1] };
+  if (terminal && (!first || (first.startsWith("-") && !["--help", "-h", "--version", "-v"].includes(first)))) args.unshift("tui");
+  else if (!first || first === "help" || first === "--help" || first === "-h") return { command: "help", topic: args[1] };
   if (first === "--version" || first === "-v" || first === "version") return { command: "version" };
 
   for (const arg of args) {
@@ -74,7 +122,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   const command = args.shift()!;
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens", "--sandbox"]);
+  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens", "--sandbox", "--session"]);
   while (args.length > 0) {
     const arg = args.shift()!;
     if (arg === "--") {
@@ -100,8 +148,21 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     for (const name of flags.keys()) if (!allowed.includes(name)) throw new UsageError(`Unknown option ${name} for "comu ${command}". Run "comu help ${command}".`);
   };
 
-  if (command === "run") {
-    known(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--json", "--require-verified", "--max-steps", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]);
+  if (command === "run" || command === "tui" || command === "acp") {
+    const isRun = command === "run";
+    // The editor chooses the folder, the mode and the autonomy, so acp takes neither.
+    known(
+      command === "acp"
+        ? ["--model", "-m", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]
+        : [
+            "--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp",
+            ...(isRun ? ["--json", "--require-verified", "--max-steps", "--new", "--session"] : [])
+          ]
+    );
+    if (command === "acp" && positional.length > 0) throw new UsageError(`"comu acp" takes no arguments (got "${positional.join(" ")}"). An editor starts it and sends the prompts.`);
+    if (!isRun && positional.length > 0) {
+      throw new UsageError(`"comu" opens the session in this terminal and takes no prompt (got "${positional.join(" ")}"). Type it there, or use "comu run <prompt>".`);
+    }
     const modeName = (str("--mode") ?? "auto").toLowerCase();
     const mode = MODES[modeName];
     if (!mode) throw new UsageError(`--mode must be one of ${Object.keys(MODES).join(", ")} (got "${modeName}").`);
@@ -119,20 +180,31 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (sandbox !== undefined && !["auto", "required", "off"].includes(sandbox)) {
       throw new UsageError("--sandbox must be one of auto, required, off.");
     }
-    return {
-      command: "run",
-      prompt: positional.join(" ").trim(),
+    const shared = {
       model: str("--model", "-m") ?? env.COMU_MODEL,
       mode,
       ...(autonomy ? { autonomy: autonomy as TaskAutonomy } : {}),
       cwd: str("--cwd", "-C"),
-      json: bool("--json"),
-      requireVerified: bool("--require-verified"),
-      ...(maxSteps !== undefined ? { maxSteps } : {}),
       ...(mapTokens !== undefined ? { mapTokens } : {}),
       ...(sandbox !== undefined ? { sandbox: sandbox as RunCommand["sandbox"] } : {}),
       ...(bool("--sandbox-network") ? { sandboxNetwork: true } : {}),
       ...(bool("--no-mcp") ? { noMcp: true } : {})
+    };
+    if (command === "acp") {
+      const { mode: _mode, cwd: _cwd, autonomy: _autonomy, ...acp } = shared;
+      return { command: "acp", ...acp };
+    }
+    if (!isRun) return { command: "tui", ...shared };
+    if (bool("--new") && str("--session")) throw new UsageError("--new starts a new conversation and --session continues one: choose one of them.");
+    return {
+      command: "run",
+      prompt: positional.join(" ").trim(),
+      ...shared,
+      json: bool("--json"),
+      requireVerified: bool("--require-verified"),
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(bool("--new") ? { newConversation: true } : {}),
+      ...(str("--session") ? { sessionId: str("--session") } : {})
     };
   }
 
@@ -154,6 +226,23 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     return { command: "models", json: bool("--json") };
   }
 
+  if (command === "commands") {
+    known(["--cwd", "-C", "--json"]);
+    if (positional.length > 0) throw new UsageError(`"comu commands" takes no arguments (got "${positional.join(" ")}").`);
+    return { command: "commands", cwd: str("--cwd", "-C"), json: bool("--json") };
+  }
+
+  if (command === "sessions") {
+    known(["--cwd", "-C", "--json"]);
+    const [action = "list", id, ...extra] = positional;
+    if (!["list", "new", "resume"].includes(action) || extra.length > 0) {
+      throw new UsageError(`"comu sessions" takes list, new, or resume <id> (got "${positional.join(" ")}").`);
+    }
+    if (action === "resume" && !id) throw new UsageError('"comu sessions resume" needs the id of a conversation: "comu sessions" lists them.');
+    if (action !== "resume" && id) throw new UsageError(`"comu sessions ${action}" takes no id.`);
+    return { command: "sessions", action: action as SessionsCommand["action"], ...(id ? { sessionId: id } : {}), cwd: str("--cwd", "-C"), json: bool("--json") };
+  }
+
   if (command === "mcp") {
     known(["--cwd", "-C", "--json"]);
     if (positional.length > 0) throw new UsageError(`"comu mcp" takes no arguments (got "${positional.join(" ")}").`);
@@ -167,10 +256,14 @@ export const HELP: Record<string, string> = {
   "": `comu: the COMU coding agent from the command line
 
 Usage:
+  comu [options]                Open the session in this terminal, full screen
   comu run [options] <prompt>   Run one task in the current folder
   comu undo [options]           Put back every file the last turn changed
   comu models                   List the models COMU can use
   comu mcp                      List the MCP servers a run here would start
+  comu sessions [new|resume id] This folder's conversations; start a new one, or go back to one
+  comu commands                 The custom slash commands here: comu run "/review src/a.ts"
+  comu acp [options]            Be an ACP agent for an editor that speaks it (Zed, ...)
   comu help [command]           Help for a command
 
 Keys come from the environment: NVIDIA_API_KEY, OPENAI_API_KEY (with OPENAI_BASE_URL for any
@@ -194,6 +287,11 @@ Runs from here and from VS Code share one session per folder: each continues the
                           writable, credentials are hidden, and there is no network.
       --sandbox-network   Let sandboxed commands reach the network.
       --no-mcp            Start no MCP servers.
+      --new               Start a new conversation for this message (the earlier one is kept).
+      --session <id>      Continue this conversation instead of the current one ("comu sessions").
+
+Each message continues the folder's current conversation, with its history, unless --new or
+--session says otherwise.
 
 The prompt can also be piped in: echo "fix the failing test" | comu run -m <model>
 
@@ -209,9 +307,56 @@ reason, if any file cannot be proven safe to put back; nothing is changed then.
   -y, --yes         Do not ask for confirmation.
   -C, --cwd <dir>   The workspace (default: the current folder).
       --json        Print the result as JSON.`,
+  tui: `comu [options]   (or: comu tui [options])
+
+Opens this folder's session full screen: type a message, watch the work, approve changes with the
+arrow keys or a digit. It takes the options of "comu run" except --json, --require-verified and
+--max-steps; the autonomy defaults to ask.
+
+Keys: enter sends · alt+enter adds a line · esc stops the task · shift+tab changes the autonomy
+· pgup/pgdn scroll · up/down earlier messages · ctrl-c twice, ctrl-d or /quit leaves.
+Commands: /model, /mode, /autonomy, /undo, /mcp, /clear, /help, /quit.`,
+  acp: `comu acp [options]
+
+Runs COMU as an Agent Client Protocol agent: an editor that speaks ACP (Zed, for one) starts it
+and talks to it on stdin and stdout. In Zed, add a custom agent to settings.json:
+
+  "agent_servers": { "COMU": { "command": "comu", "args": ["acp", "-m", "ollama:qwen3-coder"] } }
+
+Keys come from the environment the editor was started in (NVIDIA_API_KEY, OPENAI_API_KEY, ...),
+never from its settings file.
+
+The editor chooses the folder, and its mode menu offers Ask before edits, Edit automatically,
+Plan and Read only. Approvals appear as the editor's own permission prompts, and /undo puts
+back what the last turn changed. Sessions are COMU's, one per folder, shared with VS Code and
+"comu run".
+
+  -m, --model <id>        The model (or COMU_MODEL); the editor's model menu can change it.
+      --map-tokens <n>    Room for the repository map (default 2048; 0 for none).
+      --sandbox <mode>    auto (default), required or off, as for "comu run".
+      --sandbox-network   Let sandboxed commands reach the network.
+      --no-mcp            Start no MCP servers (the editor's included).`,
   models: `comu models [--json]
 
 Lists the providers COMU knows, whether each is usable here, and their models.`,
+  commands: `comu commands [-C <dir>] [--json]
+
+Lists the custom slash commands a message here can run. A command is a prompt saved as Markdown:
+
+  .comu/commands/<name>.md      the project's (.claude/commands is read too)
+  ~/.config/comu/commands/      yours (~/.claude/commands is read too)
+
+Run one as the message: comu run "/review src/order.ts", or /review in the full-screen session.
+$ARGUMENTS in the file stands for what is typed after the name, $1 to $9 for its words. Optional
+front matter: description, argument-hint, and mode (agent, plan, ask, chat).`,
+  sessions: `comu sessions [list | new | resume <id>] [-C <dir>] [--json]
+
+A folder's conversations, the same ones the VS Code panel and an editor's thread list show. Each
+message continues the current conversation, with its history.
+
+  comu sessions               List them, most recent first; the current one is marked.
+  comu sessions new           Start a new conversation: the next message starts from nothing.
+  comu sessions resume <id>   Go back to an earlier conversation: the next message continues it.`,
   mcp: `comu mcp [-C <dir>] [--json]
 
 Lists the MCP servers a run in this folder would consider, and whether each starts.

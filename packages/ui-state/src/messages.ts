@@ -56,7 +56,14 @@ export interface HostOpenSettingsMessage {
   targetProviderId?: string;
 }
 
+/** The custom slash commands for the workspace, for the prompt box to suggest. */
+export interface HostCommandsMessage {
+  type: "commands_update";
+  commands: Array<{ name: string; description?: string; argumentHint?: string; source: "project" | "user" }>;
+}
+
 export type HostToWebviewMessage =
+  | HostCommandsMessage
   | HostSnapshotMessage
   | HostEventsMessage
   | HostProvidersMessage
@@ -153,6 +160,21 @@ export interface WebviewUndoTurnMessage {
   taskId?: string;
 }
 
+/** Asks for the workspace's custom slash commands, as "/" is typed, so a new command file shows. */
+export interface WebviewRequestCommandsMessage {
+  type: "request_commands";
+}
+
+/** Start a new conversation in the folder: the panel empties, the last conversation is kept. */
+export interface WebviewNewConversationMessage {
+  type: "new_conversation";
+}
+
+/** Choose an earlier conversation to go back to (the host shows the list). */
+export interface WebviewResumeConversationMessage {
+  type: "resume_conversation";
+}
+
 export interface WebviewTelemetryMessage {
   type: "telemetry_metric";
   name: string;
@@ -176,4 +198,7 @@ export type WebviewToHostMessage =
   | WebviewTestProviderMessage
   | WebviewSaveCodeMessage
   | WebviewUndoTurnMessage
+  | WebviewRequestCommandsMessage
+  | WebviewNewConversationMessage
+  | WebviewResumeConversationMessage
   | WebviewTelemetryMessage;

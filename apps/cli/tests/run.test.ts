@@ -5,7 +5,7 @@ import path from "node:path";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { createRuntimeApp } from "@comu/agent-runtime";
 import { Paint } from "../src/render";
-import { CliDeps, EXIT, modelsCommand, runCommand, undoCommand } from "../src/run";
+import { CliDeps, EXIT, commandsCommand, modelsCommand, runCommand, sessionsCommand, undoCommand } from "../src/run";
 import type { RunCommand } from "../src/args";
 
 /**
@@ -22,8 +22,10 @@ class ScriptedModel implements ModelProvider {
   getCapabilities() {
     return { toolCalling: true, streaming: false, reasoning: false, vision: false, structuredOutput: true, maxContextTokens: 128000 };
   }
+  lastPrompt = "";
   async generate(req: ModelRequest): Promise<ModelResponse> {
     this.requests.push({ tools: (req.tools ?? []).map(t => t.name) });
+    this.lastPrompt = JSON.stringify(req);
     if (this.gate) await this.gate;
     return this.script.shift() ?? { text: "Done." };
   }
@@ -50,7 +52,7 @@ function deps(over: Partial<CliDeps> = {}): CliDeps {
       interrupt = handler;
       return () => (interrupt = undefined);
     },
-    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir }),
+    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir, commandsHome: sessionDir }),
     ...over
   };
 }
@@ -185,10 +187,70 @@ describe("comu run", () => {
     expect(events.at(-1)).toMatchObject({ type: "comu.result", status: "completed", verification: "NOT_VERIFIED" });
   }, 60000);
 
+  it("prints what a model that does not stream says between tool calls, and its final answer once", async () => {
+    model = new ScriptedModel([
+      { text: "Let me add the line.", toolCalls: [{ id: "w1", name: "write_file", arguments: { path: "notes.txt", content: "original\nsecond\n" } }] },
+      { text: "Added a line." },
+      { text: "All done." }
+    ]);
+    await runCommand(run({ mode: "AGENT", autonomy: "auto", prompt: "add a line" }), deps());
+    expect(out).toContain("Let me add the line.");
+    expect(out).toContain("Added a line.");
+    expect(out.split("All done.").length - 1).toBe(1);
+    // Each reply is its own paragraph, before the rows that followed it.
+    expect(out.indexOf("Let me add the line.")).toBeLessThan(out.indexOf("notes.txt"));
+  }, 60000);
+
   it("reads the prompt from stdin when none is given", async () => {
     model = new ScriptedModel([{ text: "From stdin." }]);
     await runCommand(run({ prompt: "" }), deps({ stdinText: async () => "summarise the notes\n" }));
     expect(out).toContain("> summarise the notes");
+  }, 60000);
+});
+
+describe("custom commands from the command line", () => {
+  it("runs a project's command given as the prompt, and lists the commands with any left out", async () => {
+    fs.mkdirSync(path.join(workspace, ".comu/commands"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, ".comu/commands/review.md"), "---\ndescription: Review a file for bugs\n---\nReview $ARGUMENTS for off-by-one errors.\n");
+    fs.writeFileSync(path.join(workspace, ".comu/commands/undo.md"), "Shadow the built-in.");
+    model = new ScriptedModel([{ text: "Reviewed." }]);
+    await runCommand(run({ prompt: "/review notes.txt" }), deps());
+    expect(model.lastPrompt).toContain("Review notes.txt for off-by-one errors.");
+    expect(out).toContain("> /review notes.txt");
+
+    out = "";
+    expect(await commandsCommand({ command: "commands", json: false }, deps())).toBe(EXIT.ok);
+    expect(out).toMatch(/\/review  Review a file for bugs\n\s+project · .*review\.md/);
+    expect(err).toMatch(/\/undo is one of COMU's own commands/);
+  }, 60000);
+});
+
+describe("conversations from the command line", () => {
+  it("runs in a new conversation with --new, lists both, and resumes the first", async () => {
+    model = new ScriptedModel([{ text: "Planned." }, { text: "Drafted." }, { text: "Continued." }]);
+    expect(await runCommand(run({ prompt: "plan a CRM for furniture" }), deps())).toBe(EXIT.ok);
+    out = "";
+    await runCommand(run({ prompt: "draft the README", newConversation: true, json: true }), deps());
+    const result = JSON.parse(out.trim().split("\n").at(-1)!);
+    expect(result.sessionId).toMatch(/^session-/);
+    expect(model.lastPrompt).not.toContain("furniture");
+
+    out = "";
+    expect(await sessionsCommand({ command: "sessions", action: "list", json: true }, deps())).toBe(EXIT.ok);
+    const listed = JSON.parse(out);
+    expect(listed.map((c: any) => [c.title, c.current])).toEqual([
+      ["draft the README", true],
+      ["plan a CRM for furniture", false]
+    ]);
+
+    out = "";
+    await runCommand(run({ prompt: "continue it", sessionId: listed[1].sessionId }), deps());
+    expect(model.lastPrompt).toContain("plan a CRM for furniture");
+    out = "";
+    expect(await sessionsCommand({ command: "sessions", action: "list", json: false }, deps())).toBe(EXIT.ok);
+    expect(out).toMatch(/● plan a CRM for furniture\n.*2 messages .*· current/);
+    expect(await sessionsCommand({ command: "sessions", action: "resume", sessionId: "session-1-abc", json: false }, deps())).toBe(EXIT.usage);
+    expect(err).toMatch(/There is no conversation session-1-abc/);
   }, 60000);
 });
 

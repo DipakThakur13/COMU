@@ -2,12 +2,12 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { WebviewMessage, ExtensionMessage } from '../protocol/messages';
-import { AgentEvent, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, TaskAutonomy, TASK_AUTONOMY_LEVELS, interactiveTaskLimits } from '@comu/protocol';
 import { RuntimeClient } from '../runtime/runtime_client';
 import { SSEClient } from '../runtime/sse_client';
 import { TaskSessionStore } from '../sessions/task_session_store';
 import { getWorkspaceContext, unambiguousWorkspaceRoot } from '../workspace/workspace_context';
-import { loadSession } from '@comu/session-store';
+import { listConversations, loadSession, readConversation } from '@comu/session-store';
 import { restoredTurn } from '@comu/ui-state';
 import { getEditorContext } from '../workspace/editor_context';
 import { openDiff } from '../diff/diff_viewer';
@@ -22,6 +22,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     /** Authoritative session state for the React interface. Idle while the flag is off. */
     private readonly replica = new ReplicaPublisher();
     private threadRestored = false;
+    /** The conversation the panel shows: each prompt continues it. */
+    private conversation?: string;
     private diagnostics?: DiagnosticsPublisher;
     /** The workspace folder the current task runs in, for resolving the paths its events name. */
     private taskRoot?: string;
@@ -95,6 +97,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     break;
                 case 'undo_turn':
                     await this.undoTurn(data.taskId);
+                    break;
+                case 'request_commands':
+                    await this.sendCommandsToWebview();
+                    break;
+                case 'new_conversation':
+                    await this.newConversation();
+                    break;
+                case 'resume_conversation':
+                    await this.resumeConversation();
                     break;
                 case 'cancel_task':
                     await this.handleCancelTask();
@@ -215,6 +226,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             if (event?.type === 'change.created' && typeof event.path === 'string') {
                 void this.diagnostics?.analyse(event.path, this.taskRoot);
             }
+            // The provider retired the model: stop offering it, so the next message is not sent to it.
+            const payload = event?.type === 'task.failed' ? event.payload : undefined;
+            if (payload?.code === 'MODEL_UNAVAILABLE' && typeof payload.providerId === 'string' && typeof payload.modelId === 'string') {
+                this.providerManager.markModelUnavailable(payload.providerId, payload.modelId);
+                void this.sendProvidersToWebview(true).catch(() => {});
+            }
         }
         return added;
     }
@@ -263,6 +280,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         try {
             const session = loadSession(root, { readOnly: true });
             this.replica.restoreThread(session.turns.filter(turn => !turn.textDropped).map(restoredTurn));
+            this.conversation = listConversations(root, { readOnly: true }).find(c => c.current)?.sessionId;
         } catch (e: any) {
             console.error(`[COMU] The session for ${root} could not be read: ${e?.message || e}`);
         }
@@ -311,8 +329,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 workspace: workspaceCtx,
                 editor: editorCtx,
                 repoMap: { maxTokens: repoMapTokens() },
-                sandbox: sandboxSettings()
+                sandbox: sandboxSettings(),
+                limits: taskLimits(),
+                ...(this.conversation ? { sessionId: this.conversation } : {})
             });
+            this.conversation = taskInfo.sessionId ?? this.conversation;
 
             this.taskRoot = workspaceCtx.rootPath;
             this.sessionStore.startNewTask(taskInfo.taskId, prompt, modelId, mode);
@@ -436,6 +457,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             return;
         }
         const workspace = { rootPath: workspaceCtx.rootPath };
+        // Undo works on the folder's current conversation: make it the one the panel shows.
+        if (this.conversation) {
+            try {
+                await this.runtimeClient.resumeConversation(workspace, this.conversation);
+            } catch (e: any) {
+                void vscode.window.showWarningMessage(`Nothing was undone: ${e?.message || e}`);
+                return;
+            }
+        }
 
         let preview;
         try {
@@ -485,6 +515,89 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         );
     }
 
+    /** The workspace's custom slash commands, for the prompt box's suggestions. Quiet on failure. */
+    private async sendCommandsToWebview() {
+        const workspaceCtx = await getWorkspaceContext();
+        if (!workspaceCtx || !this._view) return;
+        try {
+            const commands = await this.runtimeClient.listCommands({ rootPath: workspaceCtx.rootPath });
+            void this._view.webview.postMessage({ type: 'commands_update', commands });
+        } catch {
+            // the runtime is not up yet: the next "/" asks again
+        }
+    }
+
+    private taskRunning(): boolean {
+        const state = this.replica.getState();
+        return !!state.taskId && (state.status === 'running' || state.status === 'waiting_for_user' || state.status === 'cancelling');
+    }
+
+    /**
+     * A new conversation in the folder: the panel empties and the next prompt starts with no
+     * history. The conversation before it is kept, and COMU: Resume Conversation goes back to it.
+     */
+    public async newConversation() {
+        const workspaceCtx = await getWorkspaceContext();
+        if (!workspaceCtx) {
+            void vscode.window.showErrorMessage('Open a workspace to start a conversation.');
+            return;
+        }
+        if (this.taskRunning()) {
+            void vscode.window.showWarningMessage('A task is running. Stop it or let it finish, then start a new conversation.');
+            return;
+        }
+        try {
+            this.conversation = await this.runtimeClient.newConversation({ rootPath: workspaceCtx.rootPath });
+        } catch (e: any) {
+            void vscode.window.showErrorMessage(`A new conversation could not be started: ${e?.message || e}`);
+            return;
+        }
+        this.replica.showConversation([]);
+    }
+
+    /** An earlier conversation, chosen from the folder's list, shown and continued. */
+    public async resumeConversation() {
+        const workspaceCtx = await getWorkspaceContext();
+        if (!workspaceCtx) {
+            void vscode.window.showErrorMessage('Open a workspace to resume a conversation.');
+            return;
+        }
+        const workspace = { rootPath: workspaceCtx.rootPath };
+        let conversations;
+        try {
+            conversations = await this.runtimeClient.listConversations(workspace);
+        } catch (e: any) {
+            void vscode.window.showErrorMessage(`The conversations could not be listed: ${e?.message || e}`);
+            return;
+        }
+        const earlier = conversations.filter(c => c.sessionId !== this.conversation && c.turns > 0);
+        if (earlier.length === 0) {
+            void vscode.window.showInformationMessage('There is no earlier conversation in this folder.');
+            return;
+        }
+        const picked = await vscode.window.showQuickPick(
+            earlier.map(c => ({
+                label: c.title,
+                description: `${c.turns} message${c.turns === 1 ? '' : 's'} · ${new Date(c.updatedAt).toLocaleString()}`,
+                sessionId: c.sessionId
+            })),
+            { placeHolder: 'Resume which conversation? The next message continues it.' }
+        );
+        if (!picked) return;
+        if (this.taskRunning()) {
+            void vscode.window.showWarningMessage('A task is running. Stop it or let it finish, then resume a conversation.');
+            return;
+        }
+        try {
+            await this.runtimeClient.resumeConversation(workspace, picked.sessionId);
+            const session = readConversation(workspaceCtx.rootPath, picked.sessionId, { readOnly: true });
+            this.conversation = picked.sessionId;
+            this.replica.showConversation(session.turns.filter(turn => !turn.textDropped).map(restoredTurn));
+        } catch (e: any) {
+            void vscode.window.showErrorMessage(`That conversation could not be resumed: ${e?.message || e}`);
+        }
+    }
+
     public sendErrorToWebview(message: string) {
         if (this._view) {
             const msg: ExtensionMessage = { type: 'error', message };
@@ -492,6 +605,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
+}
+
+/** The task's budget from settings: comu.agent.maxSteps and comu.agent.maxMinutes. */
+function taskLimits() {
+    const config = vscode.workspace.getConfiguration('comu');
+    return interactiveTaskLimits(config.get<number>('agent.maxSteps', 100), config.get<number>('agent.maxMinutes', 30));
 }
 
 /** The repository map's budget from settings: a whole number from 0 (off) to 16384. */

@@ -130,3 +130,49 @@ pnpm vitest run apps/cli               # arguments, rendering, and run/undo/mode
 The end-to-end tests start the real runtime with a scripted model injected through `createApp`; only the model and the terminal are stand-ins. When changing what is printed, also run the built binary against a real (or local OpenAI-compatible) endpoint, in a pseudo-terminal for the approval prompt: streaming, piping into `head` and Ctrl-C behave differently there than in a test.
 
 MCP servers come from `apps/cli/src/mcp.ts`, by the extension's rule (`@comu/mcp-config`); tests point `HOME` at a temporary folder so this machine's own settings are never read. What the CLI does not do: there is no editor to report diagnostics after edits, so none are waited for.
+
+### Custom slash commands (`packages/agent-core/src/custom_commands.ts`)
+
+`loadCustomCommands` reads `.comu/commands` and `.claude/commands` in the workspace, then `<config>/comu/commands` and `~/.claude/commands`; the first file of a name wins. The runtime expands `/name args` when a task starts (`findCommand`, `expandCommand`): the model gets the command's prompt, headed by the invocation, while `turn.started` and the saved conversation keep what was typed, so threads stay readable. `POST /v1/commands/list` is how every surface learns the names; the runtime's `commandsHome` option points the user folders elsewhere, and every test that builds a runtime sets it to a temporary folder. The surfaces' own commands (undo, clear, resume, ...) are reserved: a file with one of those names is reported and not used. Building a command never runs anything.
+
+### Conversations (`packages/session-store/src/conversations.ts`)
+
+A folder's current conversation is `<app data>/comu/workspaces/<key>/session.json`, where it always was, so everything that reads "the session" (turn context, undo, the panel's restore) means the current conversation. Earlier conversations are `<key>/sessions/<sessionId>.json`. Starting a new conversation or resuming one moves files by rename, so a crash leaves either the old arrangement or the new one. The runtime's `/v1/sessions/{list,new,resume}` refuse while a task runs in the folder, because that task records its turn into the current conversation when it ends.
+
+Every surface sends the id of the conversation it shows with each task (`TaskRequest.sessionId`); the runtime makes it current first if another one is. That is what keeps two surfaces on one folder (the panel and an ACP thread, say) from writing into each other's conversation. Undo works on the current conversation, so each surface makes its own current before undoing. Empty conversations are kept, because an editor thread may still be open on one, but lists leave earlier empty ones out.
+
+### The full-screen session (`apps/cli/src/tui`)
+
+`comu` alone in a terminal opens `TuiApp` (`app.ts`): the same in-process runtime, with the thread built by the panel's own reducer (`reduceEvent`, `threadEntries`), so a row looks the same in both. The rest is split so most of it is pure and tested without a terminal:
+
+- `text.ts`: widths as a terminal draws them (colour codes take none, wide characters two), cutting and wrapping without splitting either.
+- `keys.ts`: bytes to keys, bracketed paste kept whole so a pasted newline never sends.
+- `editor.ts`: the prompt being written, immutable, with history.
+- `transcript.ts`: thread rows as lines, in the panel's vocabulary.
+- `screen.ts`: `renderScreen(view, width, height)` gives exactly `height` lines, none wider than `width`, and where the cursor goes. Approvals and questions are a `Choice` in place of the prompt box.
+- `app.ts`: keys, the runtime, and drawing. Only lines that changed are written. A choice ignores keys for 300 ms after it appears, so a key typed just before it cannot answer it.
+
+```bash
+pnpm vitest run apps/cli/tests/tui_render.test.ts   # text, keys, editor, screens at any size
+pnpm vitest run apps/cli/tests/tui_app.test.ts      # the real runtime through a fake terminal
+```
+
+`tui_app.test.ts` reads the screen as a person would (`app.screenText()`) and waits for text to appear, never for a fixed time. Its scripted model and its `sessionStoreDir`, `dataDir` and `HOME` keep it off this machine's sessions and settings. Before a release, also drive the built binary in a real pseudo-terminal: send a message, approve, `/undo`, `/quit`. Then check that the terminal comes back (alternate screen and bracketed paste off). Raw mode, resizing and the alternate screen exist only there.
+
+### The ACP agent (`apps/cli/src/acp`)
+
+`comu acp` is COMU as an [Agent Client Protocol](https://agentclientprotocol.com) agent, version 1: newline-delimited JSON-RPC 2.0 on stdin and stdout, started by an editor. It uses the same in-process runtime as `comu run`.
+
+- `jsonrpc.ts`: the peer. Requests go both ways, and a request's handler never blocks reading the next line: the editor's answer to a permission request arrives while the prompt that asked is still running.
+- `translate.ts`: COMU's events and approvals in ACP's terms, and the editor's prompts in COMU's. It is pure. Tool kinds and titles, absolute locations, plan entries, permission options (never the grant of every write), and an edit shown as before and after (`applyUnifiedDiff` from `@comu/diff-engine`).
+- `agent.ts`: the methods. Sessions are COMU's, one per folder (`sessionIdFor`), so `session/load` replays the stored turns. Modes map to COMU's mode and autonomy. A cancelled turn always ends `cancelled`, and a model or provider failure is a JSON-RPC error.
+- `stdio.ts`: the wiring. Stdout carries protocol messages only; `COMU_DEBUG` logs to stderr.
+
+```bash
+pnpm vitest run apps/cli/tests/acp_translate.test.ts   # the peer and the translation
+pnpm vitest run apps/cli/tests/acp_agent.test.ts       # end to end, with the protocol's own client
+```
+
+`acp_agent.test.ts` plays the editor with `@agentclientprotocol/sdk` (a dev dependency, pinned). It validates every message COMU sends against that package's published `schema/v1/schema.json`, method by method: session updates, permission requests, and each response against its method's response type. When upgrading the package, read `schema/v1/schema.json` for new required fields before anything else. The protocol's website may not be reachable from a sandboxed machine, but the package is.
+
+Before a release, drive the built binary over real stdio as an editor would (initialize, `session/new`, a prompt that writes, approving the permission request, `/undo`, closing stdin). Check that every stdout line parses as JSON-RPC and that stderr stays empty: one stray log line on stdout breaks the editor's connection, and only the bundled binary can show it.
