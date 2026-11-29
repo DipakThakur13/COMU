@@ -9,7 +9,6 @@ import { createRuntimeApp } from "@comu/agent-runtime";
 import { Paint } from "../src/render";
 import type { CliDeps } from "../src/run";
 import { connectAcp } from "../src/acp/stdio";
-import { sessionIdFor } from "../src/acp/agent";
 
 /**
  * `comu acp` end to end, with the editor played by the protocol's own TypeScript client
@@ -28,8 +27,11 @@ class ScriptedModel implements ModelProvider {
   getCapabilities() {
     return { toolCalling: true, streaming: !!this.stream, reasoning: !!this.stream, vision: false, structuredOutput: true, maxContextTokens: 128000 };
   }
-  async generate(_req: ModelRequest, context?: ModelRequestContext): Promise<ModelResponse> {
+  /** Everything the last request carried, to see what history it was given. */
+  lastPrompt = "";
+  async generate(req: ModelRequest, context?: ModelRequestContext): Promise<ModelResponse> {
     this.calls++;
+    this.lastPrompt = JSON.stringify(req);
     if (this.gate) await this.gate;
     const reply = this.script.shift() ?? { text: "Done." };
     if (this.stream && context?.onDelta) {
@@ -50,7 +52,8 @@ const RESPONSES: Record<string, string> = {
   "session/load": "LoadSessionResponse",
   "session/prompt": "PromptResponse",
   "session/set_mode": "SetSessionModeResponse",
-  "session/set_config_option": "SetSessionConfigOptionResponse"
+  "session/set_config_option": "SetSessionConfigOptionResponse",
+  "session/list": "ListSessionsResponse"
 };
 let validators: Record<string, ReturnType<typeof check>>;
 beforeAll(() => {
@@ -162,12 +165,12 @@ describe("comu acp", () => {
     const init = await ed.agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
     expect(init).toMatchObject({
       protocolVersion: 1,
-      agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: true } },
+      agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: true }, sessionCapabilities: { list: {} } },
       agentInfo: { name: "comu", title: "COMU" }
     });
 
     const session = await ed.agent.request("session/new", { cwd: workspace, mcpServers: [] });
-    expect(session.sessionId).toBe(sessionIdFor(workspace));
+    expect(session.sessionId).toMatch(/^session-/);
     expect(session.modes?.currentModeId).toBe("ask");
     expect(session.modes?.availableModes.map(m => m.id)).toEqual(["ask", "auto", "plan", "read"]);
     expect((session as any).configOptions?.[0]).toMatchObject({ id: "model", category: "model", type: "select", currentValue: "gpt-4o" });
@@ -282,6 +285,37 @@ describe("comu acp", () => {
     await expect(second.agent.request("session/load", { sessionId: "comu-not-this-one", cwd: workspace, mcpServers: [] })).rejects.toMatchObject({ code: -32002 });
     expect(second.problems).toEqual([]);
     await second.close();
+  }, 60000);
+
+  it("makes each new thread its own conversation, lists them, and loads either", async () => {
+    model = new ScriptedModel([{ text: "Furniture CRM planned." }, { text: "README drafted." }]);
+    const ed = editor();
+    await ed.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    const crm = await ed.agent.request("session/new", { cwd: workspace, mcpServers: [] });
+    const docs = await ed.agent.request("session/new", { cwd: workspace, mcpServers: [] });
+    expect(docs.sessionId).not.toBe(crm.sessionId);
+    for (const [s, prompt] of [[crm, "plan a CRM for furniture"], [docs, "draft the README"]] as const) {
+      await ed.agent.request("session/set_mode", { sessionId: s.sessionId, modeId: "read" });
+      await ed.agent.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text: prompt }] });
+    }
+    // The second thread's model saw nothing of the first.
+    expect(model.lastPrompt).not.toContain("furniture");
+
+    const listed = await ed.agent.request("session/list", { cwd: workspace });
+    expect(listed.sessions.map(x => [x.sessionId, x.title])).toEqual([
+      [docs.sessionId, "draft the README"],
+      [crm.sessionId, "plan a CRM for furniture"]
+    ]);
+    expect(listed.sessions.every(x => x.cwd === workspace)).toBe(true);
+
+    const other = editor();
+    await other.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    await other.agent.request("session/load", { sessionId: crm.sessionId, cwd: workspace, mcpServers: [] });
+    expect(other.updates.filter(u => u.sessionUpdate === "user_message_chunk").map(u => u.content.text)).toEqual(["plan a CRM for furniture"]);
+    expect(ed.problems).toEqual([]);
+    expect(other.problems).toEqual([]);
+    await other.close();
+    await ed.close();
   }, 60000);
 
   it("puts the last turn back on /undo, after the editor's own prompt says which files", async () => {

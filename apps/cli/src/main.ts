@@ -1,7 +1,7 @@
 import * as readline from "node:readline";
 import { HELP, parseArgs, UsageError } from "./args.js";
 import { Paint, useColor } from "./render.js";
-import { CliDeps, EXIT, mcpCommand, modelsCommand, runCommand, undoCommand } from "./run.js";
+import { CliDeps, EXIT, mcpCommand, modelsCommand, runCommand, sessionsCommand, undoCommand } from "./run.js";
 import { processTerminal, TuiApp } from "./tui/app.js";
 import { runAcp } from "./acp/stdio.js";
 
@@ -84,6 +84,8 @@ async function main(): Promise<number> {
       return modelsCommand(command, deps);
     case "mcp":
       return mcpCommand(command, deps);
+    case "sessions":
+      return sessionsCommand(command, deps);
     case "acp": {
       const { command: _, ...options } = command;
       // Stdout is the protocol's: no prompt may ever be asked or printed there.

@@ -76,6 +76,16 @@ describe("comu's arguments", () => {
     expect(() => parseArgs(["acp", "fix it"])).toThrow(/takes no arguments/);
   });
 
+  it("reads conversations: run --new or --session, and comu sessions", () => {
+    expect(parseArgs(["run", "--new", "hi"])).toMatchObject({ command: "run", newConversation: true, prompt: "hi" });
+    expect(parseArgs(["run", "--session", "session-1-ab", "hi"])).toMatchObject({ command: "run", sessionId: "session-1-ab" });
+    expect(() => parseArgs(["run", "--new", "--session", "session-1-ab", "hi"])).toThrow(/choose one of them/);
+    expect(parseArgs(["sessions"])).toEqual({ command: "sessions", action: "list", cwd: undefined, json: false });
+    expect(parseArgs(["sessions", "resume", "session-1-ab", "--json"])).toMatchObject({ action: "resume", sessionId: "session-1-ab", json: true });
+    expect(() => parseArgs(["sessions", "resume"])).toThrow(/needs the id/);
+    expect(() => parseArgs(["sessions", "delete", "x"])).toThrow(/takes list, new, or resume/);
+  });
+
   it("answers help and version", () => {
     expect(parseArgs([])).toEqual({ command: "help", topic: undefined });
     expect(parseArgs(["help", "run"])).toEqual({ command: "help", topic: "run" });

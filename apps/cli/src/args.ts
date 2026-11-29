@@ -27,6 +27,19 @@ export interface RunCommand {
   sandboxNetwork?: boolean;
   /** Start no MCP servers. */
   noMcp?: boolean;
+  /** Start a new conversation for this message, rather than continue the folder's current one. */
+  newConversation?: boolean;
+  /** Continue this conversation (one of `comu sessions`), rather than the current one. */
+  sessionId?: string;
+}
+
+/** `comu sessions`: the folder's conversations; `new` starts one, `resume <id>` goes back to one. */
+export interface SessionsCommand {
+  command: "sessions";
+  action: "list" | "new" | "resume";
+  sessionId?: string;
+  cwd?: string;
+  json: boolean;
 }
 
 export interface UndoCommand {
@@ -72,7 +85,7 @@ export interface AcpCommand {
   mapTokens?: number;
 }
 
-export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | TuiCommand | AcpCommand | { command: "help"; topic?: string } | { command: "version" };
+export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | SessionsCommand | TuiCommand | AcpCommand | { command: "help"; topic?: string } | { command: "version" };
 
 export class UsageError extends Error {}
 
@@ -102,7 +115,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   const command = args.shift()!;
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens", "--sandbox"]);
+  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens", "--sandbox", "--session"]);
   while (args.length > 0) {
     const arg = args.shift()!;
     if (arg === "--") {
@@ -136,7 +149,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         ? ["--model", "-m", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]
         : [
             "--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp",
-            ...(isRun ? ["--json", "--require-verified", "--max-steps"] : [])
+            ...(isRun ? ["--json", "--require-verified", "--max-steps", "--new", "--session"] : [])
           ]
     );
     if (command === "acp" && positional.length > 0) throw new UsageError(`"comu acp" takes no arguments (got "${positional.join(" ")}"). An editor starts it and sends the prompts.`);
@@ -175,13 +188,16 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       return { command: "acp", ...acp };
     }
     if (!isRun) return { command: "tui", ...shared };
+    if (bool("--new") && str("--session")) throw new UsageError("--new starts a new conversation and --session continues one: choose one of them.");
     return {
       command: "run",
       prompt: positional.join(" ").trim(),
       ...shared,
       json: bool("--json"),
       requireVerified: bool("--require-verified"),
-      ...(maxSteps !== undefined ? { maxSteps } : {})
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(bool("--new") ? { newConversation: true } : {}),
+      ...(str("--session") ? { sessionId: str("--session") } : {})
     };
   }
 
@@ -203,6 +219,17 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     return { command: "models", json: bool("--json") };
   }
 
+  if (command === "sessions") {
+    known(["--cwd", "-C", "--json"]);
+    const [action = "list", id, ...extra] = positional;
+    if (!["list", "new", "resume"].includes(action) || extra.length > 0) {
+      throw new UsageError(`"comu sessions" takes list, new, or resume <id> (got "${positional.join(" ")}").`);
+    }
+    if (action === "resume" && !id) throw new UsageError('"comu sessions resume" needs the id of a conversation: "comu sessions" lists them.');
+    if (action !== "resume" && id) throw new UsageError(`"comu sessions ${action}" takes no id.`);
+    return { command: "sessions", action: action as SessionsCommand["action"], ...(id ? { sessionId: id } : {}), cwd: str("--cwd", "-C"), json: bool("--json") };
+  }
+
   if (command === "mcp") {
     known(["--cwd", "-C", "--json"]);
     if (positional.length > 0) throw new UsageError(`"comu mcp" takes no arguments (got "${positional.join(" ")}").`);
@@ -221,6 +248,7 @@ Usage:
   comu undo [options]           Put back every file the last turn changed
   comu models                   List the models COMU can use
   comu mcp                      List the MCP servers a run here would start
+  comu sessions [new|resume id] This folder's conversations; start a new one, or go back to one
   comu acp [options]            Be an ACP agent for an editor that speaks it (Zed, ...)
   comu help [command]           Help for a command
 
@@ -245,6 +273,11 @@ Runs from here and from VS Code share one session per folder: each continues the
                           writable, credentials are hidden, and there is no network.
       --sandbox-network   Let sandboxed commands reach the network.
       --no-mcp            Start no MCP servers.
+      --new               Start a new conversation for this message (the earlier one is kept).
+      --session <id>      Continue this conversation instead of the current one ("comu sessions").
+
+Each message continues the folder's current conversation, with its history, unless --new or
+--session says otherwise.
 
 The prompt can also be piped in: echo "fix the failing test" | comu run -m <model>
 
@@ -292,6 +325,14 @@ back what the last turn changed. Sessions are COMU's, one per folder, shared wit
   models: `comu models [--json]
 
 Lists the providers COMU knows, whether each is usable here, and their models.`,
+  sessions: `comu sessions [list | new | resume <id>] [-C <dir>] [--json]
+
+A folder's conversations, the same ones the VS Code panel and an editor's thread list show. Each
+message continues the current conversation, with its history.
+
+  comu sessions               List them, most recent first; the current one is marked.
+  comu sessions new           Start a new conversation: the next message starts from nothing.
+  comu sessions resume <id>   Go back to an earlier conversation: the next message continues it.`,
   mcp: `comu mcp [-C <dir>] [--json]
 
 Lists the MCP servers a run in this folder would consider, and whether each starts.

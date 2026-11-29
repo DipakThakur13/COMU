@@ -4,7 +4,7 @@ import type { AgentEvent, InteractionRequest, InteractionResponse, ProviderConfi
 import type { McpManager } from "@comu/tool-mcp";
 import { createRuntimeApp, generateRuntimeToken, startRuntimeServer } from "@comu/agent-runtime";
 import { defaultBaseDir } from "@comu/session-store";
-import type { McpCommand, ModelsCommand, RunCommand, UndoCommand } from "./args.js";
+import type { McpCommand, ModelsCommand, RunCommand, SessionsCommand, UndoCommand } from "./args.js";
 import { McpApprovals, describeStatus, planMcp, readMcpSources, userConfigFile } from "./mcp.js";
 import { describeDeclared, partition, trustKey } from "@comu/mcp-config";
 import { HumanRenderer, Paint, Sink, describeApproval, scopeAnswer } from "./render.js";
@@ -158,18 +158,26 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
       }
     }
 
+    // A fresh conversation, when asked: the earlier one is kept, and `comu sessions` lists it.
+    if (cmd.newConversation) {
+      const fresh = await runtime.request("/v1/sessions/new", "POST", { workspace: { rootPath: root } });
+      if (fresh.status !== 200) return fail(fresh.body?.message || `A new conversation could not be started (HTTP ${fresh.status}).`);
+    }
+
     const created = await runtime.request("/v1/tasks", "POST", {
       prompt,
       modelId: cmd.model,
       mode: cmd.mode,
       autonomy,
       workspace: { rootPath: root },
+      ...(cmd.sessionId ? { sessionId: cmd.sessionId } : {}),
       ...(cmd.maxSteps ? { limits: { maxSteps: cmd.maxSteps } } : {}),
       ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {}),
       ...(cmd.sandbox || cmd.sandboxNetwork ? { sandbox: { ...(cmd.sandbox ? { mode: cmd.sandbox } : {}), ...(cmd.sandboxNetwork ? { network: true } : {}) } } : {})
     });
     if (created.status !== 201) return fail(created.body?.message || `The task could not start (HTTP ${created.status}).`);
     const taskId: string = created.body.taskId;
+    const conversation: string | undefined = created.body.sessionId;
 
     renderer?.header([cmd.model, cmd.mode.toLowerCase(), autonomy === "ask" ? "ask before edits" : autonomy === "auto" ? "edit automatically" : "read only", root]);
     renderer?.prompt(prompt);
@@ -228,6 +236,7 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
         `${JSON.stringify({
           type: "comu.result",
           taskId,
+          ...(conversation ? { sessionId: conversation } : {}),
           status,
           verification: verification ?? null,
           finalText: terminal?.finalText ?? null,
@@ -377,6 +386,54 @@ export async function modelsCommand(cmd: ModelsCommand, deps: CliDeps): Promise<
       sink.out(`${usable ? paint.green("●") : paint.dim("●")} ${paint.bold(p.displayName)}${paint.dim(why)}\n`);
       for (const m of p.models) sink.out(`    ${m.id}${m.name && m.name !== m.id ? paint.dim(`  ${m.name}`) : ""}\n`);
     }
+    return EXIT.ok;
+  } finally {
+    await runtime.close();
+  }
+}
+
+/**
+ * `comu sessions`: the folder's conversations, and starting or resuming one. The same
+ * conversations as the panel's history and an editor's thread list.
+ */
+export async function sessionsCommand(cmd: SessionsCommand, deps: CliDeps): Promise<number> {
+  const { sink, paint } = deps;
+  const root = workspaceOf(deps, cmd.cwd);
+  if (!root) {
+    sink.err(`${paint.red("comu:")} ${cmd.cwd ?? deps.cwd} is not a folder.\n`);
+    return EXIT.usage;
+  }
+  const runtime = await startRuntime(deps);
+  try {
+    const workspace = { rootPath: root };
+    if (cmd.action === "new" || cmd.action === "resume") {
+      const res =
+        cmd.action === "new"
+          ? await runtime.request("/v1/sessions/new", "POST", { workspace })
+          : await runtime.request("/v1/sessions/resume", "POST", { workspace, sessionId: cmd.sessionId });
+      if (res.status !== 200) {
+        sink.err(`${paint.red("comu:")} ${res.body?.message ?? `HTTP ${res.status}`}\n`);
+        return res.status === 404 ? EXIT.usage : EXIT.failed;
+      }
+      if (cmd.json) sink.out(`${JSON.stringify(res.body)}\n`);
+      else sink.out(cmd.action === "new" ? `Started a new conversation. The next message here starts from nothing.\n` : `Resumed ${res.body.sessionId} (${res.body.turns} message${res.body.turns === 1 ? "" : "s"}). The next message here continues it.\n`);
+      return EXIT.ok;
+    }
+    const res = await runtime.request("/v1/sessions/list", "POST", { workspace });
+    const conversations: Array<{ sessionId: string; title: string; updatedAt: string; turns: number; current: boolean }> = res.body?.conversations ?? [];
+    if (cmd.json) {
+      sink.out(`${JSON.stringify(conversations)}\n`);
+      return EXIT.ok;
+    }
+    if (conversations.length === 0) {
+      sink.out("No conversations in this folder yet.\n");
+      return EXIT.ok;
+    }
+    for (const c of conversations) {
+      const mark = c.current ? paint.signal("●") : paint.dim("○");
+      sink.out(`${mark} ${paint.bold(c.title)}\n    ${paint.dim(`${c.sessionId} · ${c.turns} message${c.turns === 1 ? "" : "s"} · ${c.updatedAt.slice(0, 16).replace("T", " ")}${c.current ? " · current" : ""}`)}\n`);
+    }
+    sink.out(paint.dim("\ncomu sessions resume <id> continues one; comu sessions new starts afresh.\n"));
     return EXIT.ok;
   } finally {
     await runtime.close();

@@ -66,13 +66,14 @@ function summary(session: Session, current: boolean): ConversationSummary {
 }
 
 /**
- * Puts the current conversation aside, if it has anything in it, and makes the given session the
- * current one. An empty conversation is not worth keeping: it is simply replaced.
+ * Puts the current conversation aside and makes the given session the current one. An empty one
+ * is kept too: an editor may hold a thread open on it, and that thread's next message must find
+ * it. Lists leave earlier empty ones out, and pruning removes them in time.
  */
 function replaceCurrent(workspaceRoot: string, next: { from: string } | { session: Session }, options: StoreOptions): void {
   const currentFile = sessionFilePath(workspaceRoot, options);
   const current = fs.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : undefined;
-  if (current && current.turns.length > 0) {
+  if (current) {
     fs.mkdirSync(savedDir(workspaceRoot, options), { recursive: true, mode: 0o700 });
     fs.renameSync(currentFile, savedFile(workspaceRoot, current.sessionId, options));
   }
@@ -113,6 +114,17 @@ export function resumeConversation(workspaceRoot: string, sessionId: string, opt
   return saved;
 }
 
+/** A conversation of the folder, current or earlier, read without changing anything. */
+export function readConversation(workspaceRoot: string, sessionId: string, options: StoreOptions = {}): Session {
+  const currentFile = sessionFilePath(workspaceRoot, options);
+  const current = fs.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : undefined;
+  if (current?.sessionId === sessionId) return current;
+  const file = savedFile(workspaceRoot, sessionId, options);
+  const saved = fs.existsSync(file) ? readSession(file, workspaceRoot) : undefined;
+  if (!saved) throw new ConversationNotFoundError(`There is no conversation ${sessionId} in this folder.`);
+  return saved;
+}
+
 /** The folder's conversations, most recently used first, the current one marked. */
 export function listConversations(workspaceRoot: string, options: StoreOptions = {}): ConversationSummary[] {
   const out: ConversationSummary[] = [];
@@ -123,7 +135,8 @@ export function listConversations(workspaceRoot: string, options: StoreOptions =
   for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     if (!name.endsWith(".json")) continue;
     const saved = readSession(path.join(dir, name), workspaceRoot);
-    if (saved && saved.sessionId !== current?.sessionId) out.push(summary(saved, false));
+    // An earlier conversation nothing was ever said in is nothing to go back to.
+    if (saved && saved.sessionId !== current?.sessionId && saved.turns.length > 0) out.push(summary(saved, false));
   }
   return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
 }

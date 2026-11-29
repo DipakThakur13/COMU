@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { interactiveTaskLimits, type AgentEvent, type InteractionRequest, type InteractionResponse, type McpServerConfig, type ProviderConfig, type TaskPlan } from "@comu/protocol";
 import { applyUnifiedDiff } from "@comu/diff-engine";
-import { loadSession } from "@comu/session-store";
+import { listConversations, readConversation } from "@comu/session-store";
 import { partition } from "@comu/mcp-config";
 import { dataDirOf, events, providerConfigFrom, respond, startRuntime, workspaceOf, type CliDeps, type Runtime } from "../run.js";
 import { McpApprovals, readMcpSources } from "../mcp.js";
@@ -93,10 +92,6 @@ interface Session {
   turn?: Turn;
 }
 
-/** One session per folder, as everywhere in COMU: the id is the folder's. */
-export function sessionIdFor(cwd: string): string {
-  return `comu-${createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 24)}`;
-}
 
 export class AcpAgent {
   private runtime?: Runtime;
@@ -126,6 +121,8 @@ export class AcpAgent {
         return this.newSession(params);
       case "session/load":
         return this.loadSession(params);
+      case "session/list":
+        return this.listSessions(params);
       case "session/prompt":
         return this.prompt(params);
       case "session/set_mode":
@@ -159,7 +156,8 @@ export class AcpAgent {
       agentCapabilities: {
         loadSession: true,
         promptCapabilities: { image: false, audio: false, embeddedContext: true },
-        mcpCapabilities: { http: true, sse: false }
+        mcpCapabilities: { http: true, sse: false },
+        sessionCapabilities: { list: {} }
       },
       authMethods: [],
       agentInfo: { name: "comu", title: "COMU", version: this.options.version }
@@ -184,38 +182,57 @@ export class AcpAgent {
     return this.starting;
   }
 
+  /**
+   * A new thread in the editor is a new COMU conversation in the folder: it starts with no
+   * history, and the folder's previous conversation is kept (its thread can be loaded again).
+   */
   private async newSession(params: any) {
     const cwd = this.folder(params?.cwd);
-    await this.ready();
-    const session = this.sessionFor(cwd);
+    const runtime = await this.ready();
+    const fresh = await runtime.request("/v1/sessions/new", "POST", { workspace: { rootPath: cwd } });
+    if (fresh.status !== 200) throw new RpcError(RPC.internalError, fresh.body?.message ?? `A new conversation could not be started (HTTP ${fresh.status}).`);
+    const session = this.register(fresh.body.sessionId, cwd);
     await this.startMcp(cwd, params?.mcpServers);
     this.announceCommands(session);
     return { sessionId: session.id, ...this.sessionState(session) };
   }
 
-  /** The folder's session so far, replayed as the conversation it was. */
+  /** One of the folder's conversations, replayed as it went. Its next prompt continues it. */
   private async loadSession(params: any) {
     const cwd = this.folder(params?.cwd);
-    if (params?.sessionId !== sessionIdFor(cwd)) {
-      throw new RpcError(RPC.resourceNotFound, `There is no COMU session ${String(params?.sessionId)} for ${cwd}: COMU keeps one session per folder.`);
-    }
     await this.ready();
-    const session = this.sessionFor(cwd);
+    let stored;
     try {
-      const stored = loadSession(cwd, { readOnly: true, ...(this.deps.sessionStoreDir ? { baseDir: this.deps.sessionStoreDir } : {}) });
-      for (const turn of stored.turns) {
-        if (turn.textDropped) continue;
-        this.update(session.id, { sessionUpdate: "user_message_chunk", content: { type: "text", text: turn.userMessage } });
-        const answer = turn.status === "completed" ? turn.finalText : [turn.error ? `(This turn ${turn.status}: ${turn.error})` : `(This turn ${turn.status}.)`, turn.finalText].filter(Boolean).join("\n\n");
-        const undone = turn.undone ? "\n\n(Its changes were undone.)" : "";
-        if (answer || undone) this.update(session.id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer ?? ""}${undone}` } });
-      }
+      stored = readConversation(cwd, String(params?.sessionId), this.store());
     } catch {
-      // no session yet, or unreadable: nothing to replay
+      throw new RpcError(RPC.resourceNotFound, `There is no COMU conversation ${String(params?.sessionId)} in ${cwd}.`);
+    }
+    const session = this.register(stored.sessionId, cwd);
+    for (const turn of stored.turns) {
+      if (turn.textDropped) continue;
+      this.update(session.id, { sessionUpdate: "user_message_chunk", content: { type: "text", text: turn.userMessage } });
+      const answer = turn.status === "completed" ? turn.finalText : [turn.error ? `(This turn ${turn.status}: ${turn.error})` : `(This turn ${turn.status}.)`, turn.finalText].filter(Boolean).join("\n\n");
+      const undone = turn.undone ? "\n\n(Its changes were undone.)" : "";
+      if (answer || undone) this.update(session.id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer ?? ""}${undone}` } });
     }
     await this.startMcp(cwd, params?.mcpServers);
     this.announceCommands(session);
     return this.sessionState(session);
+  }
+
+  /** The folder's conversations, for the editor's history: most recent first. */
+  private async listSessions(params: any) {
+    const folders = typeof params?.cwd === "string" ? [this.folder(params.cwd)] : [...new Set([...this.sessions.values()].map(s => s.cwd))];
+    const sessions = folders.flatMap(cwd =>
+      listConversations(cwd, this.store())
+        .filter(c => c.turns > 0)
+        .map(c => ({ sessionId: c.sessionId, cwd, title: c.title, updatedAt: c.updatedAt }))
+    );
+    return { sessions: sessions.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)) };
+  }
+
+  private store() {
+    return { readOnly: true, ...(this.deps.sessionStoreDir ? { baseDir: this.deps.sessionStoreDir } : {}) };
   }
 
   private setMode(params: any) {
@@ -267,6 +284,8 @@ export class AcpAgent {
         mode: mode.mode,
         autonomy: mode.autonomy,
         workspace: { rootPath: session.cwd },
+        // This thread's conversation, made current in the folder if another thread's is.
+        sessionId: session.id,
         // Someone is watching in their editor, as in the panel.
         limits: interactiveTaskLimits(),
         ...(this.options.mapTokens !== undefined ? { repoMap: { maxTokens: this.options.mapTokens } } : {}),
@@ -528,6 +547,12 @@ export class AcpAgent {
 
   /** `/undo`: what the last turn changed goes back, after the editor's own prompt says what. */
   private async undo(session: Session, runtime: Runtime): Promise<{ stopReason: string }> {
+    // Undo works on the folder's current conversation: make this thread's the current one.
+    const current = await runtime.request("/v1/sessions/resume", "POST", { workspace: { rootPath: session.cwd }, sessionId: session.id });
+    if (current.status !== 200) {
+      this.say(session, current.body?.message ?? "This conversation could not be made current, so nothing was undone.");
+      return { stopReason: "end_turn" };
+    }
     const plan = await runtime.request("/v1/session/undo", "POST", { workspace: { rootPath: session.cwd }, dryRun: true });
     if (plan.status !== 200) {
       this.say(session, plan.body?.message ?? "Nothing to undo.");
@@ -608,8 +633,7 @@ export class AcpAgent {
     return [{ id: "model", name: "Model", category: "model", type: "select", currentValue: session.model, options: this.models }];
   }
 
-  private sessionFor(cwd: string): Session {
-    const id = sessionIdFor(cwd);
+  private register(id: string, cwd: string): Session {
     let session = this.sessions.get(id);
     if (!session) {
       // The model asked for, else the environment's, else the first one usable here (shown in the

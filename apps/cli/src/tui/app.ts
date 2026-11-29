@@ -2,7 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import { interactiveTaskLimits, type AgentEvent, type InteractionRequest, type InteractionResponse, type McpServerStatus, type ProviderConfig, type TaskAutonomy, type TaskMode } from "@comu/protocol";
 import { createInitialSessionState, reduceEvent, restoredTurn, restoreThread, startTask, type SessionState } from "@comu/ui-state";
-import { loadSession } from "@comu/session-store";
+import { listConversations, loadSession, readConversation, type ConversationSummary } from "@comu/session-store";
 import { describeDeclared, partition, trustKey } from "@comu/mcp-config";
 import { describeApproval, scopeAnswer, type Paint } from "../render.js";
 import { dataDirOf, events, EXIT, providerConfigFrom, respond, startRuntime, workspaceOf, type CliDeps, type Runtime } from "../run.js";
@@ -59,14 +59,15 @@ const QUIT_WINDOW_MS = 2000;
 const CHOICE_GUARD_MS = 300;
 
 const HELP = [
-  "Type what COMU should do and press Enter. Each message is a turn of this folder's session.",
+  "Type what COMU should do and press Enter. Each message continues this folder's conversation, with its history.",
   "Keys: enter send · alt+enter new line · esc stop the task · shift+tab autonomy · pgup/pgdn scroll · up/down earlier messages · ctrl-c twice or ctrl-d quit",
   "/model [id]     the model (without an id: the ones available)",
   "/mode [m]       auto, agent, plan, ask or chat",
   "/autonomy [a]   ask (approve each change), auto, or readonly",
   "/undo           put back what the last turn changed, after showing what",
   "/mcp            the MCP servers and how each runs",
-  "/clear          clear the screen (the session is kept)",
+  "/clear, /new    start a new conversation (the last one is kept)",
+  "/resume         go back to an earlier conversation",
   "/quit           leave"
 ];
 
@@ -85,6 +86,8 @@ export class TuiApp {
   private mode: TaskMode;
   private autonomy: TaskAutonomy;
   private sandboxWord = "sandbox: next task";
+  /** The conversation this screen shows, once known: each message continues it. */
+  private conversation?: string;
   private runtime?: Runtime;
   /** Settles once the runtime and MCP servers are up (or failed to come up). */
   private starting: Promise<void> = Promise.resolve();
@@ -124,10 +127,11 @@ export class TuiApp {
       return EXIT.usage;
     }
     this.root = root;
-    // The folder's session so far, as the panel restores it.
+    // The folder's current conversation so far, as the panel restores it.
     try {
-      const session = loadSession(root, { readOnly: true, ...(this.deps.sessionStoreDir ? { baseDir: this.deps.sessionStoreDir } : {}) });
+      const session = loadSession(root, this.store());
       this.state = restoreThread(this.state, session.turns.filter(turn => !turn.textDropped).map(restoredTurn));
+      this.conversation = listConversations(root, this.store()).find(c => c.current)?.sessionId;
     } catch {
       // no session yet, or unreadable: start empty
     }
@@ -305,7 +309,7 @@ export class TuiApp {
     this.notices = [];
     const command = name.toLowerCase();
     // Commands that ask the runtime wait for it to be up.
-    if (["models", "undo", "mcp"].includes(command) || (command === "model" && !arg)) await this.starting;
+    if (["models", "undo", "mcp", "clear", "new", "resume"].includes(command) || (command === "model" && !arg)) await this.starting;
     switch (command) {
       case "help":
       case "?":
@@ -316,9 +320,10 @@ export class TuiApp {
       case "q":
         return this.quit();
       case "clear":
-        this.state = { ...createInitialSessionState(this.autonomy), connection: this.state.connection };
-        this.scroll = 0;
-        return;
+      case "new":
+        return this.newConversation();
+      case "resume":
+        return this.resume();
       case "model":
       case "models":
         if (arg) {
@@ -357,6 +362,7 @@ export class TuiApp {
       mode: this.mode,
       autonomy: this.autonomy,
       workspace: { rootPath: this.root },
+      ...(this.conversation ? { sessionId: this.conversation } : {}),
       // A person is watching, as in the panel: room to build something, and Esc to stop it.
       limits: interactiveTaskLimits(),
       ...(this.options.mapTokens !== undefined ? { repoMap: { maxTokens: this.options.mapTokens } } : {}),
@@ -365,6 +371,7 @@ export class TuiApp {
     if (created.status !== 201) return this.notice(created.body?.message || `The task could not start (HTTP ${created.status}).`);
     const taskId: string = created.body.taskId;
     this.taskId = taskId;
+    this.conversation = created.body.sessionId ?? this.conversation;
     this.state = startTask(this.state, { taskId, prompt, modelId: this.model, autonomy: this.autonomy, mode: this.mode });
     this.ticker = setInterval(() => this.requestRender(), 1000);
     this.requestRender();
@@ -452,9 +459,51 @@ export class TuiApp {
     await this.runtime.request(`/v1/tasks/${this.taskId}/cancel`, "POST").catch(() => undefined);
   }
 
+  /** `/clear`: a new conversation, with nothing of this one's history. This one is kept. */
+  private async newConversation() {
+    if (this.running()) return this.notice("A task is running: start a new conversation once it has finished.");
+    if (!this.runtime) return;
+    const res = await this.runtime.request("/v1/sessions/new", "POST", { workspace: { rootPath: this.root } });
+    if (res.status !== 200) return this.notice(res.body?.message ?? "A new conversation could not be started.");
+    this.conversation = res.body.sessionId;
+    this.state = { ...createInitialSessionState(this.autonomy), connection: this.state.connection };
+    this.scroll = 0;
+    this.notice("New conversation. The last one is kept: /resume goes back to it.");
+  }
+
+  /** `/resume`: an earlier conversation, chosen from a list, shown and continued. */
+  private async resume() {
+    if (this.running()) return this.notice("A task is running: resume a conversation once it has finished.");
+    if (!this.runtime) return;
+    const listed = await this.runtime.request("/v1/sessions/list", "POST", { workspace: { rootPath: this.root } });
+    const conversations: ConversationSummary[] = listed.body?.conversations ?? [];
+    const earlier = conversations.filter(c => !c.current);
+    if (earlier.length === 0) return this.notice("There is no earlier conversation in this folder.");
+    const labels = earlier.map(c => `${c.title} · ${c.turns} message${c.turns === 1 ? "" : "s"} · ${c.updatedAt.slice(0, 16).replace("T", " ")}`);
+    const index = await this.ask(["Resume which conversation?"], [...labels, "Cancel"], labels.length);
+    if (index >= earlier.length) return;
+    const chosen = earlier[index];
+    const res = await this.runtime.request("/v1/sessions/resume", "POST", { workspace: { rootPath: this.root }, sessionId: chosen.sessionId });
+    if (res.status !== 200) return this.notice(res.body?.message ?? "That conversation could not be resumed.");
+    this.conversation = chosen.sessionId;
+    const session = readConversation(this.root, chosen.sessionId, this.store());
+    this.state = restoreThread({ ...createInitialSessionState(this.autonomy), connection: this.state.connection }, session.turns.filter(t => !t.textDropped).map(restoredTurn));
+    this.scroll = 0;
+    this.notice(`Resumed "${chosen.title}". The next message continues it.`);
+  }
+
+  private store() {
+    return { readOnly: true, ...(this.deps.sessionStoreDir ? { baseDir: this.deps.sessionStoreDir } : {}) };
+  }
+
   private async undo() {
     if (this.running()) return this.notice("A task is running: undo once it has finished.");
     if (!this.runtime) return;
+    // Undo works on the folder's current conversation: make sure that is the one on this screen.
+    if (this.conversation) {
+      const current = await this.runtime.request("/v1/sessions/resume", "POST", { workspace: { rootPath: this.root }, sessionId: this.conversation });
+      if (current.status !== 200) return this.notice(current.body?.message ?? "This conversation could not be made current, so nothing was undone.");
+    }
     const plan = await this.runtime.request("/v1/session/undo", "POST", { workspace: { rootPath: this.root }, dryRun: true });
     if (plan.status !== 200) return this.notice(plan.body?.message ?? "Nothing to undo.");
     const verbs: Record<string, string> = { restore: "restore", delete: "delete", none: "already gone:" };

@@ -10,6 +10,7 @@ import {
   currentConversation,
   listConversations,
   loadSession,
+  readConversation,
   resumeConversation,
   sessionFilePath,
   startNewConversation,
@@ -79,9 +80,21 @@ describe("a folder's conversations", () => {
     expect(list.find(c => c.sessionId === crm.sessionId)).toMatchObject({ current: true, turns: 2 });
   });
 
-  it("does not keep an empty conversation it leaves, and resuming the current one changes nothing", () => {
+  it("reads any of the folder's conversations without making it current", () => {
     const crm = appendTurn(root, turn("build a CRM"), { baseDir });
+    const fresh = startNewConversation(root, { baseDir });
+    expect(readConversation(root, crm.sessionId, { baseDir }).turns[0].userMessage).toBe("build a CRM");
+    expect(readConversation(root, fresh.sessionId, { baseDir }).turns).toEqual([]);
+    expect(loadSession(root, { baseDir }).sessionId).toBe(fresh.sessionId);
+    expect(() => readConversation(root, "session-2-ff", { baseDir })).toThrow(ConversationNotFoundError);
+  });
+
+  it("keeps an empty conversation it leaves, for a thread still open on it, but does not list it", () => {
+    const crm = appendTurn(root, turn("build a CRM"), { baseDir });
+    const threadA = startNewConversation(root, { baseDir });
+    // A second new thread before the first said anything: the first thread's conversation stays.
     startNewConversation(root, { baseDir });
+    expect(resumeConversation(root, threadA.sessionId, { baseDir }).sessionId).toBe(threadA.sessionId);
     resumeConversation(root, crm.sessionId, { baseDir });
     expect(listConversations(root, { baseDir }).map(c => c.sessionId)).toEqual([crm.sessionId]);
     expect(resumeConversation(root, crm.sessionId, { baseDir }).sessionId).toBe(crm.sessionId);

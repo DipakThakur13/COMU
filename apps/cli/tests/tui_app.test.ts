@@ -22,8 +22,10 @@ class ScriptedModel implements ModelProvider {
   getCapabilities() {
     return { toolCalling: true, streaming: false, reasoning: false, vision: false, structuredOutput: true, maxContextTokens: 128000 };
   }
-  async generate(_req: ModelRequest): Promise<ModelResponse> {
+  lastPrompt = "";
+  async generate(req: ModelRequest): Promise<ModelResponse> {
     this.calls++;
+    this.lastPrompt = JSON.stringify(req);
     if (this.gate) await this.gate;
     return this.script.shift() ?? { text: "Done." };
   }
@@ -272,6 +274,28 @@ describe("the full-screen session", () => {
     await screenShows(second.app, "> the first question");
     second.term.type("/quit\r");
     await second.exit;
+  }, 120000);
+
+  it("starts a new conversation on /clear, and goes back to the last one on /resume", async () => {
+    model = new ScriptedModel([{ text: "A furniture CRM plan." }, { text: "A README draft." }]);
+    const { app, term, exit } = await open();
+    term.type("plan a CRM for furniture\r");
+    await screenShows(app, /● Task complete/);
+
+    term.type("/clear\r");
+    await screenShows(app, "New conversation. The last one is kept: /resume goes back to it.");
+    expect(app.screenText()).not.toContain("plan a CRM for furniture");
+    term.type("draft the README\r");
+    await screenShows(app, /● Task complete/);
+    expect(model.lastPrompt).not.toContain("furniture");
+
+    term.type("/resume\r");
+    await choose(app, term, "Resume which conversation?", "1");
+    await screenShows(app, 'Resumed "plan a CRM for furniture". The next message continues it.');
+    expect(app.screenText()).toContain("> plan a CRM for furniture");
+    expect(app.screenText()).not.toContain("draft the README");
+    term.type("/quit\r");
+    await exit;
   }, 120000);
 
   it("clears the prompt on one Ctrl-C and quits on two", async () => {

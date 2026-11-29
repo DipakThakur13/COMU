@@ -5,7 +5,7 @@ import path from "node:path";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { createRuntimeApp } from "@comu/agent-runtime";
 import { Paint } from "../src/render";
-import { CliDeps, EXIT, modelsCommand, runCommand, undoCommand } from "../src/run";
+import { CliDeps, EXIT, modelsCommand, runCommand, sessionsCommand, undoCommand } from "../src/run";
 import type { RunCommand } from "../src/args";
 
 /**
@@ -22,8 +22,10 @@ class ScriptedModel implements ModelProvider {
   getCapabilities() {
     return { toolCalling: true, streaming: false, reasoning: false, vision: false, structuredOutput: true, maxContextTokens: 128000 };
   }
+  lastPrompt = "";
   async generate(req: ModelRequest): Promise<ModelResponse> {
     this.requests.push({ tools: (req.tools ?? []).map(t => t.name) });
+    this.lastPrompt = JSON.stringify(req);
     if (this.gate) await this.gate;
     return this.script.shift() ?? { text: "Done." };
   }
@@ -203,6 +205,35 @@ describe("comu run", () => {
     model = new ScriptedModel([{ text: "From stdin." }]);
     await runCommand(run({ prompt: "" }), deps({ stdinText: async () => "summarise the notes\n" }));
     expect(out).toContain("> summarise the notes");
+  }, 60000);
+});
+
+describe("conversations from the command line", () => {
+  it("runs in a new conversation with --new, lists both, and resumes the first", async () => {
+    model = new ScriptedModel([{ text: "Planned." }, { text: "Drafted." }, { text: "Continued." }]);
+    expect(await runCommand(run({ prompt: "plan a CRM for furniture" }), deps())).toBe(EXIT.ok);
+    out = "";
+    await runCommand(run({ prompt: "draft the README", newConversation: true, json: true }), deps());
+    const result = JSON.parse(out.trim().split("\n").at(-1)!);
+    expect(result.sessionId).toMatch(/^session-/);
+    expect(model.lastPrompt).not.toContain("furniture");
+
+    out = "";
+    expect(await sessionsCommand({ command: "sessions", action: "list", json: true }, deps())).toBe(EXIT.ok);
+    const listed = JSON.parse(out);
+    expect(listed.map((c: any) => [c.title, c.current])).toEqual([
+      ["draft the README", true],
+      ["plan a CRM for furniture", false]
+    ]);
+
+    out = "";
+    await runCommand(run({ prompt: "continue it", sessionId: listed[1].sessionId }), deps());
+    expect(model.lastPrompt).toContain("plan a CRM for furniture");
+    out = "";
+    expect(await sessionsCommand({ command: "sessions", action: "list", json: false }, deps())).toBe(EXIT.ok);
+    expect(out).toMatch(/● plan a CRM for furniture\n.*2 messages .*· current/);
+    expect(await sessionsCommand({ command: "sessions", action: "resume", sessionId: "session-1-abc", json: false }, deps())).toBe(EXIT.usage);
+    expect(err).toMatch(/There is no conversation session-1-abc/);
   }, 60000);
 });
 
