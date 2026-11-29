@@ -1,11 +1,8 @@
-import { ModelProvider, ModelCapabilities, ModelRequest, ModelResponse, ToolCall, ModelRequestContext, ModelContentPart } from "@comu/model-core";
+import { ModelProvider, ModelCapabilities, ModelRequest, ModelResponse, ToolCall, ModelRequestContext, ModelContentPart, providerHttpError } from "@comu/model-core";
 import { ProviderTestResult } from "@comu/protocol";
 import { 
   ProviderError,
-  ProviderAuthenticationError,
-  ProviderRateLimitError,
   ProviderInvalidRequestError,
-  ProviderUnavailableError,
   ProviderProtocolError,
   UnsupportedModelError
 } from "@comu/shared";
@@ -53,6 +50,24 @@ export class NvidiaProvider implements ModelProvider {
     this.endpoint = NvidiaProvider.normalizeEndpoint(endpoint);
     if (modelId) {
       this.selectedModel = modelId;
+    }
+  }
+
+  /**
+   * The ids of the models this endpoint serves now, from its `/models` list, or undefined when the
+   * list cannot be had (offline, an endpoint without one, too slow). NVIDIA retires models on its
+   * own schedule, and a retired one answers 410 Gone: offering it would only lead to that.
+   */
+  public static async listServedModels(apiKey: string, endpoint = NvidiaProvider.DEFAULT_ENDPOINT, timeoutMs = 3000): Promise<Set<string> | undefined> {
+    const url = NvidiaProvider.normalizeEndpoint(endpoint).replace(/\/chat\/completions$/, "/models");
+    try {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+      if (!response.ok) return undefined;
+      const body = (await response.json()) as { data?: Array<{ id?: unknown }> };
+      const ids = (body.data ?? []).map(m => m.id).filter((id): id is string => typeof id === "string" && id.length > 0);
+      return ids.length > 0 ? new Set(ids) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -314,22 +329,14 @@ export class NvidiaProvider implements ModelProvider {
 
       if (!response.ok) {
         const errorText = await response.text();
-        const sanitizedText = errorText.slice(0, 100).replace(this.apiKey, "[REDACTED]");
-        const message = `NVIDIA API Error: ${response.status} - ${sanitizedText}`;
-        
-        if (response.status === 401 || response.status === 403) {
-          throw new ProviderAuthenticationError(message);
-        } else if (response.status === 429) {
-          throw new ProviderRateLimitError(message);
-        } else if (response.status === 400 || response.status === 422) {
-          throw new ProviderInvalidRequestError(message);
-        } else if (response.status === 502 || response.status === 503 || response.status === 504) {
-          // The provider's front door gave up rather than the model refusing. Worth one retry, and
-          // worth counting separately: these correlate with large requests.
-          throw new ProviderUnavailableError(message);
-        } else {
-          throw new ProviderError(message);
-        }
+        throw providerHttpError({
+          providerName: "NVIDIA",
+          providerId: "nvidia",
+          status: response.status,
+          body: errorText,
+          modelId: profile.id,
+          redact: text => (this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text)
+        });
       }
 
       if (body.stream && response.body) {

@@ -22,6 +22,21 @@ export class ProviderCancelledError extends ProviderError {}
 export class ProviderUnknownError extends ProviderError {}
 export class UnsupportedModelError extends ProviderError {}
 
+/**
+ * The provider no longer serves the model (HTTP 410 Gone, or a 404 that names the model). Not
+ * worth retrying: no attempt brings a retired model back, and the person has to choose another.
+ */
+export class ModelUnavailableError extends ProviderInvalidRequestError {
+  constructor(
+    message: string,
+    readonly providerId: string,
+    readonly modelId: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
 export class ToolError extends BaseError {}
 export class PermissionError extends BaseError {}
 export class WorkspaceError extends BaseError {}

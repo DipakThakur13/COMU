@@ -358,6 +358,9 @@ export interface TaskFailedEvent extends AgentEventBase {
   payload?: {
     code: string;
     message: string;
+    /** With MODEL_UNAVAILABLE: the model its provider no longer serves, so a host stops offering it. */
+    providerId?: string;
+    modelId?: string;
   };
 }
 

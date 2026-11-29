@@ -215,6 +215,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             if (event?.type === 'change.created' && typeof event.path === 'string') {
                 void this.diagnostics?.analyse(event.path, this.taskRoot);
             }
+            // The provider retired the model: stop offering it, so the next message is not sent to it.
+            const payload = event?.type === 'task.failed' ? event.payload : undefined;
+            if (payload?.code === 'MODEL_UNAVAILABLE' && typeof payload.providerId === 'string' && typeof payload.modelId === 'string') {
+                this.providerManager.markModelUnavailable(payload.providerId, payload.modelId);
+                void this.sendProvidersToWebview(true).catch(() => {});
+            }
         }
         return added;
     }

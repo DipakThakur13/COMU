@@ -30,6 +30,7 @@ describe("provider status is derived from the last probe", () => {
     // Nothing here may reach a network: the local daemon and the cloud endpoint are both stubbed.
     vi.spyOn(OllamaProvider, "probe").mockResolvedValue({ provider: "ollama", status: "CONNECTION_ERROR", message: "Ollama is not running." });
     vi.spyOn(OllamaProvider, "listModels").mockResolvedValue([]);
+    vi.spyOn(NvidiaProvider, "listServedModels").mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -133,5 +134,46 @@ describe("provider status is derived from the last probe", () => {
     const ollama = (await new ProviderManager().getProvidersState(true)).find(p => p.providerId === "ollama")!;
     expect(ollama.status).toBe("CONNECTION_ERROR");
     expect(ollama.lastCheck?.checkedAt).toBeDefined();
+  });
+});
+
+describe("the NVIDIA models offered", () => {
+  beforeEach(() => {
+    store.clear();
+    vi.stubEnv("NVIDIA_API_KEY", "");
+    vi.spyOn(OllamaProvider, "probe").mockResolvedValue({ provider: "ollama", status: "CONNECTION_ERROR", message: "Ollama is not running." });
+    vi.spyOn(OllamaProvider, "listModels").mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  const ids = async (manager: ProviderManager) => (await nvidiaOf(manager)).models.map(m => m.id);
+
+  it("are the ones NVIDIA says it serves, asked with the saved key", async () => {
+    const served = vi.spyOn(NvidiaProvider, "listServedModels").mockResolvedValue(new Set(["deepseek-ai/deepseek-v4-flash-0731", "nvidia/nemotron-3.5-lightning-30b-a3b"]));
+    const manager = new ProviderManager();
+    await manager.setProviderKey("nvidia", "nvapi-test");
+    expect(await ids(manager)).toEqual(["nvidia/nemotron-3.5-lightning-30b-a3b", "deepseek-ai/deepseek-v4-flash-0731"]);
+    expect(served.mock.calls[0][0]).toBe("nvapi-test");
+  });
+
+  it("are the whole catalogue when NVIDIA's list cannot be had, and never a model a task found retired", async () => {
+    vi.spyOn(NvidiaProvider, "listServedModels").mockResolvedValue(undefined);
+    const manager = new ProviderManager();
+    await manager.setProviderKey("nvidia", "nvapi-test");
+    expect(await ids(manager)).toContain("moonshotai/kimi-k3");
+    manager.markModelUnavailable("nvidia", "moonshotai/kimi-k3");
+    const after = await ids(manager);
+    expect(after).not.toContain("moonshotai/kimi-k3");
+    expect(after).toContain("deepseek-ai/deepseek-v4-flash-0731");
+  });
+
+  it("ask NVIDIA nothing without a key", async () => {
+    const served = vi.spyOn(NvidiaProvider, "listServedModels");
+    await ids(new ProviderManager());
+    expect(served).not.toHaveBeenCalled();
   });
 });

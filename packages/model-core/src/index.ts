@@ -115,6 +115,7 @@ export interface ModelRouter {
 }
 
 export * from "./manager.js";
+export * from "./http_errors.js";
 export * from "./capabilities.js";
 export * from "./profiles/astra.js";
 export * from "./profiles/ollama.js";

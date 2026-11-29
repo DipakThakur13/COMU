@@ -25,7 +25,8 @@ import {
   ModelProvider,
   OpenAICompatibleProvider,
   OllamaProvider,
-  ASTRA_CAPABILITY_PROFILE
+  ASTRA_CAPABILITY_PROFILE,
+  isModelUnavailable
 } from '@comu/model-core';
 import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS, newEventId } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
@@ -374,6 +375,30 @@ export function defaultProviderFactory(selection: ProviderSelection, providers: 
   throw new Error(`No provider serves model '${modelId}'.`);
 }
 
+/** NVIDIA's served-model list, kept briefly: the providers list is asked for often. */
+let nvidiaServedCache: { key: string; at: number; ids: Set<string> | undefined } | undefined;
+const NVIDIA_SERVED_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * The catalogue's NVIDIA models that can still be used: not one a task found retired (410 Gone)
+ * in this process, and, when NVIDIA's own list of served models can be had, only ones on it.
+ * Without a key, or when the list cannot be fetched, the catalogue less the retired ones.
+ */
+async function nvidiaModelsServed(hasKey: boolean, configured?: { apiKey?: string; endpoint?: string }) {
+  const usable = NvidiaModelCatalog.list().filter(m => !isModelUnavailable('nvidia', m.id));
+  const key = configured?.apiKey || process.env.NVIDIA_API_KEY;
+  if (!hasKey || !key) return usable;
+  const endpoint = configured?.endpoint || NvidiaProvider.DEFAULT_ENDPOINT;
+  const cacheKey = `${endpoint}\u0000${key.slice(-6)}`;
+  if (!nvidiaServedCache || nvidiaServedCache.key !== cacheKey || Date.now() - nvidiaServedCache.at > NVIDIA_SERVED_TTL_MS) {
+    nvidiaServedCache = { key: cacheKey, at: Date.now(), ids: await NvidiaProvider.listServedModels(key, endpoint) };
+  }
+  const served = nvidiaServedCache.ids;
+  // A list that names none of the catalogue is a different endpoint's, not news of retirement.
+  if (!served || !usable.some(m => served.has(m.id))) return usable;
+  return usable.filter(m => served.has(m.id));
+}
+
 /** What the runtime accepts as a model id, for a refusal that tells the caller what to send instead. */
 function describeAcceptedModels(): string {
   const nvidia = NvidiaModelCatalog.list().map(m => m.id).join(', ');
@@ -610,8 +635,9 @@ app.get('/v1/config/providers', asyncRoute(async (req, res) => {
       isLocal: false,
       status: hasNvidiaKey ? 'CONNECTED' : 'NOT_CONFIGURED',
       environmentDetected: envNvidia,
-      // The catalogue the provider validates against, so every id listed here is one a task accepts.
-      models: NvidiaModelCatalog.list().map(m => ({ id: m.id, name: m.displayName })),
+      // The catalogue the provider validates against, so every id listed here is one a task accepts,
+      // less any model NVIDIA no longer serves.
+      models: (await nvidiaModelsServed(hasNvidiaKey, runtimeConfig.providers?.['nvidia'])).map(m => ({ id: m.id, name: m.displayName })),
       description: 'High performance cloud inference powered by NVIDIA Nemotron'
     },
     {
@@ -769,6 +795,15 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
       error: 'UNKNOWN_MODEL',
       code: 'UNKNOWN_MODEL',
       message: `Unknown model '${modelId}'. Accepted: ${describeAcceptedModels()}`
+    });
+  }
+
+  // A model the provider already said it no longer serves would only fail the same way again.
+  if (!options.providerFactory && selection.providerId !== 'unknown' && isModelUnavailable(selection.providerId, modelId)) {
+    return res.status(400).json({
+      error: 'MODEL_UNAVAILABLE',
+      code: 'MODEL_UNAVAILABLE',
+      message: `${modelId} is no longer served by its provider. Choose another model.`
     });
   }
 

@@ -3,7 +3,7 @@ import { TaskContract, permissionsFromContract, toolAllowedByContract, validateT
 import { AgentEvent, SubagentType, TaskAutonomy, newEventId } from "@comu/protocol";
 import { ApprovalGate } from "./approval/approval_gate.js";
 import { ModelProvider, ModelMessage, ToolDefinition, ModelRequestManager, RequestManagerConfig } from "@comu/model-core";
-import { ProviderCancelledError } from "@comu/shared";
+import { ModelUnavailableError, ProviderCancelledError } from "@comu/shared";
 import { ToolExecutor, ToolRegistry, ToolContext, ToolCapability, neverAborted } from "@comu/tool-core";
 import { DiffEngine, ChangeSet } from "@comu/diff-engine";
 import { TaskPlanner, PlanStateManager } from "@comu/planning-engine";
@@ -919,6 +919,11 @@ export class AgentOrchestrator {
         ctx.onEvent({
           type: "task.failed",
           error: err.message,
+          // A retired model is the person's to replace; the host refreshes the models it offers.
+          payload:
+            err instanceof ModelUnavailableError
+              ? { code: "MODEL_UNAVAILABLE", message: err.message, providerId: err.providerId, modelId: err.modelId }
+              : { code: "PROVIDER_ERROR", message: err.message },
           eventId: newEventId(),
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
