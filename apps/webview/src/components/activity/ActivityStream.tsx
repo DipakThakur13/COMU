@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ActivityEntry, LiveStatus } from "@comu/ui-state";
 import { Button, EmptyState, Icon } from "../primitives/index.js";
@@ -25,11 +25,25 @@ export interface ActivityStreamProps {
 }
 
 /**
+ * A row's height exactly as it is laid out, fractions included.
+ *
+ * The library's default rounds each measurement to a whole pixel. Rows are not whole pixels (a
+ * routine row is 20.9px at the default font), and the window of rows is laid out at their true
+ * heights while the canvas is built from the rounded ones, so the error grows with every row in the
+ * window: a few pixels of the last row drawn under whatever follows the list.
+ */
+function measureRow(element: Element, entry: ResizeObserverEntry | undefined): number {
+  return entry?.borderBoxSize?.[0]?.blockSize ?? element.getBoundingClientRect().height;
+}
+
+/**
  * The primary surface.
  *
  * Virtualised: a long task emits thousands of events and rendering them all is what made the old
  * interface stall. Rows are measured dynamically because an expanded group is much taller than a
- * collapsed one.
+ * collapsed one. The canvas is only as tall as the sum of those measurements, and the streaming
+ * reply is placed after the canvas, so a measurement that is wrong by a pixel draws the reply a
+ * pixel into the last row.
  *
  * Follows the tail while the user is at the bottom, and stops following the moment they scroll up,
  * so reading history is never yanked away mid-sentence.
@@ -60,7 +74,8 @@ export function ActivityStream({
     // First-paint estimate so the initial render is a sensible window rather than nothing; the
     // real viewport replaces it as soon as the scroller is measured.
     initialRect: { width: 320, height: 600 },
-    getItemKey: index => entries[index]?.id ?? index
+    getItemKey: index => entries[index]?.id ?? index,
+    measureElement: measureRow
   });
 
   const onScroll = useCallback(() => {
@@ -71,15 +86,24 @@ export function ActivityStream({
   }, []);
 
   // Stay pinned to the newest activity only while the user has not scrolled away.
+  //
+  // On the total size too, not only on an append: a row is laid out at its estimate on the render
+  // that adds it and at its measured height on the next, so the canvas usually grows after the
+  // append has already been pinned. The same is true of rows that only mount once the pin has
+  // scrolled them into range.
+  const totalSize = virtualizer.getTotalSize();
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !following) return;
     el.scrollTop = el.scrollHeight;
-  }, [entries.length, streamingText, following]);
+  }, [entries.length, streamingText, following, totalSize]);
 
-  useEffect(() => {
-    if (entries.length > 0 && expandedIds.length >= 0) virtualizer.measure();
-  }, [expandedIds, entries.length, virtualizer]);
+  // No `virtualizer.measure()` on append or expand. Each row is observed for as long as it is
+  // mounted, so a row that grows or shrinks, an expanded group included, reports its own new size.
+  // `measure()` does the opposite of what its name suggests: it discards every size measured so far,
+  // and the rows already on screen are never measured again, because their size did not change and
+  // React does not call a stable ref twice. Each append used to leave every row but the newest
+  // sized by the 34px estimate, and the canvas ended where those estimates said.
 
   if (entries.length === 0 && !streamingText && !live) {
     return (
@@ -107,7 +131,7 @@ export function ActivityStream({
       ) : null}
 
       <div ref={scrollRef} className={styles.scroller} onScroll={onScroll} role="log" aria-label="Activity" aria-busy={status === "running"}>
-        <div className={styles.virtualCanvas} style={{ height: virtualizer.getTotalSize() }}>
+        <div className={styles.virtualCanvas} style={{ height: totalSize }}>
           <div
             className={styles.virtualWindow}
             style={{ transform: `translateY(${items[0]?.start ?? 0}px)` }}
@@ -116,7 +140,7 @@ export function ActivityStream({
               const entry = entries[item.index];
               if (!entry) return null;
               return (
-                <div key={item.key} data-index={item.index} ref={virtualizer.measureElement}>
+                <div key={item.key} className={styles.virtualItem} data-index={item.index} ref={virtualizer.measureElement}>
                   <ActivityRow
                     entry={entry}
                     expanded={expandedIds.includes(entry.id)}
