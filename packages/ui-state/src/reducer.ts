@@ -552,7 +552,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.error = {
         code: e.payload?.code || (next.limit ? "LIMIT_REACHED" : "TASK_FAILED"),
         message: e.payload?.message || e.error || "Task failed",
-        hint: next.limit ? "Raise the limit or split the task." : undefined
+        hint: next.limit ? "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes." : undefined
       };
       next.timing = { ...next.timing, endedAt: Date.parse(e.timestamp) || Date.now() };
       next.pendingApproval = undefined;
@@ -579,7 +579,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.error = {
         code: "LIMIT_REACHED",
         message: describeFailure({ code: "LIMIT_REACHED", message: "" }, e.limit) ?? `Limit reached: ${e.limit}`,
-        hint: "Raise the limit or split the task."
+        hint: "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes."
       };
       break;
 

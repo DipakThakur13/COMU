@@ -1,6 +1,6 @@
 import path from "node:path";
 import os from "node:os";
-import type { AgentEvent, InteractionRequest, InteractionResponse, McpServerStatus, ProviderConfig, TaskAutonomy, TaskMode } from "@comu/protocol";
+import { interactiveTaskLimits, type AgentEvent, type InteractionRequest, type InteractionResponse, type McpServerStatus, type ProviderConfig, type TaskAutonomy, type TaskMode } from "@comu/protocol";
 import { createInitialSessionState, reduceEvent, restoredTurn, restoreThread, startTask, type SessionState } from "@comu/ui-state";
 import { loadSession } from "@comu/session-store";
 import { describeDeclared, partition, trustKey } from "@comu/mcp-config";
@@ -357,6 +357,8 @@ export class TuiApp {
       mode: this.mode,
       autonomy: this.autonomy,
       workspace: { rootPath: this.root },
+      // A person is watching, as in the panel: room to build something, and Esc to stop it.
+      limits: interactiveTaskLimits(),
       ...(this.options.mapTokens !== undefined ? { repoMap: { maxTokens: this.options.mapTokens } } : {}),
       ...(this.options.sandbox || this.options.sandboxNetwork ? { sandbox: { ...(this.options.sandbox ? { mode: this.options.sandbox } : {}), ...(this.options.sandboxNetwork ? { network: true } : {}) } } : {})
     });

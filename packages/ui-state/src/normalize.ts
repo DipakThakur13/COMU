@@ -321,6 +321,21 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
       };
 
     case "task.failed":
+      // A budget ran out: nothing went wrong, and the work so far is on disk. It says which budget
+      // and how to carry on, instead of "Task failed · execution limit reached".
+      if (event.payload?.code === "LIMIT_REACHED" || context.limit) {
+        const which = describeFailure({ code: "LIMIT_REACHED", message: "" }, context.limit);
+        return {
+          id,
+          category: "SYSTEM_EVENT",
+          level: "outcome",
+          status: "warning",
+          title: "Stopped at its limit",
+          shortDescription: `${which}. Say “continue” to carry on`,
+          timestamp,
+          details: { code: "LIMIT_REACHED", ...(context.limit ? { limit: context.limit } : {}) }
+        };
+      }
       return {
         id,
         category: "SYSTEM_EVENT",

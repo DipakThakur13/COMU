@@ -60,6 +60,20 @@ export interface TaskRequest {
     mode?: "auto" | "required" | "off";
     network?: boolean;
   };
+  /** The task's budget. Omitted means the runtime's defaults (30 steps, 5 minutes). */
+  limits?: Partial<Pick<AgentLimits, "maxSteps" | "maxToolCalls" | "maxExecutionTimeMs">>;
+}
+
+/**
+ * The budget for a task someone is watching, in the panel or the terminal: room to build
+ * something from an empty folder, where the runtime's defaults (30 steps, 5 minutes) stop a few
+ * files in. The person can stop it at any time; the limit only guards against a task that never
+ * ends. Tool calls scale with steps, since a step can make several.
+ */
+export function interactiveTaskLimits(maxSteps = 100, maxMinutes = 30): { maxSteps: number; maxToolCalls: number; maxExecutionTimeMs: number } {
+  const steps = Number.isInteger(maxSteps) && maxSteps >= 5 ? Math.min(maxSteps, 1000) : 100;
+  const minutes = Number.isFinite(maxMinutes) && maxMinutes >= 1 ? Math.min(maxMinutes, 120) : 30;
+  return { maxSteps: steps, maxToolCalls: Math.min(steps * 3, 5000), maxExecutionTimeMs: Math.round(minutes * 60_000) };
 }
 
 export type TraceEventType =

@@ -239,8 +239,9 @@ describe("the outcome is the row the eye lands on", () => {
     expect(state.activity).toHaveLength(1);
     const outcome = state.activity[0];
     expect(outcome.level).toBe("outcome");
-    expect(outcome.title).toBe("Task failed");
-    expect(outcome.shortDescription).toBe("time limit reached");
+    // A budget running out is a stop, not a failure, and says how to carry on.
+    expect(outcome).toMatchObject({ title: "Stopped at its limit", status: "warning" });
+    expect(outcome.shortDescription).toBe("time limit reached. Say “continue” to carry on");
   });
 
   it("marks a pending approval as an outcome, because nothing proceeds until it is answered", () => {

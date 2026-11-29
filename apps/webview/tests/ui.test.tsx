@@ -371,7 +371,7 @@ describe("ActivityStream", () => {
   it("gives an outcome a shape of its own, so a failure cannot read as a directory listing", async () => {
     const state = stateFrom([
       ev("tool.completed", { tool: "read_file", target: "src/a.ts", result: { path: "src/a.ts" } }),
-      ev("task.failed", { error: "boom", payload: { code: "LIMIT_REACHED", message: "maxToolCalls" } })
+      ev("task.failed", { error: "boom", payload: { code: "TASK_FAILED", message: "boom" } })
     ]);
     const { container } = render(
       <ActivityStream entries={state.activity} elidedCount={0} expandedIds={[]} onToggle={() => {}} status="failed" />

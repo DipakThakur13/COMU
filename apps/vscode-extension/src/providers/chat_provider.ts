@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { WebviewMessage, ExtensionMessage } from '../protocol/messages';
-import { AgentEvent, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, TaskAutonomy, TASK_AUTONOMY_LEVELS, interactiveTaskLimits } from '@comu/protocol';
 import { RuntimeClient } from '../runtime/runtime_client';
 import { SSEClient } from '../runtime/sse_client';
 import { TaskSessionStore } from '../sessions/task_session_store';
@@ -317,7 +317,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 workspace: workspaceCtx,
                 editor: editorCtx,
                 repoMap: { maxTokens: repoMapTokens() },
-                sandbox: sandboxSettings()
+                sandbox: sandboxSettings(),
+                limits: taskLimits()
             });
 
             this.taskRoot = workspaceCtx.rootPath;
@@ -498,6 +499,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
+}
+
+/** The task's budget from settings: comu.agent.maxSteps and comu.agent.maxMinutes. */
+function taskLimits() {
+    const config = vscode.workspace.getConfiguration('comu');
+    return interactiveTaskLimits(config.get<number>('agent.maxSteps', 100), config.get<number>('agent.maxMinutes', 30));
 }
 
 /** The repository map's budget from settings: a whole number from 0 (off) to 16384. */
