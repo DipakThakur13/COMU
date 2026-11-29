@@ -62,6 +62,11 @@ export interface TaskRequest {
   };
   /** The task's budget. Omitted means the runtime's defaults (30 steps, 5 minutes). */
   limits?: Partial<Pick<AgentLimits, "maxSteps" | "maxToolCalls" | "maxExecutionTimeMs">>;
+  /**
+   * The conversation this message continues. If another is current in the folder, this one
+   * becomes current first (refused while a task runs there). Omitted: the current conversation.
+   */
+  sessionId?: string;
 }
 
 /**

@@ -30,7 +30,21 @@ import {
 } from '@comu/model-core';
 import { AgentEvent, McpServerConfig, ProviderConfig, TaskMode, TASK_MODES, TaskAutonomy, TASK_AUTONOMY_LEVELS, newEventId } from '@comu/protocol';
 import { InMemoryTaskEventStore } from './event_store.js';
-import { appendTurn, buildTurnContext, defaultBaseDir, loadSession, recordCheckpoint, recordUndo, relativePath, type TurnContext } from '@comu/session-store';
+import {
+  ConversationNotFoundError,
+  appendTurn,
+  buildTurnContext,
+  currentConversation,
+  defaultBaseDir,
+  listConversations,
+  loadSession,
+  recordCheckpoint,
+  recordUndo,
+  relativePath,
+  resumeConversation,
+  startNewConversation,
+  type TurnContext
+} from '@comu/session-store';
 import { describePlan, executeUndo, planUndo, UndoExecutionError } from './undo.js';
 import { DiagnosticsHub, type DiagnosticsHubOptions } from './diagnostics_hub.js';
 import { McpManager, type McpManagerOptions } from '@comu/tool-mcp';
@@ -545,6 +559,10 @@ app.locals.mcp = mcp;
 /** The workspace each task runs in, so an undo can refuse while a task there may still write. */
 const taskWorkspaces = new Map<string, string>();
 
+/** A task in this workspace has not finished: it may still write files and record its turn. */
+const workspaceBusy = (workspaceRoot: string): boolean =>
+  [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
+
 /**
  * The context a new turn in this workspace is built from. A session that cannot be read never
  * stops the task: it runs as a first turn, and the reason is logged.
@@ -922,6 +940,38 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'INVALID_SANDBOX', code: 'INVALID_SANDBOX', message: sandboxResolution.message });
   }
 
+  // Conversation: the one the caller continues, made current again if another one is; else the
+  // current one. Its id is reported back, so a surface knows which conversation it is showing.
+  let conversationId: string | undefined;
+  const store = { baseDir: options.sessionStoreDir };
+  if (typeof taskReq.sessionId === 'string' && taskReq.sessionId.trim()) {
+    const wanted = taskReq.sessionId.trim();
+    try {
+      if (currentConversation(workspaceRoot, store).sessionId !== wanted) {
+        if (workspaceBusy(workspaceRoot)) {
+          return res.status(409).json({
+            error: 'CONVERSATION_BUSY',
+            code: 'CONVERSATION_BUSY',
+            message: 'A task is running in another conversation in this folder. Let it finish or stop it first.'
+          });
+        }
+        resumeConversation(workspaceRoot, wanted, store);
+      }
+      conversationId = wanted;
+    } catch (e: any) {
+      if (e instanceof ConversationNotFoundError) {
+        return res.status(404).json({ error: 'CONVERSATION_NOT_FOUND', code: 'CONVERSATION_NOT_FOUND', message: e.message });
+      }
+      console.error(`The conversation for ${workspaceRoot} could not be prepared; this turn runs in the current one: ${e?.message || e}`);
+    }
+  } else {
+    try {
+      conversationId = currentConversation(workspaceRoot, store).sessionId;
+    } catch (e: any) {
+      console.error(`The session for ${workspaceRoot} could not be read: ${e?.message || e}`);
+    }
+  }
+
   const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 
   const controller = new AbortController();
@@ -929,7 +979,7 @@ app.post('/v1/tasks', asyncRoute(async (req, res) => {
   taskWorkspaces.set(taskId, workspaceRoot);
 
   // The resolved budget is reported back, so a caller that measures a run knows what it ran under.
-  res.status(201).json({ taskId, workspaceRoot, limits: taskLimits });
+  res.status(201).json({ taskId, workspaceRoot, limits: taskLimits, ...(conversationId ? { sessionId: conversationId } : {}) });
 
   const emit = (event: AgentEvent) => {
     eventStore.append(event);
@@ -1346,6 +1396,46 @@ app.delete('/v1/workspace/memory/:id', asyncRoute(async (req, res) => {
  * changes left to undo. dryRun answers what would happen and changes nothing. All or nothing: a turn
  * with any file that cannot be proven restorable is refused whole, with each file's reason.
  */
+/**
+ * A folder's conversations: list them, start a new one, go back to an earlier one. The current
+ * conversation is the one the next task continues, with its history; the others are kept as they
+ * were. Starting or resuming waits for the folder's running task, which records its turn into
+ * the current conversation when it ends.
+ */
+const conversationRoute = (handler: (workspaceRoot: string, body: any, res: any) => unknown) => (req: any, res: any) => {
+  const workspace = resolveWorkspaceRoot(req.body?.workspace);
+  if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+  try {
+    return handler(workspace.rootPath, req.body ?? {}, res);
+  } catch (e: any) {
+    if (e instanceof ConversationNotFoundError) return res.status(404).json({ ok: false, code: 'CONVERSATION_NOT_FOUND', message: e.message });
+    return res.status(500).json({ ok: false, code: 'SESSION_UNREADABLE', message: `The conversations could not be read: ${e?.message || e}` });
+  }
+};
+const busyResponse = (res: any) =>
+  res.status(409).json({ ok: false, code: 'TASK_RUNNING', message: 'A task is running in this folder. Let it finish or stop it first.' });
+
+app.post('/v1/sessions/list', conversationRoute((root, _body, res) => {
+  const store = { baseDir: options.sessionStoreDir, readOnly: true };
+  return res.json({ ok: true, conversations: listConversations(root, store) });
+}));
+
+app.post('/v1/sessions/new', conversationRoute((root, _body, res) => {
+  if (workspaceBusy(root)) return busyResponse(res);
+  const fresh = startNewConversation(root, { baseDir: options.sessionStoreDir });
+  return res.json({ ok: true, sessionId: fresh.sessionId });
+}));
+
+app.post('/v1/sessions/resume', conversationRoute((root, body, res) => {
+  if (typeof body.sessionId !== 'string' || !body.sessionId) {
+    return res.status(400).json({ ok: false, code: 'SESSION_ID_REQUIRED', message: 'Name the conversation to resume (sessionId).' });
+  }
+  const current = currentConversation(root, { baseDir: options.sessionStoreDir });
+  if (current.sessionId !== body.sessionId && workspaceBusy(root)) return busyResponse(res);
+  const resumed = resumeConversation(root, body.sessionId, { baseDir: options.sessionStoreDir });
+  return res.json({ ok: true, sessionId: resumed.sessionId, turns: resumed.turns.length });
+}));
+
 app.post('/v1/session/undo', (req, res) => {
   const body = req.body || {};
   const workspace = resolveWorkspaceRoot(body.workspace);
@@ -1356,8 +1446,7 @@ app.post('/v1/session/undo', (req, res) => {
   const taskId = typeof body.taskId === 'string' && body.taskId.trim() ? body.taskId.trim() : undefined;
 
   // A running task may be about to write any of the files, and would record its turn over ours.
-  const running = [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
-  if (running) {
+  if (workspaceBusy(workspaceRoot)) {
     return res.status(409).json({
       ok: false,
       code: 'TASK_RUNNING',
