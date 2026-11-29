@@ -13,10 +13,15 @@
   },
   "dependencies": {
     "@comu/agent-runtime": "workspace:*",
+    "@comu/diff-engine": "workspace:*",
     "@comu/mcp-config": "workspace:*",
     "@comu/protocol": "workspace:*",
     "@comu/session-store": "workspace:*",
     "@comu/tool-mcp": "workspace:*",
     "@comu/ui-state": "workspace:*"
+  },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
+    "ajv": "^8.20.0"
   }
 }

@@ -3,6 +3,7 @@ import { HELP, parseArgs, UsageError } from "./args.js";
 import { Paint, useColor } from "./render.js";
 import { CliDeps, EXIT, mcpCommand, modelsCommand, runCommand, undoCommand } from "./run.js";
 import { processTerminal, TuiApp } from "./tui/app.js";
+import { runAcp } from "./acp/stdio.js";
 
 declare const __COMU_VERSION__: string | undefined;
 const VERSION = typeof __COMU_VERSION__ === "string" ? __COMU_VERSION__ : "0.3.1";
@@ -83,6 +84,11 @@ async function main(): Promise<number> {
       return modelsCommand(command, deps);
     case "mcp":
       return mcpCommand(command, deps);
+    case "acp": {
+      const { command: _, ...options } = command;
+      // Stdout is the protocol's: no prompt may ever be asked or printed there.
+      return runAcp({ ...options, version: VERSION }, { ...deps, interactive: false });
+    }
     case "tui": {
       if (!interactive) {
         sink.err(`${paint.red("comu:")} the full-screen session needs a terminal. Use "comu run <prompt>" in scripts.\n`);

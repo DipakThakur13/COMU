@@ -62,7 +62,17 @@ export interface TuiCommand {
   noMcp?: boolean;
 }
 
-export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | TuiCommand | { command: "help"; topic?: string } | { command: "version" };
+/** `comu acp`: an Agent Client Protocol agent on stdin and stdout, for an editor to start. */
+export interface AcpCommand {
+  command: "acp";
+  model?: string;
+  sandbox?: "auto" | "required" | "off";
+  sandboxNetwork?: boolean;
+  noMcp?: boolean;
+  mapTokens?: number;
+}
+
+export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | TuiCommand | AcpCommand | { command: "help"; topic?: string } | { command: "version" };
 
 export class UsageError extends Error {}
 
@@ -118,12 +128,18 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     for (const name of flags.keys()) if (!allowed.includes(name)) throw new UsageError(`Unknown option ${name} for "comu ${command}". Run "comu help ${command}".`);
   };
 
-  if (command === "run" || command === "tui") {
+  if (command === "run" || command === "tui" || command === "acp") {
     const isRun = command === "run";
-    known([
-      "--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp",
-      ...(isRun ? ["--json", "--require-verified", "--max-steps"] : [])
-    ]);
+    // The editor chooses the folder, the mode and the autonomy, so acp takes neither.
+    known(
+      command === "acp"
+        ? ["--model", "-m", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]
+        : [
+            "--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp",
+            ...(isRun ? ["--json", "--require-verified", "--max-steps"] : [])
+          ]
+    );
+    if (command === "acp" && positional.length > 0) throw new UsageError(`"comu acp" takes no arguments (got "${positional.join(" ")}"). An editor starts it and sends the prompts.`);
     if (!isRun && positional.length > 0) {
       throw new UsageError(`"comu" opens the session in this terminal and takes no prompt (got "${positional.join(" ")}"). Type it there, or use "comu run <prompt>".`);
     }
@@ -154,6 +170,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       ...(bool("--sandbox-network") ? { sandboxNetwork: true } : {}),
       ...(bool("--no-mcp") ? { noMcp: true } : {})
     };
+    if (command === "acp") {
+      const { mode: _mode, cwd: _cwd, autonomy: _autonomy, ...acp } = shared;
+      return { command: "acp", ...acp };
+    }
     if (!isRun) return { command: "tui", ...shared };
     return {
       command: "run",
@@ -201,6 +221,7 @@ Usage:
   comu undo [options]           Put back every file the last turn changed
   comu models                   List the models COMU can use
   comu mcp                      List the MCP servers a run here would start
+  comu acp [options]            Be an ACP agent for an editor (Zed, JetBrains, ...)
   comu help [command]           Help for a command
 
 Keys come from the environment: NVIDIA_API_KEY, OPENAI_API_KEY (with OPENAI_BASE_URL for any
@@ -248,6 +269,23 @@ arrow keys or a digit. It takes the options of "comu run" except --json, --requi
 Keys: enter sends · alt+enter adds a line · esc stops the task · shift+tab changes the autonomy
 · pgup/pgdn scroll · up/down earlier messages · ctrl-c twice, ctrl-d or /quit leaves.
 Commands: /model, /mode, /autonomy, /undo, /mcp, /clear, /help, /quit.`,
+  acp: `comu acp [options]
+
+Runs COMU as an Agent Client Protocol agent: an editor that speaks ACP starts it and talks to it
+on stdin and stdout. In Zed, add to settings.json:
+
+  "agent_servers": { "COMU": { "command": "comu", "args": ["acp"], "env": { "NVIDIA_API_KEY": "…" } } }
+
+The editor chooses the folder, and its mode menu offers Ask before edits, Edit automatically,
+Plan and Read only. Approvals appear as the editor's own permission prompts, and /undo puts
+back what the last turn changed. Sessions are COMU's, one per folder, shared with VS Code and
+"comu run".
+
+  -m, --model <id>        The model (or COMU_MODEL); the editor's model menu can change it.
+      --map-tokens <n>    Room for the repository map (default 2048; 0 for none).
+      --sandbox <mode>    auto (default), required or off, as for "comu run".
+      --sandbox-network   Let sandboxed commands reach the network.
+      --no-mcp            Start no MCP servers (the editor's included).`,
   models: `comu models [--json]
 
 Lists the providers COMU knows, whether each is usable here, and their models.`,

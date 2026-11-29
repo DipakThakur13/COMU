@@ -129,6 +129,9 @@ importers:
       '@comu/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
+      '@comu/diff-engine':
+        specifier: workspace:*
+        version: link:../../packages/diff-engine
       '@comu/mcp-config':
         specifier: workspace:*
         version: link:../../packages/mcp-config
@@ -144,6 +147,13 @@ importers:
       '@comu/ui-state':
         specifier: workspace:*
         version: link:../../packages/ui-state
+    devDependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.12.0
+        version: 2.12.0(zod@3.25.76)
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
 
   apps/vscode-extension:
     dependencies:
@@ -640,6 +650,15 @@ importers:
         version: 1.6.1(@types/node@20.19.43)(jsdom@25.0.1)
 
 packages:
+
+  '@agentclientprotocol/sdk@2.12.0':
+    resolution: {integrity: sha512-nSkamfY4Lw9/AVBU5G5V9p82ScXhANDMBybQwcPH/9+euUtZm04/VFUMaLj4gLFEXxQEy+QP1VQiKgSRbYVIPg==}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+      zod: ^3.25.76 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/server':
+        optional: true
 
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
@@ -3546,6 +3565,10 @@ packages:
         optional: true
 
 snapshots:
+
+  '@agentclientprotocol/sdk@2.12.0(zod@3.25.76)':
+    dependencies:
+      zod: 3.25.76
 
   '@asamuzakjp/css-color@3.2.0':
     dependencies:

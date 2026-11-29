@@ -69,6 +69,13 @@ describe("comu's arguments", () => {
     expect(() => parseArgs(["tui", "--json"])).toThrow(/Unknown option --json/);
   });
 
+  it("reads comu acp, which leaves the folder, mode and autonomy to the editor", () => {
+    expect(parseArgs(["acp", "-m", "ollama:qwen3-coder", "--sandbox-network"], {}, true)).toEqual({ command: "acp", model: "ollama:qwen3-coder", sandboxNetwork: true });
+    expect(parseArgs(["acp"], { COMU_MODEL: "gpt-4o" })).toEqual({ command: "acp", model: "gpt-4o" });
+    expect(() => parseArgs(["acp", "--cwd", "x"])).toThrow(/Unknown option --cwd for "comu acp"/);
+    expect(() => parseArgs(["acp", "fix it"])).toThrow(/takes no arguments/);
+  });
+
   it("answers help and version", () => {
     expect(parseArgs([])).toEqual({ command: "help", topic: undefined });
     expect(parseArgs(["help", "run"])).toEqual({ command: "help", topic: "run" });

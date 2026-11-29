@@ -23,3 +23,20 @@ export function reverseUnifiedDiff(patch: string, content: string): string | und
   const result = diff.applyPatch(content, reversed, { fuzzFactor: 0 });
   return result === false ? undefined : result;
 }
+
+/**
+ * The content a unified diff produces from `content`, or undefined when it is not a single-file
+ * unified diff or does not apply exactly. The forward counterpart of reverseUnifiedDiff: used to
+ * show a proposed edit as the file before and after, for an editor that draws its own diff.
+ */
+export function applyUnifiedDiff(patch: string, content: string): string | undefined {
+  let parsed: diff.StructuredPatch[];
+  try {
+    parsed = diff.parsePatch(patch);
+  } catch {
+    return undefined;
+  }
+  if (parsed.length !== 1 || parsed[0].hunks.length === 0) return undefined;
+  const result = diff.applyPatch(content, parsed[0], { fuzzFactor: 0 });
+  return result === false ? undefined : result;
+}
