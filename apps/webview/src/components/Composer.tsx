@@ -29,6 +29,8 @@ export interface ComposerProps {
   onAutonomy: (autonomy: TaskAutonomy) => void;
   onModel: (modelId: string) => void;
   onSubmit: () => void;
+  /** The question the task is waiting on, when there is one: Enter answers it instead of sending. */
+  answering?: string;
   /** Stops the running task. The send button becomes the stop button while COMU works. */
   onCancel?: () => void;
 }
@@ -52,7 +54,8 @@ export function Composer({
   onAutonomy,
   onModel,
   onSubmit,
-  onCancel
+  onCancel,
+  answering
 }: ComposerProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -67,7 +70,8 @@ export function Composer({
   // Only a model one of the usable providers offers can be sent; anything else would be refused.
   const modelKnown = !!modelId && usable.some(p => p.models.some(m => m.id === modelId));
   const autonomyHint = AUTONOMY.find(a => a.value === autonomy)?.hint ?? "";
-  const canSend = !busy && !!text.trim() && modelKnown;
+  // Answering needs no model: it goes to the task already running.
+  const canSend = answering !== undefined ? !!text.trim() : !busy && !!text.trim() && modelKnown;
 
   const cycleAutonomy = () => {
     const index = AUTONOMY.findIndex(a => a.value === autonomy);
@@ -82,7 +86,9 @@ export function Composer({
           className={styles.input}
           value={text}
           rows={2}
-          placeholder={busy ? "COMU is working. Esc to interrupt" : "Describe a change, or ask about the code"}
+          placeholder={
+            answering !== undefined ? "Type your answer to COMU's question" : busy ? "COMU is working. Esc to interrupt" : "Describe a change, or ask about the code"
+          }
           aria-label="Prompt"
           onChange={event => onText(event.target.value)}
           onKeyDown={event => {
@@ -147,7 +153,9 @@ export function Composer({
             </select>
           </label>
 
-          {busy && onCancel ? (
+          {answering !== undefined ? (
+            <Button className={styles.send} icon="arrowUp" label="Answer (Enter)" disabled={!canSend} onClick={onSubmit} />
+          ) : busy && onCancel ? (
             <Button className={`${styles.send} ${styles.stop}`} icon="stop" label="Stop the task (Esc)" onClick={onCancel} />
           ) : (
             <Button className={styles.send} icon="arrowUp" label="Send (Enter)" disabled={!canSend} onClick={onSubmit} />

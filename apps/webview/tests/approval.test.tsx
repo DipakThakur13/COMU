@@ -2,7 +2,9 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, within, fireEvent } from "@testing-library/react";
 import type { ApprovalView } from "@comu/ui-state";
+import type { InteractionRequest } from "@comu/protocol";
 import { ApprovalCard } from "../src/components/approval/ApprovalCard.js";
+import { QuestionCard } from "../src/components/approval/QuestionCard.js";
 import { PlanRibbon } from "../src/components/plan/PlanRibbon.js";
 import { ChangesPanel } from "../src/components/changes/ChangesPanel.js";
 
@@ -341,5 +343,46 @@ describe("ApprovalCard: a tool from an MCP server", () => {
     expect(screen.getByText(/"title": "Login is slow"/)).toBeTruthy();
     expect(screen.getByText("tool:mcp__tracker__create_ticket")).toBeTruthy();
     expect(screen.getByText("Yes, and don't ask again for this tool")).toBeTruthy();
+  });
+});
+
+describe("QuestionCard", () => {
+  const question = (over: Partial<InteractionRequest> = {}): InteractionRequest => ({
+    interactionId: "q-1",
+    taskId: "t1",
+    type: "INPUT",
+    title: "Clarification needed",
+    message: "What would you like me to do with it — explain it, review it, plan changes, or make changes?",
+    options: ["Explain it", "Review it", "Plan changes", "Make changes"],
+    status: "PENDING",
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    ...over
+  });
+
+  it("shows what COMU asks, with numbered answers that answer it", () => {
+    const onRespond = vi.fn();
+    render(<QuestionCard question={question()} onRespond={onRespond} />);
+    expect(screen.getByText(/explain it, review it, plan changes, or make changes\?/)).toBeTruthy();
+    const answers = within(screen.getByRole("list", { name: "Your answer" })).getAllByRole("button");
+    expect(answers.map(b => b.textContent)).toEqual(["1Explain it", "2Review it", "3Plan changes", "4Make changes"]);
+    fireEvent.click(screen.getByRole("button", { name: /Make changes/ }));
+    expect(onRespond).toHaveBeenCalledWith({ type: "INPUT", value: "Make changes" });
+  });
+
+  it("takes an answer in one's own words, and says the prompt box answers too", () => {
+    const onRespond = vi.fn();
+    render(<QuestionCard question={question({ options: undefined, message: "Which database should the CRM use?" })} onRespond={onRespond} />);
+    const send = screen.getByRole("button", { name: "Answer" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Your own answer" }), { target: { value: "  SQLite  " } });
+    fireEvent.click(send);
+    expect(onRespond).toHaveBeenCalledWith({ type: "INPUT", value: "SQLite" });
+    expect(screen.getByText(/answer from the prompt box below/)).toBeTruthy();
+  });
+
+  it("focuses the card, not an answer", () => {
+    render(<QuestionCard question={question()} onRespond={() => {}} />);
+    expect(document.activeElement?.getAttribute("role")).toBe("group");
   });
 });

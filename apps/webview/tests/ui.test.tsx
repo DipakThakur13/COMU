@@ -306,6 +306,16 @@ describe("Composer", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("answers the question a task is waiting on, even with no model chosen", () => {
+    const onSubmit = vi.fn();
+    renderComposer({ text: "Make changes", modelId: undefined, answering: "What would you like me to do with it?", onSubmit });
+    expect(screen.getByRole("textbox", { name: "Prompt" }).getAttribute("placeholder")).toMatch(/answer to COMU's question/);
+    expect(screen.queryByRole("button", { name: /Send/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Answer/ }).hasAttribute("disabled")).toBe(false);
+  });
+
   it("sends a model a usable provider offers", () => {
     const onSubmit = vi.fn();
     renderComposer({ text: "do something", modelId: "m1", onSubmit });

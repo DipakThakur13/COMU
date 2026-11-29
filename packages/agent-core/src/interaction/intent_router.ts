@@ -23,6 +23,12 @@ const ENGINEERING_KEYWORDS = /\b(fail|failing|broken|bug|error|tests?|issue|repa
 /** A path or a file name with an extension: the message is pointing at the workspace. */
 const FILE_REFERENCE = /[\\/]|\b[\w-]+\.[a-z0-9]{1,5}\b/i;
 
+/**
+ * "continue", "resume task", "keep going", "try again": a message that only says to carry on with
+ * what the previous turn was doing, whatever stopped it (a limit, a failure, Esc).
+ */
+const CONTINUATION = /^(?:(?:continue|resume|proceed|retry|carry on|keep going|go on|go ahead|try again|finish)(?:\s+(?:the|this|that|your|my))?(?:\s+(?:task|work|job|it|one|where you left off|from where you (?:left|stopped)(?: off)?|with (?:it|the task|the work)))?|pick up where you left off|do it|yes,? continue|ok,? continue)[\s.!]*$/i;
+
 /** Anything a model could be asked to classify on demand. */
 export interface IntentClassifier {
   classify(message: string, taskId: string, runId: string, signal?: AbortSignal): Promise<IntentClassification>;
@@ -140,6 +146,18 @@ export class IntentRouter {
     if (!context) return null;
 
     const text = message.trim().toLowerCase();
+
+    // Carrying on: the previous turn's mode, with nothing to clarify. Asking "explain, review, plan
+    // or change?" of "resume task" after a turn that stopped at a limit sent people in circles.
+    if (context.previousMode && context.previousMode !== "AMBIGUOUS" && CONTINUATION.test(stripPoliteness(text))) {
+      return {
+        mode: context.previousMode,
+        confidence: 0.9,
+        source: "context",
+        reasons: ["asks to carry on with the previous turn"],
+        requiresClarification: false,
+      };
+    }
 
     // A follow-up to a text answer revises that answer. "add inline CSS to it", after a turn that
     // answered with a snippet and changed nothing, would otherwise go to AGENT on the verb "add" and

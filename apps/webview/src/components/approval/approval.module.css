@@ -287,3 +287,48 @@
   font-size: var(--comu-text-xs);
   color: var(--comu-status-warn);
 }
+
+/* A question's own answer: a single line and a button, under the numbered answers. */
+.ownAnswer {
+  display: flex;
+  gap: var(--comu-space-1);
+  min-width: 0;
+}
+
+.ownInput {
+  flex: 1;
+  min-width: 0;
+  padding: 4px var(--comu-space-2);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-surface-sunken);
+  color: var(--comu-text);
+  font-family: var(--comu-font);
+  font-size: var(--comu-text-sm);
+}
+
+.ownInput:focus {
+  outline: none;
+  border-color: var(--comu-focus);
+}
+
+.ownSend {
+  flex: none;
+  padding: 4px var(--comu-space-3);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-sm);
+  background: transparent;
+  color: var(--comu-text);
+  font-size: var(--comu-text-sm);
+}
+
+.ownSend:hover:not(:disabled),
+.ownSend:focus-visible {
+  outline: none;
+  border-color: var(--comu-focus);
+  background: var(--comu-selected);
+}
+
+.ownSend:disabled {
+  opacity: 0.45;
+}

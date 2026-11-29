@@ -50,6 +50,8 @@ export interface StoreState {
   toggleExpanded: (id: string) => void;
   setShowElided: (show: boolean) => void;
   submit: () => void;
+  /** Sends the prompt box's text as the answer to the question the task is waiting on. */
+  answerFromComposer: () => void;
   cancel: () => void;
   /** Asks the host to rewind the code to before a turn. The host confirms with the person first. */
   undoTurn: (taskId: string) => void;
@@ -195,6 +197,14 @@ export const useStore = create<StoreState>((set, get) => ({
       mode: ui.composer.mode,
       autonomy: ui.composer.autonomy
     });
+    set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
+  },
+
+  answerFromComposer: () => {
+    const { ui, session } = get();
+    const value = ui.composer.text.trim();
+    if (!value || !session.pendingInteraction || session.pendingInteraction.type === "APPROVAL") return;
+    get().respondInteraction({ type: "INPUT", value });
     set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
   },
 

@@ -6,6 +6,7 @@ import { Composer } from "./components/Composer.js";
 import { Onboarding } from "./components/Onboarding.js";
 import { ActivityStream } from "./components/activity/ActivityStream.js";
 import { ApprovalCard } from "./components/approval/ApprovalCard.js";
+import { QuestionCard } from "./components/approval/QuestionCard.js";
 import { PlanRibbon } from "./components/plan/PlanRibbon.js";
 import { ChangesPanel } from "./components/changes/ChangesPanel.js";
 import { Drawer } from "./components/drawer/Drawer.js";
@@ -25,6 +26,8 @@ export function App() {
   const settingsTarget = useStore(s => s.settingsTarget);
 
   const busy = session.status === "running" || session.status === "cancelling";
+  // A question the task is waiting on (not a permission): the prompt box answers it.
+  const question = !session.pendingApproval && session.pendingInteraction?.type !== "APPROVAL" ? session.pendingInteraction : undefined;
 
   // The activity surface is the thread: every turn of the session, each opening with what the user
   // said, the live one last. Rebuilt only when a turn or the live turn's rows change.
@@ -115,6 +118,10 @@ export function App() {
             <ErrorBoundary region="approval card">
               <ApprovalCard approval={session.pendingApproval} onRespond={store.respondInteraction} />
             </ErrorBoundary>
+          ) : question ? (
+            <ErrorBoundary region="question card">
+              <QuestionCard question={question} onRespond={store.respondInteraction} />
+            </ErrorBoundary>
           ) : null}
 
           <ErrorBoundary region="activity stream">
@@ -169,8 +176,9 @@ export function App() {
           onMode={store.setMode}
           onAutonomy={store.setAutonomy}
           onModel={store.setModel}
-          onSubmit={store.submit}
+          onSubmit={question ? store.answerFromComposer : store.submit}
           onCancel={store.cancel}
+          {...(question ? { answering: question.message || question.title } : {})}
         />
       </ErrorBoundary>
     </div>
