@@ -529,6 +529,13 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       const folded = foldStreamingRequest(next, e.requestId);
       next.streaming = folded.streaming;
       next.activity = folded.activity;
+      // A reply that did not stream arrives whole, here: the same row a streamed one becomes. Not a
+      // worker's, which belongs to the worker. The final answer later merges into it, not beside it.
+      const unstreamed = typeof e.text === "string" ? e.text.trim() : "";
+      if (unstreamed && (e.channel ?? "main") === "main" && !e.subagentId) {
+        const reasoning = typeof e.reasoning === "string" && e.reasoning.trim() ? e.reasoning.trim() : undefined;
+        next.activity = capActivity(appendActivity(next.activity, messageItem(`msg-${e.requestId}`, unstreamed, e.timestamp, reasoning))).entries;
+      }
       break;
     }
 

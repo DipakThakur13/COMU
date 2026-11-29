@@ -30483,7 +30483,17 @@ var require_dist14 = __commonJS({
             const generatePromise = this.provider.generate(request, context);
             const response = await Promise.race([generatePromise, timeoutPromise]);
             const latencyMs = Date.now() - attemptStartTime;
+            const unstreamed = {
+              text: !deltaCounters.get("text") && typeof response.text === "string" && response.text.trim() ? response.text : void 0,
+              reasoning: !deltaCounters.get("reasoning") && typeof response.thinking === "string" && response.thinking.trim() ? response.thinking : void 0
+            };
             this.onEvent({
+              ...unstreamed.text || unstreamed.reasoning ? {
+                ...unstreamed.text ? { text: unstreamed.text } : {},
+                ...unstreamed.reasoning ? { reasoning: unstreamed.reasoning } : {},
+                channel: this.config.streamChannel,
+                ...this.config.subagentId ? { subagentId: this.config.subagentId } : {}
+              } : {},
               type: "model_request.succeeded",
               eventId: `evt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
               taskId,

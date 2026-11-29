@@ -330,6 +330,21 @@ export class AcpAgent {
         return undefined;
       }
 
+      case "model_request.succeeded": {
+        // A reply that did not stream arrives whole here; the editor gets it as if it had.
+        if ((event.channel ?? "main") !== "main") return undefined;
+        if (typeof event.reasoning === "string" && event.reasoning.trim()) {
+          this.update(id, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: event.reasoning } });
+        }
+        const reply = typeof event.text === "string" ? event.text.trim() : "";
+        if (!reply) return undefined;
+        const text = `${turn.sent.length > 0 && !turn.sent.endsWith("\n") ? "\n\n" : ""}${reply}`;
+        turn.lastRequestId = event.requestId;
+        turn.sent += text;
+        this.update(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+        return undefined;
+      }
+
       case "tool.started": {
         const toolCallId = String(event.toolCallId ?? `call-${++this.callCounter}`);
         const target = typeof event.target === "string" ? event.target : undefined;

@@ -162,6 +162,22 @@ describe("the full-screen session", () => {
     expect(await exit).toBe(EXIT.ok);
   }, 120000);
 
+  it("shows what a model that does not stream says between tool calls", async () => {
+    model = new ScriptedModel([
+      { text: "Let me add the line.", toolCalls: [{ id: "w1", name: "write_file", arguments: { path: "notes.txt", content: "original\nsecond\n" } }] },
+      { text: "Added a line." },
+      { text: "All done." }
+    ]);
+    const { app, term, exit } = await open({ mode: "AGENT", autonomy: "auto" });
+    term.type("add a line\r");
+    const screen = await screenShows(app, /● Task complete/);
+    expect(screen).toContain("● Let me add the line.");
+    expect(screen).toContain("● Added a line.");
+    expect(screen.split("All done.").length - 1).toBe(1);
+    term.type("/quit\r");
+    await exit;
+  }, 120000);
+
   it("says no on Esc, and ignores an Enter typed as the question appears", async () => {
     model = new ScriptedModel([write("notes.txt", "changed\n"), { text: "It was refused." }]);
     const { app, term, exit } = await open({ mode: "AGENT", autonomy: "ask" });

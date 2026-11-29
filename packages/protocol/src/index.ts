@@ -126,6 +126,17 @@ export interface ModelRequestSucceededEvent extends ModelRequestEventBase {
   /** Cost in USD when the model's profile carries a price. Absent means unknown, never zero. */
   costUsd?: number;
   model?: string;
+  /**
+   * The reply's text, present only when none of it streamed. A provider that answers in one piece
+   * emits no token deltas, and without this a reply between tool calls ("Now let me update the
+   * routes") reached no surface at all: only the task's final answer did.
+   */
+  text?: string;
+  /** The reply's reasoning, on the same terms as `text`. */
+  reasoning?: string;
+  /** With `text` or `reasoning`: the stream it belongs to, as on token deltas. A worker's reply is not the thread's. */
+  channel?: ModelStreamChannel;
+  subagentId?: string;
 }
 
 /**

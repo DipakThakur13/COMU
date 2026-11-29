@@ -272,6 +272,32 @@ describe("reduceEvent: streaming", () => {
   });
 });
 
+describe("reduceEvent: replies that did not stream", () => {
+  it("shows each as the row a streamed reply becomes, and the final answer once", () => {
+    const state = reduceAll([
+      ev("task.started"),
+      ev("model_request.succeeded", { requestId: "q1", text: "Now let me update the routes.", reasoning: "Index next.", channel: "main" }),
+      ev("change.created", { path: "src/index.ts", operation: "MODIFY", additions: 2, deletions: 0 }),
+      ev("model_request.succeeded", { requestId: "q2", text: "Orders are routed.", channel: "main" }),
+      ev("task.completed", { finalText: "Orders are routed." })
+    ]);
+    const replies = state.activity.filter(a => !isActivityGroup(a) && a.category === "AGENT_MESSAGE");
+    expect(replies.map(r => (r as ActivityItem).shortDescription)).toEqual(["Now let me update the routes.", "Orders are routed."]);
+    expect((replies[0].details as any).reasoning).toBe("Index next.");
+  });
+
+  it("leaves a worker's reply to the worker, and adds nothing for a reply that streamed", () => {
+    const state = reduceAll([
+      ev("task.started"),
+      ev("model_request.succeeded", { requestId: "w1", text: "Found it in billing.ts.", channel: "subagent", subagentId: "s1" }),
+      ev("model.token_delta", { requestId: "q3", runId: "r", channel: "main", kind: "text", delta: "Streamed.", index: 0 }),
+      ev("model_request.succeeded", { requestId: "q3" })
+    ]);
+    const replies = state.activity.filter(a => !isActivityGroup(a) && a.category === "AGENT_MESSAGE");
+    expect(replies.map(r => (r as ActivityItem).shortDescription)).toEqual(["Streamed."]);
+  });
+});
+
 describe("reduceEvent: workers and changes", () => {
   it("upserts workers by id rather than duplicating them", () => {
     const state = reduceAll([

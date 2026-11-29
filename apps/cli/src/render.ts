@@ -79,6 +79,18 @@ export class HumanRenderer {
       return;
     }
 
+    // A reply that did not stream arrives whole when its request succeeds: printed as its own
+    // paragraph, as a streamed one would have been. A worker's is not the thread's.
+    if (event.type === "model_request.succeeded" && typeof event.text === "string" && event.text.trim() && (event.channel ?? "main") === "main" && !event.subagentId) {
+      this.endStream();
+      this.blankLine();
+      this.streamRequest = event.requestId;
+      this.lastMessage = event.text.trim();
+      this.write(`${this.lastMessage}\n`);
+      this.streaming = true;
+      return;
+    }
+
     if (event.type === "task.completed" && event.finalText) this.finalAnswer(String(event.finalText));
 
     const row = normalizeEvent(event, this.context);
