@@ -105,6 +105,22 @@ describe("Primitives", () => {
 describe("Header", () => {
   const base = stateFrom([ev("task.started"), ev("agent.status", { status: "THINKING" })]);
 
+  it("offers a new conversation and the earlier ones, but not while a task runs", () => {
+    const onNew = vi.fn();
+    const onResume = vi.fn();
+    const idle = createInitialSessionState();
+    const { rerender } = render(<Header session={idle} onOpenSettings={() => {}} onNewConversation={onNew} onResumeConversation={onResume} />);
+    expect(screen.getByRole("heading").textContent).toBe("New conversation");
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier conversations" }));
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(onResume).toHaveBeenCalledTimes(1);
+
+    rerender(<Header session={base} onOpenSettings={() => {}} onNewConversation={onNew} onResumeConversation={onResume} />);
+    expect((screen.getByRole("button", { name: "New conversation" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Earlier conversations" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("never shows a completion nothing verified as a plain, green Completed", () => {
     const unverified = reduceEvent(base, ev("task.completed", { finalText: "Done.", verification: "NOT_VERIFIED" }));
     render(<Header session={unverified} onCancel={() => {}} onOpenSettings={() => {}} />);

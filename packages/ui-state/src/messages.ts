@@ -153,6 +153,16 @@ export interface WebviewUndoTurnMessage {
   taskId?: string;
 }
 
+/** Start a new conversation in the folder: the panel empties, the last conversation is kept. */
+export interface WebviewNewConversationMessage {
+  type: "new_conversation";
+}
+
+/** Choose an earlier conversation to go back to (the host shows the list). */
+export interface WebviewResumeConversationMessage {
+  type: "resume_conversation";
+}
+
 export interface WebviewTelemetryMessage {
   type: "telemetry_metric";
   name: string;
@@ -176,4 +186,6 @@ export type WebviewToHostMessage =
   | WebviewTestProviderMessage
   | WebviewSaveCodeMessage
   | WebviewUndoTurnMessage
+  | WebviewNewConversationMessage
+  | WebviewResumeConversationMessage
   | WebviewTelemetryMessage;

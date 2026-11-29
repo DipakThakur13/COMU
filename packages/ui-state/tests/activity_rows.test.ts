@@ -244,6 +244,18 @@ describe("the outcome is the row the eye lands on", () => {
     expect(outcome.shortDescription).toBe("time limit reached. Say “continue” to carry on");
   });
 
+  it("keeps a repair tried twice a failure: continuing would only try it again", () => {
+    const state = reduceAll([
+      ev("task.started"),
+      ev("agent.limit_reached", { limit: "duplicateRepairStrategy" }),
+      ev("task.failed", { error: "Repair limit reached", payload: { code: "DUPLICATE_REPAIR_STRATEGY", message: "The same repair was attempted twice." } })
+    ]);
+    const outcome = state.activity[state.activity.length - 1];
+    expect(outcome).toMatchObject({ title: "Task failed", status: "failed" });
+    expect(outcome.shortDescription).not.toMatch(/continue/);
+    expect(state.error?.hint).toBeUndefined();
+  });
+
   it("marks a pending approval as an outcome, because nothing proceeds until it is answered", () => {
     const state = reduceAll([
       ev("interaction.requested", {

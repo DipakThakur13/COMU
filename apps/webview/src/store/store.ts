@@ -55,6 +55,10 @@ export interface StoreState {
   cancel: () => void;
   /** Asks the host to rewind the code to before a turn. The host confirms with the person first. */
   undoTurn: (taskId: string) => void;
+  /** A new conversation in the folder; the host empties the panel when it has started. */
+  newConversation: () => void;
+  /** Asks the host for the list of earlier conversations, to resume one. */
+  resumeConversation: () => void;
   respondInteraction: (response: InteractionResponse) => void;
   saveProviderKey: (providerId: string, key: string, endpoint?: string) => void;
   removeProviderKey: (providerId: string) => void;
@@ -215,6 +219,14 @@ export const useStore = create<StoreState>((set, get) => ({
 
   undoTurn: taskId => {
     get().post({ type: "undo_turn", taskId });
+  },
+
+  newConversation: () => {
+    get().post({ type: "new_conversation" });
+  },
+
+  resumeConversation: () => {
+    get().post({ type: "resume_conversation" });
   },
 
   respondInteraction: response => {

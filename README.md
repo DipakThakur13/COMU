@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Sixteen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Seventeen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -160,6 +160,14 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   permission prompt. The mode menu offers Ask before edits, Edit automatically, Plan and Read
   only, and the model menu lists the models usable here. Sessions are COMU's, one per folder:
   one started in VS Code continues in Zed.
+- **Conversations.** A folder keeps its conversations: start a new one (no history from the
+  last) and go back to any earlier one with all of its history. In VS Code, use the panel's
+  *New conversation* and *Earlier conversations* buttons, or **COMU: New Conversation** and
+  **COMU: Resume Conversation…**. In the terminal, `/clear` and `/resume` in the full-screen
+  session, or `comu sessions` and `comu run --new`. In an ACP editor, a new thread is a new
+  conversation and its history lists them all. Each surface names the conversation it shows, so
+  two of them in one folder never write into each other's conversation. Undo works on the
+  conversation you are looking at.
 - **Fixes from a real session.** Building an app from an empty folder on Windows with an NVIDIA
   model hit eight problems, now fixed:
   - **Questions:** a question COMU asked never appeared, so the task waited on it. It now has a
@@ -387,7 +395,8 @@ accepted as arguments.
 ```bash
 node apps/cli/dist/comu.js -m ollama:qwen2.5-coder
 ```
-That opens the folder's session full screen: type what to do and press Enter. `/help` lists the
+That opens the folder's current conversation full screen: type what to do and press Enter.
+`/clear` starts a new conversation and `/resume` goes back to an earlier one; `/help` lists the
 commands. Ctrl-C twice (or `/quit`) leaves. For one task at a time, from scripts or CI:
 ```bash
 node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"

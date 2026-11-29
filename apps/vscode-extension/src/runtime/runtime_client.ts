@@ -9,6 +9,17 @@ export interface HealthStatus {
 export interface TaskInfo {
     taskId: string;
     status: string;
+    /** The conversation the task continues, as the runtime reports it. */
+    sessionId?: string;
+}
+
+export interface ConversationInfo {
+    sessionId: string;
+    title: string;
+    createdAt: string;
+    updatedAt: string;
+    turns: number;
+    current: boolean;
 }
 
 export const DEFAULT_RUNTIME_BASE_URL = 'http://127.0.0.1:3456';
@@ -81,7 +92,31 @@ export class RuntimeClient {
         }
 
         const data = await res.json() as any;
-        return { taskId: data.taskId, status: data.status };
+        return { taskId: data.taskId, status: data.status, ...(data.sessionId ? { sessionId: data.sessionId } : {}) };
+    }
+
+    /** The folder's conversations, most recent first, the current one marked. */
+    public async listConversations(workspace: { rootPath: string }): Promise<ConversationInfo[]> {
+        const res = await this.conversationRequest('/v1/sessions/list', { workspace });
+        return Array.isArray(res.conversations) ? res.conversations : [];
+    }
+
+    /** Starts a new conversation in the folder; resolves with its id. */
+    public async newConversation(workspace: { rootPath: string }): Promise<string> {
+        return (await this.conversationRequest('/v1/sessions/new', { workspace })).sessionId;
+    }
+
+    /** Makes an earlier conversation the folder's current one. */
+    public async resumeConversation(workspace: { rootPath: string }, sessionId: string): Promise<void> {
+        await this.conversationRequest('/v1/sessions/resume', { workspace, sessionId });
+    }
+
+    /** A refusal (a task running, a conversation that is gone) is thrown with the runtime's own words. */
+    private async conversationRequest(route: string, body: unknown): Promise<any> {
+        const res = await fetch(`${this.baseUrl}${route}`, { method: 'POST', headers: await this.getHeaders(), body: JSON.stringify(body) });
+        const data = await res.json().catch(() => ({})) as any;
+        if (!res.ok) throw new Error(data?.message || `The runtime answered ${res.status}.`);
+        return data;
     }
 
     /**

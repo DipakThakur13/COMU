@@ -37888,25 +37888,33 @@ var require_dist22 = __commonJS({
     var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var index_exports = {};
     __export(index_exports, {
+      ConversationNotFoundError: () => ConversationNotFoundError2,
       LAST_CHANGE_DIFF_CHAR_BUDGET: () => LAST_CHANGE_DIFF_CHAR_BUDGET,
       MAX_DIFF_CHARS_PER_FILE: () => MAX_DIFF_CHARS_PER_FILE,
       MAX_FINAL_TEXT_CHARS: () => MAX_FINAL_TEXT_CHARS,
+      MAX_SAVED_CONVERSATIONS: () => MAX_SAVED_CONVERSATIONS,
       MAX_SESSION_BYTES: () => MAX_SESSION_BYTES,
       MAX_USER_MESSAGE_CHARS: () => MAX_USER_MESSAGE_CHARS,
       RECENT_HISTORY_CHAR_BUDGET: () => RECENT_HISTORY_CHAR_BUDGET,
       appendTurn: () => appendTurn2,
       buildTurnContext: () => buildTurnContext2,
+      currentConversation: () => currentConversation2,
       defaultBaseDir: () => defaultBaseDir2,
       deriveWorkingState: () => deriveWorkingState,
       emptyWorkingState: () => emptyWorkingState,
+      listConversations: () => listConversations2,
       loadSession: () => loadSession2,
       newSession: () => newSession,
       normaliseRoot: () => normaliseRoot,
+      readConversation: () => readConversation,
       recordCheckpoint: () => recordCheckpoint2,
       recordUndo: () => recordUndo2,
       redactSecrets: () => redactSecrets,
       relativePath: () => relativePath3,
-      sessionFilePath: () => sessionFilePath
+      resumeConversation: () => resumeConversation2,
+      sessionFilePath: () => sessionFilePath,
+      startNewConversation: () => startNewConversation2,
+      writeSession: () => writeSession
     });
     module2.exports = __toCommonJS(index_exports);
     var import_node_fs2 = __toESM2(require("fs"));
@@ -38206,6 +38214,99 @@ ${pair[1].content.slice(-(historyBudget - Math.min(pair[0].content.length, histo
         return { path: change.path, operation: change.operation, diff };
       });
       return { taskId: turn.taskId, userMessage: turn.userMessage, files, diffOmitted };
+    }
+    var import_node_fs22 = __toESM2(require("fs"));
+    var import_node_path22 = __toESM2(require("path"));
+    var MAX_SAVED_CONVERSATIONS = 50;
+    var ConversationNotFoundError2 = class extends Error {
+    };
+    var SESSION_ID = /^session-[0-9]+-[0-9a-f]+$/;
+    function savedDir(workspaceRoot, options) {
+      return import_node_path22.default.join(import_node_path22.default.dirname(sessionFilePath(workspaceRoot, options)), "sessions");
+    }
+    function savedFile(workspaceRoot, sessionId, options) {
+      if (!SESSION_ID.test(sessionId)) throw new ConversationNotFoundError2(`There is no conversation ${sessionId}.`);
+      return import_node_path22.default.join(savedDir(workspaceRoot, options), `${sessionId}.json`);
+    }
+    function readSession(file, workspaceRoot) {
+      try {
+        const parsed = JSON.parse(import_node_fs22.default.readFileSync(file, "utf8"));
+        return parsed.version === 1 && parsed.workspaceRoot === normaliseRoot(workspaceRoot) && typeof parsed.sessionId === "string" ? parsed : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+    function summary(session, current) {
+      const first = session.turns.find((t) => t.userMessage?.trim())?.userMessage.trim().split("\n")[0] ?? "";
+      return {
+        sessionId: session.sessionId,
+        title: first ? first.length > 80 ? `${first.slice(0, 79)}\u2026` : first : "New conversation",
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+        turns: session.turns.length,
+        current
+      };
+    }
+    function replaceCurrent(workspaceRoot, next, options) {
+      const currentFile = sessionFilePath(workspaceRoot, options);
+      const current = import_node_fs22.default.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : void 0;
+      if (current) {
+        import_node_fs22.default.mkdirSync(savedDir(workspaceRoot, options), { recursive: true, mode: 448 });
+        import_node_fs22.default.renameSync(currentFile, savedFile(workspaceRoot, current.sessionId, options));
+      }
+      if ("from" in next) import_node_fs22.default.renameSync(next.from, currentFile);
+      else writeSession(currentFile, next.session);
+      prune(workspaceRoot, options);
+    }
+    function currentConversation2(workspaceRoot, options = {}) {
+      const file = sessionFilePath(workspaceRoot, options);
+      const existing = import_node_fs22.default.existsSync(file) ? readSession(file, workspaceRoot) : void 0;
+      if (existing) return existing;
+      const session = loadSession2(workspaceRoot, options);
+      writeSession(file, session);
+      return session;
+    }
+    function startNewConversation2(workspaceRoot, options = {}) {
+      const fresh = newSession(workspaceRoot);
+      replaceCurrent(workspaceRoot, { session: fresh }, options);
+      return fresh;
+    }
+    function resumeConversation2(workspaceRoot, sessionId, options = {}) {
+      const current = loadSession2(workspaceRoot, { ...options, readOnly: true });
+      if (current.sessionId === sessionId) return current;
+      const file = savedFile(workspaceRoot, sessionId, options);
+      const saved = import_node_fs22.default.existsSync(file) ? readSession(file, workspaceRoot) : void 0;
+      if (!saved) throw new ConversationNotFoundError2(`There is no conversation ${sessionId} in this folder.`);
+      replaceCurrent(workspaceRoot, { from: file }, options);
+      return saved;
+    }
+    function readConversation(workspaceRoot, sessionId, options = {}) {
+      const currentFile = sessionFilePath(workspaceRoot, options);
+      const current = import_node_fs22.default.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : void 0;
+      if (current?.sessionId === sessionId) return current;
+      const file = savedFile(workspaceRoot, sessionId, options);
+      const saved = import_node_fs22.default.existsSync(file) ? readSession(file, workspaceRoot) : void 0;
+      if (!saved) throw new ConversationNotFoundError2(`There is no conversation ${sessionId} in this folder.`);
+      return saved;
+    }
+    function listConversations2(workspaceRoot, options = {}) {
+      const out = [];
+      const currentFile = sessionFilePath(workspaceRoot, options);
+      const current = import_node_fs22.default.existsSync(currentFile) ? readSession(currentFile, workspaceRoot) : void 0;
+      if (current) out.push(summary(current, true));
+      const dir = savedDir(workspaceRoot, options);
+      for (const name of import_node_fs22.default.existsSync(dir) ? import_node_fs22.default.readdirSync(dir) : []) {
+        if (!name.endsWith(".json")) continue;
+        const saved = readSession(import_node_path22.default.join(dir, name), workspaceRoot);
+        if (saved && saved.sessionId !== current?.sessionId && saved.turns.length > 0) out.push(summary(saved, false));
+      }
+      return out.sort((a, b) => a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+    }
+    function prune(workspaceRoot, options) {
+      const dir = savedDir(workspaceRoot, options);
+      if (!import_node_fs22.default.existsSync(dir)) return;
+      const files = import_node_fs22.default.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => ({ file: import_node_path22.default.join(dir, n), at: import_node_fs22.default.statSync(import_node_path22.default.join(dir, n)).mtimeMs })).sort((a, b) => b.at - a.at);
+      for (const old of files.slice(MAX_SAVED_CONVERSATIONS)) import_node_fs22.default.rmSync(old.file, { force: true });
     }
   }
 });
@@ -73117,6 +73218,7 @@ function createRuntimeApp(options = {}) {
   const mcp = new import_tool_mcp.McpManager(options.mcp);
   app2.locals.mcp = mcp;
   const taskWorkspaces = /* @__PURE__ */ new Map();
+  const workspaceBusy = (workspaceRoot) => [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
   const sessionContextFor = (workspaceRoot) => {
     try {
       return (0, import_session_store2.buildTurnContext)((0, import_session_store2.loadSession)(workspaceRoot, { baseDir: options.sessionStoreDir }));
@@ -73447,11 +73549,40 @@ function createRuntimeApp(options = {}) {
     if (!sandboxResolution.ok) {
       return res.status(400).json({ error: "INVALID_SANDBOX", code: "INVALID_SANDBOX", message: sandboxResolution.message });
     }
+    let conversationId;
+    const store = { baseDir: options.sessionStoreDir };
+    if (typeof taskReq.sessionId === "string" && taskReq.sessionId.trim()) {
+      const wanted = taskReq.sessionId.trim();
+      try {
+        if ((0, import_session_store2.currentConversation)(workspaceRoot, store).sessionId !== wanted) {
+          if (workspaceBusy(workspaceRoot)) {
+            return res.status(409).json({
+              error: "CONVERSATION_BUSY",
+              code: "CONVERSATION_BUSY",
+              message: "A task is running in another conversation in this folder. Let it finish or stop it first."
+            });
+          }
+          (0, import_session_store2.resumeConversation)(workspaceRoot, wanted, store);
+        }
+        conversationId = wanted;
+      } catch (e) {
+        if (e instanceof import_session_store2.ConversationNotFoundError) {
+          return res.status(404).json({ error: "CONVERSATION_NOT_FOUND", code: "CONVERSATION_NOT_FOUND", message: e.message });
+        }
+        console.error(`The conversation for ${workspaceRoot} could not be prepared; this turn runs in the current one: ${e?.message || e}`);
+      }
+    } else {
+      try {
+        conversationId = (0, import_session_store2.currentConversation)(workspaceRoot, store).sessionId;
+      } catch (e) {
+        console.error(`The session for ${workspaceRoot} could not be read: ${e?.message || e}`);
+      }
+    }
     const taskId = `task-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const controller = new AbortController();
     taskControllers.set(taskId, controller);
     taskWorkspaces.set(taskId, workspaceRoot);
-    res.status(201).json({ taskId, workspaceRoot, limits: taskLimits });
+    res.status(201).json({ taskId, workspaceRoot, limits: taskLimits, ...conversationId ? { sessionId: conversationId } : {} });
     const emit = (event) => {
       eventStore.append(event);
       const streams = eventStreams.get(taskId) || [];
@@ -73787,6 +73918,35 @@ function createRuntimeApp(options = {}) {
       res.status(500).json({ error: err.message });
     }
   }));
+  const conversationRoute = (handler) => (req, res) => {
+    const workspace = resolveWorkspaceRoot(req.body?.workspace);
+    if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+    try {
+      return handler(workspace.rootPath, req.body ?? {}, res);
+    } catch (e) {
+      if (e instanceof import_session_store2.ConversationNotFoundError) return res.status(404).json({ ok: false, code: "CONVERSATION_NOT_FOUND", message: e.message });
+      return res.status(500).json({ ok: false, code: "SESSION_UNREADABLE", message: `The conversations could not be read: ${e?.message || e}` });
+    }
+  };
+  const busyResponse = (res) => res.status(409).json({ ok: false, code: "TASK_RUNNING", message: "A task is running in this folder. Let it finish or stop it first." });
+  app2.post("/v1/sessions/list", conversationRoute((root, _body, res) => {
+    const store = { baseDir: options.sessionStoreDir, readOnly: true };
+    return res.json({ ok: true, conversations: (0, import_session_store2.listConversations)(root, store) });
+  }));
+  app2.post("/v1/sessions/new", conversationRoute((root, _body, res) => {
+    if (workspaceBusy(root)) return busyResponse(res);
+    const fresh = (0, import_session_store2.startNewConversation)(root, { baseDir: options.sessionStoreDir });
+    return res.json({ ok: true, sessionId: fresh.sessionId });
+  }));
+  app2.post("/v1/sessions/resume", conversationRoute((root, body, res) => {
+    if (typeof body.sessionId !== "string" || !body.sessionId) {
+      return res.status(400).json({ ok: false, code: "SESSION_ID_REQUIRED", message: "Name the conversation to resume (sessionId)." });
+    }
+    const current = (0, import_session_store2.currentConversation)(root, { baseDir: options.sessionStoreDir });
+    if (current.sessionId !== body.sessionId && workspaceBusy(root)) return busyResponse(res);
+    const resumed = (0, import_session_store2.resumeConversation)(root, body.sessionId, { baseDir: options.sessionStoreDir });
+    return res.json({ ok: true, sessionId: resumed.sessionId, turns: resumed.turns.length });
+  }));
   app2.post("/v1/session/undo", (req, res) => {
     const body = req.body || {};
     const workspace = resolveWorkspaceRoot(body.workspace);
@@ -73795,8 +73955,7 @@ function createRuntimeApp(options = {}) {
     }
     const workspaceRoot = workspace.rootPath;
     const taskId = typeof body.taskId === "string" && body.taskId.trim() ? body.taskId.trim() : void 0;
-    const running = [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
-    if (running) {
+    if (workspaceBusy(workspaceRoot)) {
       return res.status(409).json({
         ok: false,
         code: "TASK_RUNNING",

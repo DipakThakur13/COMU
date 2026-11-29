@@ -131,6 +131,12 @@ The end-to-end tests start the real runtime with a scripted model injected throu
 
 MCP servers come from `apps/cli/src/mcp.ts`, by the extension's rule (`@comu/mcp-config`); tests point `HOME` at a temporary folder so this machine's own settings are never read. What the CLI does not do: there is no editor to report diagnostics after edits, so none are waited for.
 
+### Conversations (`packages/session-store/src/conversations.ts`)
+
+A folder's current conversation is `<app data>/comu/workspaces/<key>/session.json`, where it always was, so everything that reads "the session" (turn context, undo, the panel's restore) means the current conversation. Earlier conversations are `<key>/sessions/<sessionId>.json`. Starting a new conversation or resuming one moves files by rename, so a crash leaves either the old arrangement or the new one. The runtime's `/v1/sessions/{list,new,resume}` refuse while a task runs in the folder, because that task records its turn into the current conversation when it ends.
+
+Every surface sends the id of the conversation it shows with each task (`TaskRequest.sessionId`); the runtime makes it current first if another one is. That is what keeps two surfaces on one folder (the panel and an ACP thread, say) from writing into each other's conversation. Undo works on the current conversation, so each surface makes its own current before undoing. Empty conversations are kept, because an editor thread may still be open on one, but lists leave earlier empty ones out.
+
 ### The full-screen session (`apps/cli/src/tui`)
 
 `comu` alone in a terminal opens `TuiApp` (`app.ts`): the same in-process runtime, with the thread built by the panel's own reducer (`reduceEvent`, `threadEntries`), so a row looks the same in both. The rest is split so most of it is pure and tested without a terminal:

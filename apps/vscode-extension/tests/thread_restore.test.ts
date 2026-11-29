@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { appendTurn, loadSession, sessionFilePath, type Turn } from "@comu/session-store";
+import { appendTurn, listConversations, loadSession, readConversation, sessionFilePath, startNewConversation, type Turn } from "@comu/session-store";
 import { createInitialSessionState, restoreThread, restoredTurn, threadEntries } from "@comu/ui-state";
 
 /**
@@ -75,5 +75,20 @@ describe("restoring the thread from the session file", () => {
     fs.writeFileSync(file, "{ not json", "utf8");
     expect(loadSession(root, { baseDir, readOnly: true }).turns).toEqual([]);
     expect(fs.readdirSync(path.dirname(file))).toEqual(["session.json"]);
+  });
+});
+
+describe("resuming an earlier conversation", () => {
+  it("shows that conversation's thread and nothing of the one the panel left", () => {
+    const crm = appendTurn(root, turn({ taskId: "a", turnId: "turn-a", userMessage: "build a CRM", finalText: "Built." }), { baseDir });
+    startNewConversation(root, { baseDir });
+    appendTurn(root, turn({ taskId: "b", turnId: "turn-b", userMessage: "write the README", finalText: "Written." }), { baseDir });
+
+    // What the chat provider does on resume: read the chosen conversation, show only its turns.
+    const chosen = readConversation(root, crm.sessionId, { baseDir, readOnly: true });
+    const shown = restoreThread(createInitialSessionState(), chosen.turns.filter(t => !t.textDropped).map(restoredTurn));
+    const prompts = threadEntries(shown).filter(e => e.category === "USER_MESSAGE").map(e => e.title);
+    expect(prompts).toEqual(["build a CRM"]);
+    expect(listConversations(root, { baseDir, readOnly: true }).map(c => c.title)).toEqual(["write the README", "build a CRM"]);
   });
 });

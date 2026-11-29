@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SessionState } from "@comu/ui-state";
-import { describeFailure, humanAgentState } from "@comu/ui-state";
+import { describeFailure, humanAgentState, isBudgetStop } from "@comu/ui-state";
 import { Button, Icon, StatusPill, StatusTone } from "./primitives/index.js";
 import styles from "./header.module.css";
 
@@ -19,7 +19,7 @@ function toneFor(session: SessionState): { tone: StatusTone; label: string } {
         : { tone: "ok", label: "Completed" };
     case "failed":
       // A budget running out is a stop, not a failure: the work so far is there to continue.
-      return session.limit || session.error?.code === "LIMIT_REACHED" ? { tone: "warn", label: "Stopped at its limit" } : { tone: "error", label: "Failed" };
+      return isBudgetStop(session.error?.code, session.limit) ? { tone: "warn", label: "Stopped at its limit" } : { tone: "error", label: "Failed" };
     case "cancelled":
       return { tone: "warn", label: "Cancelled" };
     default:
@@ -62,7 +62,9 @@ export function Header({
   onOpenSettings,
   surface,
   changeCount,
-  onSelectSurface
+  onSelectSurface,
+  onNewConversation,
+  onResumeConversation
 }: {
   session: SessionState;
   /** Accepted for callers that still pass it; the prompt box's button stops the task now. */
@@ -71,6 +73,10 @@ export function Header({
   surface?: "activity" | "changes";
   changeCount?: number;
   onSelectSurface?: (surface: "activity" | "changes") => void;
+  /** Start a new conversation: no history, the last one kept. */
+  onNewConversation?: () => void;
+  /** Go back to an earlier conversation, chosen from the folder's list. */
+  onResumeConversation?: () => void;
 }) {
   const { tone, label } = toneFor(session);
   const running = session.status === "running" || session.status === "waiting_for_user" || session.status === "cancelling";
@@ -102,7 +108,7 @@ export function Header({
   ].filter(Boolean) as string[];
 
   // The session is named by what it was first asked, as a conversation is.
-  const title = session.turns[0]?.prompt || session.prompt || "New session";
+  const title = session.turns[0]?.prompt || session.prompt || "New conversation";
   const onChanges = surface === "changes";
 
   return (
@@ -120,9 +126,15 @@ export function Header({
             onClick={() => onSelectSurface(onChanges ? "activity" : "changes")}
           >
             <Icon name="diff" size={13} />
-            <span>Changes</span>
+            <span className={styles.changesLabel}>Changes</span>
             {changeCount ? <span className={styles.changeCount}>{changeCount}</span> : null}
           </button>
+        ) : null}
+        {onNewConversation ? (
+          <Button variant="ghost" small icon="create" label="New conversation" disabled={running} onClick={onNewConversation} />
+        ) : null}
+        {onResumeConversation ? (
+          <Button variant="ghost" small icon="history" label="Earlier conversations" disabled={running} onClick={onResumeConversation} />
         ) : null}
         <Button variant="ghost" small icon="settings" label="Provider settings" onClick={onOpenSettings} />
       </div>

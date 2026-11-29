@@ -87,6 +87,8 @@ export function App() {
           surface={ui.surface}
           changeCount={session.changes.length}
           onSelectSurface={store.setSurface}
+          onNewConversation={store.newConversation}
+          onResumeConversation={store.resumeConversation}
         />
       </ErrorBoundary>
 

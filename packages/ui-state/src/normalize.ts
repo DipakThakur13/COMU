@@ -324,7 +324,7 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
     case "task.failed":
       // A budget ran out: nothing went wrong, and the work so far is on disk. It says which budget
       // and how to carry on, instead of "Task failed · execution limit reached".
-      if (event.payload?.code === "LIMIT_REACHED" || context.limit) {
+      if (isBudgetStop(event.payload?.code, context.limit)) {
         const which = describeFailure({ code: "LIMIT_REACHED", message: "" }, context.limit);
         return {
           id,
@@ -662,6 +662,18 @@ const LIMIT_WORDS: Record<string, string> = {
   maxIterations: "iteration limit reached",
   duplicateRepairStrategy: "the same repair was tried twice"
 };
+
+/** The budgets a task can run out of. Running out of one is a stop the person can continue. */
+const BUDGETS = new Set(["maxSteps", "maxExecutionTimeMs", "maxToolCalls", "maxIterations"]);
+
+/**
+ * Whether a failure is a budget running out rather than something going wrong. A repair tried
+ * twice with the same result is recorded as a limit too, but continuing would only try it again.
+ */
+export function isBudgetStop(code: string | undefined, limit: string | undefined): boolean {
+  if (limit) return BUDGETS.has(limit);
+  return code === "LIMIT_REACHED";
+}
 
 const FAILURE_WORDS: Record<string, string> = {
   LIMIT_REACHED: "execution limit reached",

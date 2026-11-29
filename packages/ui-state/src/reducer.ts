@@ -1,6 +1,6 @@
 import { AgentEvent, TaskAutonomy, TurnStartedEvent, TurnUndoneEvent } from "@comu/protocol";
 import { appendActivity, groupActivity } from "./group.js";
-import { categorizeToolName, describeFailure, diffMetric, eventKey, humanAgentState, liveToolLabel, normalizeEvent } from "./normalize.js";
+import { categorizeToolName, describeFailure, diffMetric, eventKey, humanAgentState, isBudgetStop, liveToolLabel, normalizeEvent } from "./normalize.js";
 import {
   ActivityEntry,
   ActivityItem,
@@ -559,7 +559,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.error = {
         code: e.payload?.code || (next.limit ? "LIMIT_REACHED" : "TASK_FAILED"),
         message: e.payload?.message || e.error || "Task failed",
-        hint: next.limit ? "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes." : undefined
+        hint: isBudgetStop(undefined, next.limit) ? "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes." : undefined
       };
       next.timing = { ...next.timing, endedAt: Date.parse(e.timestamp) || Date.now() };
       next.pendingApproval = undefined;
@@ -586,7 +586,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
       next.error = {
         code: "LIMIT_REACHED",
         message: describeFailure({ code: "LIMIT_REACHED", message: "" }, e.limit) ?? `Limit reached: ${e.limit}`,
-        hint: "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes."
+        ...(isBudgetStop(undefined, e.limit) ? { hint: "Say “continue” to carry on from where it stopped, or raise comu.agent.maxSteps or comu.agent.maxMinutes." } : {})
       };
       break;
 
