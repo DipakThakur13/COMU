@@ -131,6 +131,10 @@ The end-to-end tests start the real runtime with a scripted model injected throu
 
 MCP servers come from `apps/cli/src/mcp.ts`, by the extension's rule (`@comu/mcp-config`); tests point `HOME` at a temporary folder so this machine's own settings are never read. What the CLI does not do: there is no editor to report diagnostics after edits, so none are waited for.
 
+### Custom slash commands (`packages/agent-core/src/custom_commands.ts`)
+
+`loadCustomCommands` reads `.comu/commands` and `.claude/commands` in the workspace, then `<config>/comu/commands` and `~/.claude/commands`; the first file of a name wins. The runtime expands `/name args` when a task starts (`findCommand`, `expandCommand`): the model gets the command's prompt, headed by the invocation, while `turn.started` and the saved conversation keep what was typed, so threads stay readable. `POST /v1/commands/list` is how every surface learns the names; the runtime's `commandsHome` option points the user folders elsewhere, and every test that builds a runtime sets it to a temporary folder. The surfaces' own commands (undo, clear, resume, ...) are reserved: a file with one of those names is reported and not used. Building a command never runs anything.
+
 ### Conversations (`packages/session-store/src/conversations.ts`)
 
 A folder's current conversation is `<app data>/comu/workspaces/<key>/session.json`, where it always was, so everything that reads "the session" (turn context, undo, the panel's restore) means the current conversation. Earlier conversations are `<key>/sessions/<sessionId>.json`. Starting a new conversation or resuming one moves files by rename, so a crash leaves either the old arrangement or the new one. The runtime's `/v1/sessions/{list,new,resume}` refuse while a task runs in the folder, because that task records its turn into the current conversation when it ends.

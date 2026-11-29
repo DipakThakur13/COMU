@@ -98,6 +98,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 case 'undo_turn':
                     await this.undoTurn(data.taskId);
                     break;
+                case 'request_commands':
+                    await this.sendCommandsToWebview();
+                    break;
                 case 'new_conversation':
                     await this.newConversation();
                     break;
@@ -510,6 +513,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         void vscode.window.showInformationMessage(
             `Undid "${(result.userMessage || '').slice(0, 60)}": ${count} file${count === 1 ? '' : 's'} back as before.${result.recorded === false ? ' The session could not record it.' : ''}`
         );
+    }
+
+    /** The workspace's custom slash commands, for the prompt box's suggestions. Quiet on failure. */
+    private async sendCommandsToWebview() {
+        const workspaceCtx = await getWorkspaceContext();
+        if (!workspaceCtx || !this._view) return;
+        try {
+            const commands = await this.runtimeClient.listCommands({ rootPath: workspaceCtx.rootPath });
+            void this._view.webview.postMessage({ type: 'commands_update', commands });
+        } catch {
+            // the runtime is not up yet: the next "/" asks again
+        }
     }
 
     private taskRunning(): boolean {

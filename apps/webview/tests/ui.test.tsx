@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react";
 import { createInitialSessionState, reduceEvent, SessionState, threadEntries } from "@comu/ui-state";
 import type { AgentEvent } from "@comu/protocol";
 import { Header } from "../src/components/Header.js";
@@ -331,6 +331,37 @@ describe("Composer", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), { key: "Enter" });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: /Answer/ }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("suggests commands as one is named, the panel's and the project's, and completes the chosen one", () => {
+    const onText = vi.fn();
+    const onRequestCommands = vi.fn();
+    const commands = [{ name: "review", description: "Review a file for bugs", argumentHint: "<file>" }, { name: "release-notes" }];
+    const { rerender } = renderComposer({ text: "/", commands, onText, onRequestCommands });
+    expect(onRequestCommands).toHaveBeenCalledTimes(1);
+    const names = () => within(screen.getByRole("listbox", { name: "Commands" })).getAllByRole("option").map(o => o.querySelector("span")?.textContent);
+    expect(names()).toEqual(["/clear", "/resume", "/undo", "/review", "/release-notes"]);
+
+    rerender(<Composer text="/re" mode="AUTO" autonomy="ask" modelId="m1" providers={providers} busy={false} commands={commands} onText={onText} onMode={() => {}} onAutonomy={() => {}} onModel={() => {}} onSubmit={() => {}} />);
+    expect(names()).toEqual(["/resume", "/review", "/release-notes"]);
+    const input = screen.getByRole("textbox", { name: "Prompt" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const selected = within(screen.getByRole("listbox", { name: "Commands" })).getByRole("option", { selected: true });
+    expect(selected.textContent).toContain("/review");
+    expect(selected.textContent).toContain("<file>");
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(onText).toHaveBeenLastCalledWith("/review ");
+
+    // Once arguments follow, or Esc says so, the list goes.
+    rerender(<Composer text="/review src/a.ts" mode="AUTO" autonomy="ask" modelId="m1" providers={providers} busy={false} commands={commands} onText={onText} onMode={() => {}} onAutonomy={() => {}} onModel={() => {}} onSubmit={() => {}} />);
+    expect(screen.queryByRole("listbox", { name: "Commands" })).toBeNull();
+  });
+
+  it("sends a whole command name on Enter, and the panel's own commands even with no model", () => {
+    const onSubmit = vi.fn();
+    renderComposer({ text: "/clear", modelId: undefined, onSubmit });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it("sends a model a usable provider offers", () => {

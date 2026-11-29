@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProviderConfig, TaskAutonomy, TaskMode } from "@comu/protocol";
 import { Button, Icon } from "./primitives/index.js";
 import styles from "./composer.module.css";
@@ -17,6 +17,19 @@ const AUTONOMY: Array<{ value: TaskAutonomy; label: string; hint: string }> = [
   { value: "readonly", label: "Read only", hint: "Never write or run anything" }
 ];
 
+export interface SlashCommand {
+  name: string;
+  description?: string;
+  argumentHint?: string;
+}
+
+/** The panel's own commands, run by the panel rather than sent to the model. */
+export const PANEL_COMMANDS: SlashCommand[] = [
+  { name: "clear", description: "Start a new conversation (the last one is kept)" },
+  { name: "resume", description: "Go back to an earlier conversation" },
+  { name: "undo", description: "Put back what the last turn changed" }
+];
+
 export interface ComposerProps {
   text: string;
   mode: TaskMode;
@@ -33,6 +46,10 @@ export interface ComposerProps {
   answering?: string;
   /** Stops the running task. The send button becomes the stop button while COMU works. */
   onCancel?: () => void;
+  /** The project's and the person's slash commands, suggested as "/" is typed. */
+  commands?: SlashCommand[];
+  /** Asks for a fresh list of commands, as the person starts typing one. */
+  onRequestCommands?: () => void;
 }
 
 /**
@@ -55,9 +72,32 @@ export function Composer({
   onModel,
   onSubmit,
   onCancel,
-  answering
+  answering,
+  commands = [],
+  onRequestCommands
 }: ComposerProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [active, setActive] = useState(0);
+  const [dismissedFor, setDismissedFor] = useState<string>();
+
+  // A command is being named: "/" and the start of a name, nothing after it yet.
+  const naming = answering === undefined && /^\/[\w:-]*$/.test(text) ? text.slice(1).toLowerCase() : undefined;
+  const suggestions =
+    naming !== undefined && dismissedFor !== text
+      ? [...PANEL_COMMANDS, ...commands.filter(c => !PANEL_COMMANDS.some(p => p.name === c.name))].filter(c => c.name.toLowerCase().startsWith(naming)).slice(0, 8)
+      : [];
+  const exact = suggestions.some(c => c.name.toLowerCase() === naming);
+
+  const startingCommand = text === "/";
+  useEffect(() => {
+    if (startingCommand) onRequestCommands?.();
+  }, [startingCommand, onRequestCommands]);
+  useEffect(() => setActive(0), [naming]);
+
+  const complete = (command: SlashCommand) => {
+    onText(`/${command.name} `);
+    inputRef.current?.focus();
+  };
 
   useEffect(() => {
     const el = inputRef.current;
@@ -70,8 +110,9 @@ export function Composer({
   // Only a model one of the usable providers offers can be sent; anything else would be refused.
   const modelKnown = !!modelId && usable.some(p => p.models.some(m => m.id === modelId));
   const autonomyHint = AUTONOMY.find(a => a.value === autonomy)?.hint ?? "";
-  // Answering needs no model: it goes to the task already running.
-  const canSend = answering !== undefined ? !!text.trim() : !busy && !!text.trim() && modelKnown;
+  // Answering needs no model: it goes to the task already running. Nor do the panel's own commands.
+  const panelCommand = /^\/(clear|new|resume|undo)$/i.test(text.trim());
+  const canSend = answering !== undefined ? !!text.trim() : panelCommand ? !busy : !busy && !!text.trim() && modelKnown;
 
   const cycleAutonomy = () => {
     const index = AUTONOMY.findIndex(a => a.value === autonomy);
@@ -81,6 +122,28 @@ export function Composer({
   return (
     <footer className={styles.composer}>
       <div className={styles.box} data-busy={busy || undefined}>
+        {suggestions.length > 0 ? (
+          <ul className={styles.suggestions} id="comu-slash-commands" role="listbox" aria-label="Commands">
+            {suggestions.map((c, i) => (
+              <li
+                key={c.name}
+                id={`comu-slash-${c.name}`}
+                role="option"
+                aria-selected={i === Math.min(active, suggestions.length - 1)}
+                className={styles.suggestion}
+                onMouseDown={event => {
+                  // Before the textarea loses focus, so the choice lands in it.
+                  event.preventDefault();
+                  complete(c);
+                }}
+              >
+                <span className={styles.suggestionName}>/{c.name}</span>
+                {c.argumentHint ? <span className={styles.suggestionHint}>{c.argumentHint}</span> : null}
+                {c.description ? <span className={styles.suggestionText}>{c.description}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <textarea
           ref={inputRef}
           className={styles.input}
@@ -91,7 +154,35 @@ export function Composer({
           }
           aria-label="Prompt"
           onChange={event => onText(event.target.value)}
+          aria-autocomplete="list"
+          aria-controls={suggestions.length > 0 ? "comu-slash-commands" : undefined}
+          aria-activedescendant={suggestions.length > 0 ? `comu-slash-${suggestions[Math.min(active, suggestions.length - 1)].name}` : undefined}
           onKeyDown={event => {
+            if (suggestions.length > 0) {
+              const choice = suggestions[Math.min(active, suggestions.length - 1)];
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setActive(i => (i + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
+                return;
+              }
+              // Tab completes; Enter completes a name not yet whole, and sends one that is.
+              if (event.key === "Tab" && !event.shiftKey) {
+                event.preventDefault();
+                complete(choice);
+                return;
+              }
+              if (event.key === "Enter" && !event.shiftKey && !(exact && choice.name.toLowerCase() === naming)) {
+                event.preventDefault();
+                complete(choice);
+                return;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setDismissedFor(text);
+                return;
+              }
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               // The same condition as the send button: Enter must not submit what the button refuses.

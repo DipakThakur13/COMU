@@ -180,6 +180,8 @@ export function App() {
           onModel={store.setModel}
           onSubmit={question ? store.answerFromComposer : store.submit}
           onCancel={store.cancel}
+          commands={store.commands}
+          onRequestCommands={store.requestCommands}
           {...(question ? { answering: question.message || question.title } : {})}
         />
       </ErrorBoundary>

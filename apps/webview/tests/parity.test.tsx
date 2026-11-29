@@ -330,3 +330,30 @@ describe("Assistant messages with code", () => {
     expect(screen.queryByRole("button", { name: "Save as…" })).toBeNull();
   });
 });
+
+describe("slash commands in the prompt box", () => {
+  it("runs the panel's own commands as actions, never as a message to the model", () => {
+    const run = (text: string) => {
+      useStore.getState().setComposerText(text);
+      useStore.getState().submit();
+    };
+    run("/clear");
+    run("/new");
+    run("/resume");
+    run("/undo");
+    expect(sent.map(m => m.type)).toEqual(["new_conversation", "new_conversation", "resume_conversation", "undo_turn"]);
+    expect(useStore.getState().ui.composer.text).toBe("");
+  });
+
+  it("sends a project's command as the message, for the runtime to expand", () => {
+    useStore.setState(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, modelId: "gpt-6-astra" } } }));
+    useStore.getState().setComposerText("/review src/order.ts");
+    useStore.getState().submit();
+    expect(sent.at(-1)).toMatchObject({ type: "submit_prompt", prompt: "/review src/order.ts" });
+  });
+
+  it("keeps the commands the host reports", () => {
+    useStore.getState().applyHostMessage({ type: "commands_update", commands: [{ name: "review", description: "Review a file", source: "project" }] });
+    expect(useStore.getState().commands.map(c => c.name)).toEqual(["review"]);
+  });
+});

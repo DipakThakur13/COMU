@@ -33941,6 +33941,7 @@ var require_dist19 = __commonJS({
       AgentKernel: () => AgentKernel,
       AgentOrchestrator: () => AgentOrchestrator2,
       ApprovalGate: () => ApprovalGate,
+      BUILT_IN_COMMANDS: () => BUILT_IN_COMMANDS,
       CHAT_SYSTEM_PROMPT: () => CHAT_SYSTEM_PROMPT,
       CLARIFICATION_OPTIONS: () => CLARIFICATION_OPTIONS,
       ClarificationHandler: () => ClarificationHandler,
@@ -33954,15 +33955,20 @@ var require_dist19 = __commonJS({
       SubagentManager: () => SubagentManager2,
       buildTaskSystemPrompt: () => buildTaskSystemPrompt,
       buildTaskSystemPromptSections: () => buildTaskSystemPromptSections,
+      commandFolders: () => commandFolders,
       compareDiagnostics: () => compareDiagnostics,
       describeDiagnostics: () => describeDiagnostics,
       describeToolTarget: () => describeToolTarget,
+      expandCommand: () => expandCommand2,
+      findCommand: () => findCommand2,
       formatStepSummary: () => formatStepSummary,
       joinSections: () => joinSections,
+      loadCustomCommands: () => loadCustomCommands2,
       loadProjectRules: () => loadProjectRules,
       mapForTask: () => mapForTask,
       mapForWorker: () => mapForWorker,
       orderForReading: () => orderForReading,
+      parseInvocation: () => parseInvocation,
       permissionsFromContract: () => permissionsFromContract,
       projectRulesSection: () => projectRulesSection,
       repoMapBudget: () => repoMapBudget,
@@ -33970,6 +33976,7 @@ var require_dist19 = __commonJS({
       repoMapSection: () => repoMapSection,
       sessionHistory: () => sessionHistory,
       sessionSection: () => sessionSection,
+      splitArguments: () => splitArguments,
       stripPoliteness: () => stripPoliteness,
       toolAllowedByContract: () => toolAllowedByContract,
       validateTaskContract: () => validateTaskContract
@@ -34144,14 +34151,14 @@ var require_dist19 = __commonJS({
         const a = args && typeof args === "object" ? args : {};
         let payload;
         if (tool.name === "write_file" || tool.name === "create_file") {
-          const path4 = String(a.path ?? "");
+          const path5 = String(a.path ?? "");
           const proposed = typeof a.content === "string" ? a.content : String(a.content ?? "");
-          payload = this.filePayload("file_write", tool.name, path4, proposed, baseline);
+          payload = this.filePayload("file_write", tool.name, path5, proposed, baseline);
         } else if (tool.name === "edit_file") {
-          const path4 = String(a.path ?? "");
+          const path5 = String(a.path ?? "");
           const read = (0, import_diff_engine3.readEditArgs)(a);
           const applied = _ApprovalGate.applyEdits(baseline?.content ?? "", read.ok ? read.edits : []);
-          payload = this.filePayload("file_edit", tool.name, path4, applied.content, baseline, applied.note);
+          payload = this.filePayload("file_edit", tool.name, path5, applied.content, baseline, applied.note);
         } else if (tool.name === "execute_command") {
           const executable = String(a.executable ?? "");
           const argv = Array.isArray(a.args) ? a.args.map((x) => String(x)) : [];
@@ -34206,10 +34213,10 @@ var require_dist19 = __commonJS({
         payload.scopes = _ApprovalGate.scopeOptions(payload);
         return payload;
       }
-      filePayload(kind, tool, path4, proposed, baseline, note) {
+      filePayload(kind, tool, path5, proposed, baseline, note) {
         const exists = !!baseline?.exists;
         const original = exists ? baseline?.content ?? "" : "";
-        let diff = this.options.createUnifiedDiff(path4, original, proposed);
+        let diff = this.options.createUnifiedDiff(path5, original, proposed);
         let truncated = false;
         if (diff.length > MAX_DIFF_CHARS) {
           diff = diff.slice(0, MAX_DIFF_CHARS) + "\n... [diff truncated]";
@@ -34224,8 +34231,8 @@ var require_dist19 = __commonJS({
         return {
           kind,
           tool,
-          summary: `${operation === "CREATE" ? "Create" : "Modify"} ${_ApprovalGate.normalizeRelativePath(path4)} (+${counts.additions} -${counts.deletions})`,
-          file: { path: path4, operation, diff, additions: counts.additions, deletions: counts.deletions, truncated, note, content },
+          summary: `${operation === "CREATE" ? "Create" : "Modify"} ${_ApprovalGate.normalizeRelativePath(path5)} (+${counts.additions} -${counts.deletions})`,
+          file: { path: path5, operation, diff, additions: counts.additions, deletions: counts.deletions, truncated, note, content },
           scopes: []
         };
       }
@@ -35008,14 +35015,14 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
     function plural(n, word) {
       return `${n} ${word}${n === 1 ? "" : "s"}`;
     }
-    function describeDiagnostics(path4, items) {
-      if (items.length === 0) return `VS Code reports no problems in ${path4} after this change.`;
+    function describeDiagnostics(path5, items) {
+      if (items.length === 0) return `VS Code reports no problems in ${path5} after this change.`;
       const introduced = items.filter((d) => d.introduced).length;
       const errors = items.filter((d) => d.severity === "error").length;
       const warnings = items.length - errors;
       const counts = [errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(" and ");
       const lines = [
-        `VS Code reports ${counts} in ${path4} after this change${introduced < items.length ? `, ${introduced} of them new` : ""}:`
+        `VS Code reports ${counts} in ${path5} after this change${introduced < items.length ? `, ${introduced} of them new` : ""}:`
       ];
       const listed = orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS);
       for (const d of listed) {
@@ -35254,7 +35261,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           hasHumanObserver: ctx.hasHumanObserver,
           observerGraceMs: ctx.limits.approvalObserverGraceMs,
           timeoutMs: ctx.limits.approvalTimeoutMs ?? 10 * 60 * 1e3,
-          createUnifiedDiff: (path4, original, proposed) => this.diffEngine.createUnifiedDiff(path4, original, proposed),
+          createUnifiedDiff: (path5, original, proposed) => this.diffEngine.createUnifiedDiff(path5, original, proposed),
           ...ctx.sandbox ? { sandbox: ctx.sandbox.kind } : {}
         });
         const toolsEnabled = contract.mode !== "CHAT" && contract.mode !== "PLAN";
@@ -36260,8 +36267,8 @@ ${diagnosticsNote}`;
                 workspaceId: ctx.workspaceId || ctx.workspaceRoot,
                 goal: ctx.userPrompt,
                 summary: finalText || `Task completed in ${steps} steps`,
-                changes: Array.from(changeSet.changes.entries()).map(([path4, record]) => ({
-                  path: path4,
+                changes: Array.from(changeSet.changes.entries()).map(([path5, record]) => ({
+                  path: path5,
                   operation: record.operation
                 })),
                 verificationStatus: lastVerification.status,
@@ -36338,8 +36345,8 @@ ${diagnosticsNote}`;
                 workspaceId: ctx.workspaceId || ctx.workspaceRoot,
                 goal: ctx.userPrompt,
                 summary: gateFailureReason,
-                changes: Array.from(changeSet.changes.entries()).map(([path4, record]) => ({
-                  path: path4,
+                changes: Array.from(changeSet.changes.entries()).map(([path5, record]) => ({
+                  path: path5,
                   operation: record.operation
                 })),
                 verificationStatus: lastVerification ? lastVerification.status : "FAILED",
@@ -36619,6 +36626,131 @@ ${diagnosticsNote}`;
     init_system_prompt();
     init_project_rules();
     init_repo_map();
+    var import_node_fs6 = require("fs");
+    var import_node_os2 = __toESM2(require("os"));
+    var import_node_path6 = __toESM2(require("path"));
+    var BUILT_IN_COMMANDS = /* @__PURE__ */ new Set(["undo", "clear", "new", "resume", "help", "quit", "exit", "q", "model", "models", "mode", "autonomy", "mcp", "commands"]);
+    var NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
+    var MAX_COMMAND_BYTES = 64 * 1024;
+    var MAX_COMMANDS = 200;
+    var MAX_DEPTH = 3;
+    var MODES = { agent: "AGENT", plan: "PLAN", ask: "ASK", chat: "CHAT" };
+    function commandFolders(sources) {
+      const env = sources.env ?? process.env;
+      const home = sources.home ?? env.HOME ?? env.USERPROFILE ?? import_node_os2.default.homedir();
+      const config = process.platform === "win32" ? env.APPDATA ?? import_node_path6.default.join(home, "AppData", "Roaming") : env.XDG_CONFIG_HOME ?? import_node_path6.default.join(home, ".config");
+      const out = [];
+      if (sources.workspaceRoot) {
+        out.push({ dir: import_node_path6.default.join(sources.workspaceRoot, ".comu", "commands"), source: "project" });
+        out.push({ dir: import_node_path6.default.join(sources.workspaceRoot, ".claude", "commands"), source: "project" });
+      }
+      out.push({ dir: import_node_path6.default.join(config, "comu", "commands"), source: "user" });
+      out.push({ dir: import_node_path6.default.join(home, ".claude", "commands"), source: "user" });
+      return out;
+    }
+    function loadCustomCommands2(sources) {
+      const commands = [];
+      const problems = [];
+      const taken = /* @__PURE__ */ new Set();
+      for (const { dir, source } of commandFolders(sources)) {
+        for (const file of markdownFiles(dir)) {
+          if (commands.length >= MAX_COMMANDS) break;
+          const parts = import_node_path6.default.relative(dir, file).replace(/\.md$/i, "").split(import_node_path6.default.sep);
+          const name = parts.join(":");
+          if (!parts.every((p) => NAME.test(p))) {
+            problems.push(`${file}: "${name}" is not a command name (letters, digits, - and _ only).`);
+            continue;
+          }
+          const key = name.toLowerCase();
+          if (BUILT_IN_COMMANDS.has(key)) {
+            problems.push(`${file}: /${name} is one of COMU's own commands, so this file is not used.`);
+            continue;
+          }
+          if (taken.has(key)) continue;
+          let text;
+          try {
+            if ((0, import_node_fs6.statSync)(file).size > MAX_COMMAND_BYTES) {
+              problems.push(`${file}: larger than ${MAX_COMMAND_BYTES / 1024} KB, so it is not a command.`);
+              continue;
+            }
+            text = (0, import_node_fs6.readFileSync)(file, "utf8");
+          } catch {
+            continue;
+          }
+          const { meta, body } = frontMatter(text);
+          if (!body.trim()) {
+            problems.push(`${file}: the file has no prompt.`);
+            continue;
+          }
+          taken.add(key);
+          const mode = meta.mode ? MODES[meta.mode.toLowerCase()] : void 0;
+          commands.push({
+            name,
+            ...meta.description ? { description: meta.description } : {},
+            ...meta["argument-hint"] ? { argumentHint: meta["argument-hint"] } : {},
+            ...mode ? { mode } : {},
+            body: body.trim(),
+            source,
+            file
+          });
+        }
+      }
+      return { commands, problems };
+    }
+    function markdownFiles(dir, depth = 0) {
+      let entries;
+      try {
+        entries = (0, import_node_fs6.readdirSync)(dir, { withFileTypes: true });
+      } catch {
+        return [];
+      }
+      const out = [];
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        const full = import_node_path6.default.join(dir, entry.name);
+        if (entry.isFile() && /\.md$/i.test(entry.name)) out.push(full);
+        else if (entry.isDirectory() && depth < MAX_DEPTH && !entry.name.startsWith(".")) out.push(...markdownFiles(full, depth + 1));
+      }
+      return out;
+    }
+    function frontMatter(text) {
+      const normalised = text.replace(/^﻿/, "").replace(/\r\n/g, "\n");
+      const match = /^---\n([\s\S]*?)\n---\n?/.exec(normalised);
+      if (!match) return { meta: {}, body: normalised };
+      const meta = {};
+      for (const line of match[1].split("\n")) {
+        const kv = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line.trim());
+        if (kv) meta[kv[1].toLowerCase()] = kv[2].replace(/^["']|["']$/g, "").trim();
+      }
+      return { meta, body: normalised.slice(match[0].length) };
+    }
+    function parseInvocation(prompt) {
+      const match = /^\/([A-Za-z0-9][\w-]*(?::[A-Za-z0-9][\w-]*)*)(?:\s+([\s\S]*))?$/.exec(prompt.trim());
+      return match ? { name: match[1], args: (match[2] ?? "").trim() } : void 0;
+    }
+    function splitArguments(args) {
+      const out = [];
+      const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+      let m;
+      while (m = re.exec(args)) out.push(m[1] ?? m[2] ?? m[3]);
+      return out;
+    }
+    function expandCommand2(command, args) {
+      const words = splitArguments(args);
+      const hasPlaceholder = /\$ARGUMENTS|\$[1-9]/.test(command.body);
+      let body = command.body.replace(/\$ARGUMENTS/g, args).replace(/\$([1-9])/g, (_, n) => words[Number(n) - 1] ?? "");
+      if (!hasPlaceholder && args) body = `${body}
+
+${args}`;
+      return `/${command.name}${args ? ` ${args}` : ""}
+
+${body}`;
+    }
+    function findCommand2(set, prompt) {
+      const invocation = parseInvocation(prompt);
+      if (!invocation) return void 0;
+      const command = set.commands.find((c) => c.name.toLowerCase() === invocation.name.toLowerCase());
+      return command ? { command, args: invocation.args } : void 0;
+    }
   }
 });
 
@@ -73218,6 +73350,7 @@ function createRuntimeApp(options = {}) {
   const mcp = new import_tool_mcp.McpManager(options.mcp);
   app2.locals.mcp = mcp;
   const taskWorkspaces = /* @__PURE__ */ new Map();
+  const commandsFor = (workspaceRoot) => (0, import_agent_core.loadCustomCommands)(options.commandsHome ? { workspaceRoot, home: options.commandsHome, env: {} } : { workspaceRoot });
   const workspaceBusy = (workspaceRoot) => [...taskWorkspaces.entries()].some(([id, root]) => root === workspaceRoot && !finishedTasks.has(id));
   const sessionContextFor = (workspaceRoot) => {
     try {
@@ -73519,6 +73652,15 @@ function createRuntimeApp(options = {}) {
       }
       mode = requested;
     }
+    const typedPrompt = taskReq.description || taskReq.prompt || "";
+    let modelPrompt = typedPrompt;
+    if (typedPrompt.trimStart().startsWith("/")) {
+      const invoked = (0, import_agent_core.findCommand)(commandsFor(workspaceRoot), typedPrompt);
+      if (invoked) {
+        modelPrompt = (0, import_agent_core.expandCommand)(invoked.command, invoked.args);
+        if (mode === "AUTO" && invoked.command.mode) mode = invoked.command.mode;
+      }
+    }
     let autonomy = "ask";
     if (taskReq.autonomy !== void 0 && taskReq.autonomy !== null) {
       const requested = String(taskReq.autonomy).toLowerCase();
@@ -73626,7 +73768,7 @@ function createRuntimeApp(options = {}) {
         payload: { code: failure.code, message: failure.message }
       });
     };
-    const userPrompt = taskReq.description || taskReq.prompt || "";
+    const userPrompt = typedPrompt;
     const turnStartedAt = (/* @__PURE__ */ new Date()).toISOString();
     emit({ type: "turn.started", eventId: (0, import_protocol.newEventId)("turn"), taskId, timestamp: turnStartedAt, turnId: `turn-${taskId}`, prompt: userPrompt });
     const recordTurn = (result) => {
@@ -73676,7 +73818,7 @@ function createRuntimeApp(options = {}) {
           // The orchestrator builds the task's instructions from its contract and the tools it is
           // offered (agent-core system_prompt.ts). This is only for anything a host wants to add.
           systemPrompt: "",
-          userPrompt,
+          userPrompt: modelPrompt,
           // The session this turn continues. Undefined on a workspace's first turn, which is then built
           // exactly as a single task always was.
           session: sessionContextFor(workspaceRoot),
@@ -73929,6 +74071,23 @@ function createRuntimeApp(options = {}) {
     }
   };
   const busyResponse = (res) => res.status(409).json({ ok: false, code: "TASK_RUNNING", message: "A task is running in this folder. Let it finish or stop it first." });
+  app2.post("/v1/commands/list", (req, res) => {
+    const workspace = resolveWorkspaceRoot(req.body?.workspace);
+    if (!workspace.ok) return res.status(400).json({ ok: false, error: workspace.code, code: workspace.code, message: workspace.message });
+    const set = commandsFor(workspace.rootPath);
+    return res.json({
+      ok: true,
+      commands: set.commands.map((c) => ({
+        name: c.name,
+        ...c.description ? { description: c.description } : {},
+        ...c.argumentHint ? { argumentHint: c.argumentHint } : {},
+        ...c.mode ? { mode: c.mode } : {},
+        source: c.source,
+        file: c.file
+      })),
+      problems: set.problems
+    });
+  });
   app2.post("/v1/sessions/list", conversationRoute((root, _body, res) => {
     const store = { baseDir: options.sessionStoreDir, readOnly: true };
     return res.json({ ok: true, conversations: (0, import_session_store2.listConversations)(root, store) });

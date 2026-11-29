@@ -101,6 +101,12 @@ export class RuntimeClient {
         return Array.isArray(res.conversations) ? res.conversations : [];
     }
 
+    /** The workspace's custom slash commands. */
+    public async listCommands(workspace: { rootPath: string }): Promise<Array<{ name: string; description?: string; argumentHint?: string; source: 'project' | 'user' }>> {
+        const res = await this.conversationRequest('/v1/commands/list', { workspace });
+        return Array.isArray(res.commands) ? res.commands : [];
+    }
+
     /** Starts a new conversation in the folder; resolves with its id. */
     public async newConversation(workspace: { rootPath: string }): Promise<string> {
         return (await this.conversationRequest('/v1/sessions/new', { workspace })).sessionId;

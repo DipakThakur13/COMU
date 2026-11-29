@@ -55,6 +55,10 @@ export interface StoreState {
   cancel: () => void;
   /** Asks the host to rewind the code to before a turn. The host confirms with the person first. */
   undoTurn: (taskId: string) => void;
+  /** The project's and the person's slash commands, as the host last reported them. */
+  commands: Array<{ name: string; description?: string; argumentHint?: string; source: "project" | "user" }>;
+  /** Asks the host for the commands again, as "/" is typed. */
+  requestCommands: () => void;
   /** A new conversation in the folder; the host empties the panel when it has started. */
   newConversation: () => void;
   /** Asks the host for the list of earlier conversations, to resume one. */
@@ -119,6 +123,10 @@ export const useStore = create<StoreState>((set, get) => ({
 
       case "providers_update":
         set({ providers: message.providers });
+        break;
+
+      case "commands_update":
+        set({ commands: message.commands });
         break;
 
       case "provider_test_result":
@@ -193,6 +201,14 @@ export const useStore = create<StoreState>((set, get) => ({
   submit: () => {
     const { ui, post } = get();
     const prompt = ui.composer.text.trim();
+    // The panel's own commands are actions, never a message to the model.
+    const own = /^\/(clear|new|resume|undo)$/i.exec(prompt)?.[1]?.toLowerCase();
+    if (own) {
+      if (own === "undo") post({ type: "undo_turn" });
+      else post({ type: own === "resume" ? "resume_conversation" : "new_conversation" });
+      set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text: "" } } }));
+      return;
+    }
     if (!prompt || !ui.composer.modelId) return;
     post({
       type: "submit_prompt",
@@ -219,6 +235,12 @@ export const useStore = create<StoreState>((set, get) => ({
 
   undoTurn: taskId => {
     get().post({ type: "undo_turn", taskId });
+  },
+
+  commands: [],
+
+  requestCommands: () => {
+    get().post({ type: "request_commands" });
   },
 
   newConversation: () => {

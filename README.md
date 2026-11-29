@@ -78,7 +78,7 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ## Since 0.3.1
 
-Seventeen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Eighteen engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
 Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
 
 - **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
@@ -160,6 +160,14 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   permission prompt. The mode menu offers Ask before edits, Edit automatically, Plan and Read
   only, and the model menu lists the models usable here. Sessions are COMU's, one per folder:
   one started in VS Code continues in Zed.
+- **Your own slash commands.** Save a prompt you use often as `.comu/commands/review.md` (the
+  project's) or in `~/.config/comu/commands/` (yours) and run it as `/review src/order.ts`:
+  `$ARGUMENTS` stands for what you type after the name, `$1` to `$9` for its words, and optional
+  front matter gives a description, an argument hint and a mode. Commands written for Claude
+  Code (`.claude/commands/`, `~/.claude/commands/`) work as they are. The prompt box suggests
+  them as you type `/`, and so do the full-screen session (`/help`, `/commands`), `comu run`,
+  `comu commands` and an ACP editor's `/` menu. A command is only text: building one never runs a
+  shell, so a repository's command cannot run code by being typed.
 - **Conversations.** A folder keeps its conversations: start a new one (no history from the
   last) and go back to any earlier one with all of its history. In VS Code, use the panel's
   *New conversation* and *Earlier conversations* buttons, or **COMU: New Conversation** and
