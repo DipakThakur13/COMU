@@ -56,6 +56,7 @@ The platform architecture follows a layered design ensuring strict security boun
 - `@comu/diff-engine`: `ChangeSet` tracking, optimistic concurrency control, line diff computation.
 - `@comu/agent-core`: `AgentOrchestrator`, agent loop, state machine, and interaction coordination.
 - `@comu/context-engine`: Context reduction, prompt assembly, and token budgeting.
+- `@comu/repo-map`: The repository map: definitions and references from tree-sitter (WebAssembly, eleven languages), files found by reading the folder with `.gitignore` honoured, PageRank over who uses what focused on the task, rendered to a token budget, cached by size and mtime. Also the outline behind the `list_symbols` tool (decision 0019).
 - `@comu/shared`: Common error classes, utilities, and assertions.
 
 ### Milestone 6 & 7 Orchestration & Intelligence Engines (`packages/`)
@@ -72,6 +73,7 @@ The platform architecture follows a layered design ensuring strict security boun
 - `@comu/tool-filesystem`: Safe file operations (`read_file`, `write_file`, `edit_file`, `list_directory`, `get_workspace_tree`) enforcing workspace root confinement and path traversal defenses.
 - `@comu/tool-search`: Workspace grep and file search (`search_text`).
 - `@comu/terminal`: Controlled terminal tool (`run_command`), `CommandPolicy` enforcement, process lifecycle management (`ProcessManager`), timeout/cancellation, and output bounding.
+- `@comu/sandbox`: The operating-system sandbox every task command runs in: bubblewrap on Linux, Seatbelt on macOS, detected per process; the policy (workspace and caches writable, credentials and sockets hidden, network optional); wrapping a command without a shell (decision 0021).
 - `@comu/git`: Controlled Git governance (`git_status`, `git_diff`, `git_create_branch`, `git_stage_files`, `git_commit`, `git_push`) enforcing ChangeSet-only staging and explicit push approval.
 - `@comu/validation`: Project detector (`ProjectDetector`), command resolver (`CommandResolver`), and controlled validation tools (`run_tests`, `run_build`, `run_linter`, `run_typecheck`).
 - `@comu/tool-web-docs`: Sandboxed documentation access enforcing canonical domain allowlists and comprehensive SSRF defenses.
@@ -94,9 +96,9 @@ RETRIEVE VERIFIED PROJECT KNOWLEDGE
  ↓
 PLAN
  ↓
-OPTIONAL RESEARCH WORKER (Read-only + Web Docs)
+OPTIONAL WORKERS, IN PARALLEL (Research · Verification · Implementation in a private copy)
  ↓
-IMPLEMENT (Master Only)
+IMPLEMENT (Master Only: its own edits, and worker proposals it applies)
  ↓
 VERIFY (Verification Worker / Engine)
  ↓
@@ -115,8 +117,8 @@ OPTIONAL HUMAN-APPROVED PUSH
 
 ### 3.1 Single Execution Authority & Write Path Invariant
 - `AgentOrchestrator` remains the single execution authority.
-- Supervised workers are strictly single-level (`maxSubagentDepth = 1`). Recursive worker spawning is impossible.
-- Master is the ONLY writer: Workers cannot create, edit, or delete files, and cannot commit or push.
+- Supervised workers are strictly single-level (`maxSubagentDepth = 1`). Recursive worker spawning is impossible. Up to four of a task's workers run at once.
+- Master is the ONLY writer to the workspace: workers cannot commit or push, and cannot change the workspace. An implementation worker edits a private copy of the working tree and returns a proposal; the master applies it file by file through its own write path (approval, checkpoint, diagnostics). See docs/SUBAGENTS.md and decision 0020.
 
 ### 3.2 Controlled Git Governance
 - All Git modification occurs downstream of engineering verification and the Completion Gate.

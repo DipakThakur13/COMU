@@ -10,8 +10,9 @@
     "lint": "eslint src/"
   },
   "dependencies": {
-    "@comu/tool-core": "workspace:*",
-    "@comu/shared": "workspace:*"
+    "@comu/diff-engine": "workspace:*",
+    "@comu/shared": "workspace:*",
+    "@comu/tool-core": "workspace:*"
   },
   "exports": {
     ".": {

@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsup",
     "start": "node dist/server.js",
-    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "dev": "ts-node-dev --respawn --transpile-only src/main.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"
   },
@@ -21,11 +21,13 @@
     "@comu/protocol": "workspace:*",
     "@comu/provider-nvidia": "workspace:*",
     "@comu/repair-engine": "workspace:*",
+    "@comu/sandbox": "workspace:*",
     "@comu/session-store": "workspace:*",
     "@comu/shared": "workspace:*",
     "@comu/terminal": "workspace:*",
     "@comu/tool-core": "workspace:*",
     "@comu/tool-filesystem": "workspace:*",
+    "@comu/tool-mcp": "workspace:*",
     "@comu/tool-search": "workspace:*",
     "@comu/tool-web-docs": "workspace:*",
     "@comu/validation": "workspace:*",
@@ -37,5 +39,12 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^4.17.21",
     "ts-node-dev": "^2.0.0"
+  },
+  "exports": {
+    ".": {
+      "development": "./src/server.ts",
+      "types": "./src/server.ts",
+      "default": "./src/server.ts"
+    }
   }
 }

@@ -22,16 +22,17 @@ const STATUS_CLASS: Record<PlanView["steps"][number]["status"], string> = {
 };
 
 const STATUS_ICON: Record<PlanView["steps"][number]["status"], IconName> = {
-  PENDING: "dot",
-  RUNNING: "sync",
-  COMPLETED: "check",
+  PENDING: "todo",
+  RUNNING: "todoActive",
+  COMPLETED: "todoDone",
   FAILED: "error",
   BLOCKED: "warning",
-  SKIPPED: "dot"
+  SKIPPED: "todo"
 };
 
 /**
- * The plan as a collapsible strip above the stream, not a tab you have to go and find.
+ * The plan as a to-do list above the thread: the step in progress on one line, the whole list a
+ * click away, done steps ticked and struck through.
  *
  * Deliberately restrained. The planner is still a template selector until the planning model call
  * lands, so most plans are three similar steps; the component is built to carry richer,
@@ -52,7 +53,7 @@ export function PlanRibbon({ plan }: { plan: PlanView }) {
         onClick={() => setExpanded(value => !value)}
         aria-expanded={expanded}
       >
-        <Icon name="plan" size={12} className={styles.summaryIcon} />
+        <Icon name={current ? "todoActive" : "todoDone"} size={13} className={`${styles.summaryIcon} ${current ? styles.running : styles.completed}`} />
         <span className={styles.summaryText}>
           {current ? current.title : "Plan complete"}
         </span>
@@ -62,22 +63,17 @@ export function PlanRibbon({ plan }: { plan: PlanView }) {
         <Icon name={expanded ? "chevronDown" : "chevronRight"} size={12} className={styles.summaryIcon} />
       </button>
 
-      <ol className={styles.track} aria-hidden="true">
-        {plan.steps.map(step => (
-          <li key={step.id} className={`${styles.tick} ${STATUS_CLASS[step.status]}`} />
-        ))}
-      </ol>
-
       {expanded ? (
         <ol className={styles.steps}>
           {plan.steps.map((step, index) => (
             <li key={step.id} className={`${styles.step} ${STATUS_CLASS[step.status]}`}>
               <span className={styles.stepIcon}>
-                <Icon name={STATUS_ICON[step.status]} size={12} spin={step.status === "RUNNING"} />
+                <Icon name={STATUS_ICON[step.status]} size={13} />
               </span>
               <span className={styles.stepBody}>
                 <span className={styles.stepTitle}>
-                  <span className={styles.stepNumber}>{index + 1}.</span> {step.title}
+                  <span className="comu-visually-hidden">{index + 1}. </span>
+                  {step.title}
                 </span>
                 {step.resultSummary ? <span className={styles.stepResult}>{step.resultSummary}</span> : null}
               </span>

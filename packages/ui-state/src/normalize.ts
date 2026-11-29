@@ -70,6 +70,8 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
         level: "substance",
         status: "completed",
         title: `${created ? "Created" : "Edited"} ${basename(event.path)}`,
+        verb: created ? "Created" : "Edited",
+        subject: basename(event.path),
         shortDescription: event.path,
         metric: diffMetric(event.additions, event.deletions),
         timestamp,
@@ -185,6 +187,32 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
       };
     }
 
+    // What the editor found in a file just after COMU changed it. A clean file is not news.
+    case "diagnostics.reported": {
+      const errors = Number(event.errors) || 0;
+      const warnings = Number(event.warnings) || 0;
+      if (errors + warnings === 0) return null;
+      const introduced = Number(event.introduced) || 0;
+      const name = basename(event.path);
+      const counts = [errors ? `${errors} ${errors === 1 ? "error" : "errors"}` : "", warnings ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : ""]
+        .filter(Boolean)
+        .join(", ");
+      return {
+        id,
+        category: "DIAGNOSIS",
+        toolCategory: "Diagnosis",
+        level: "substance",
+        // Red only for an error this change introduced; problems that were already there are not its fault.
+        status: errors > 0 && introduced > 0 ? "failed" : "warning",
+        title: `Problems in ${name}`,
+        verb: "Problems in",
+        subject: name,
+        metric: introduced > 0 && introduced < errors + warnings ? `${counts} · ${introduced} new` : introduced === 0 ? `${counts}, none new` : counts,
+        timestamp,
+        details: { path: event.path, problems: Array.isArray(event.items) ? event.items : [] }
+      };
+    }
+
     case "diagnosis.created": {
       const diagnosis = event.diagnosis || {};
       return {
@@ -233,8 +261,14 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
     case "subagent.completed":
     case "subagent.failed":
     case "subagent.cancelled": {
+      // A worker that ran out of budget did part of its work: said as a warning, not a success.
+      const limited = event.type === "subagent.completed" && event.result?.status === "LIMIT_REACHED";
       const status: ActivityStatus =
-        event.type === "subagent.completed" ? "completed" : event.type === "subagent.failed" ? "failed" : "warning";
+        event.type === "subagent.failed" ? "failed" : event.type === "subagent.cancelled" || limited ? "warning" : "completed";
+      // An implementation worker's change is a proposal until the lead agent applies it.
+      const files: Array<{ additions?: number; deletions?: number }> = Array.isArray(event.result?.proposal?.files) ? event.result.proposal.files : [];
+      const added = files.reduce((n, f) => n + (f.additions ?? 0), 0);
+      const removed = files.reduce((n, f) => n + (f.deletions ?? 0), 0);
       return {
         id: workerRowId(event.subagentId),
         category: "TOOL_ACTIVITY",
@@ -242,9 +276,10 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
         level: "substance",
         status,
         title: `${humanise(event.subagentType) || "Subagent"} worker`,
-        shortDescription: event.result?.summary || event.error || (status === "warning" ? "Cancelled" : undefined),
+        shortDescription: event.result?.summary || event.error || (event.type === "subagent.cancelled" ? "Cancelled" : undefined),
+        ...(files.length > 0 ? { metric: `proposes ${files.length} file${files.length === 1 ? "" : "s"} +${added} −${removed}` } : limited ? { metric: "stopped at its budget" } : {}),
         timestamp,
-        details: { subagentId: event.subagentId }
+        details: { subagentId: event.subagentId, ...(files.length > 0 ? { proposal: event.result.proposal } : {}) }
       };
     }
 
@@ -330,6 +365,9 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
  */
 function toolRow(event: any, id: string, timestamp: string): ActivityItem | null {
   const tool = String(event.tool || "tool");
+  // An MCP server's tool is known by its typed origin, before any guess from its name: a tool called
+  // write_note is not a file write, and a row categorised as one would be dropped.
+  if (event.origin?.kind === "mcp") return mcpRow(event, id, timestamp);
   const category = categorizeToolName(tool);
   const result = event.result;
   const error = toolErrorMessage(result);
@@ -343,6 +381,8 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
       level: "substance",
       status: "failed",
       title: target ? `${failedVerb(category, tool)} ${shortenPath(target)}` : `${failedVerb(category, tool)}`,
+      verb: failedVerb(category, tool),
+      ...(target ? { subject: shortenPath(target) } : {}),
       shortDescription: error,
       timestamp,
       details: { tool, target }
@@ -358,6 +398,8 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         level: "routine",
         status: "completed",
         title: `Read ${basename(target) || "a file"}`,
+        verb: "Read",
+        ...(target ? { subject: basename(target) } : {}),
         shortDescription: target || undefined,
         metric: countMetric(result?.lineCount, "line"),
         timestamp,
@@ -365,6 +407,23 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
       };
 
     case "Explore":
+      // An outline is a look at a file's structure: "Outlined session.ts  └ 24 definitions".
+      if (isOutlineTool(tool)) {
+        return {
+          id,
+          category: "TOOL_ACTIVITY",
+          toolCategory: "Explore",
+          level: "routine",
+          status: "completed",
+          title: `Outlined ${shortenPath(target) || "a file"}`,
+          verb: "Outlined",
+          ...(target ? { subject: shortenPath(target) } : {}),
+          shortDescription: target || undefined,
+          metric: countMetric(typeof result?.symbolCount === "number" ? result.symbolCount : undefined, "definition"),
+          timestamp,
+          details: { tool, path: target }
+        };
+      }
       return {
         id,
         category: "TOOL_ACTIVITY",
@@ -372,6 +431,8 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         level: "routine",
         status: "completed",
         title: `Explored ${shortenPath(target) || "the workspace"}`,
+        verb: "Explored",
+        ...(target ? { subject: shortenPath(target) } : {}),
         shortDescription: target || undefined,
         metric: countMetric(entryCount(result), "entry", "entries"),
         timestamp,
@@ -388,6 +449,8 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         level: "routine",
         status: "completed",
         title: target ? `Searched "${target}"` : "Searched the repository",
+        verb: "Searched",
+        ...(target ? { subject: target } : {}),
         shortDescription: matches.length === 0 ? "No matches" : undefined,
         metric:
           matches.length > 0
@@ -408,7 +471,10 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         level: "substance",
         status: exitCode === undefined || exitCode === 0 ? "completed" : "failed",
         title: commandLine,
-        metric: exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}` : undefined,
+        verb: "Ran",
+        subject: commandLine,
+        // A command that left the sandbox says so: it ran with the user's files and network.
+        metric: [exitCode !== undefined && exitCode !== 0 ? `exit ${exitCode}` : undefined, result?.outsideSandbox ? "outside the sandbox" : undefined].filter(Boolean).join(" · ") || undefined,
         timestamp,
         durationMs: typeof result?.durationMs === "number" ? result.durationMs : undefined,
         details: { tool, stdout: result?.stdout, stderr: result?.stderr, exitCode }
@@ -433,6 +499,8 @@ function toolRow(event: any, id: string, timestamp: string): ActivityItem | null
         level: "routine",
         status: "completed",
         title: humanise(tool) || tool,
+        verb: humanise(tool) || tool,
+        ...(target ? { subject: shortenPath(target) } : {}),
         shortDescription: target || undefined,
         timestamp,
         details: { tool, target }
@@ -456,9 +524,14 @@ export function workerRowId(subagentId: string | undefined): string {
   return `worker-${subagentId || "unknown"}`;
 }
 
+function isOutlineTool(name: string): boolean {
+  const lower = String(name || "").toLowerCase();
+  return lower.includes("symbol") || lower.includes("outline");
+}
+
 export function categorizeToolName(name: string): ToolCategory {
   const lower = String(name || "").toLowerCase();
-  if (lower.includes("list_dir") || lower.includes("directory") || lower.includes("tree") || lower.includes("explore")) return "Explore";
+  if (lower.includes("list_dir") || lower.includes("directory") || lower.includes("tree") || lower.includes("explore") || lower.includes("symbol") || lower.includes("outline")) return "Explore";
   if (lower.includes("read")) return "Read";
   if (lower.includes("search") || lower.includes("find") || lower.includes("grep")) return "Search";
   if (lower.includes("edit") || lower.includes("replace") || lower.includes("patch")) return "Edit";
@@ -498,13 +571,39 @@ export function humanAgentState(state: string | undefined): string | undefined {
 }
 
 /** What the live line says while a tool runs. Present tense, because it is still happening. */
-export function liveToolLabel(tool: string, target?: string): string {
+/** One call to an MCP server's tool: the tool by name, what it was about, and which server. */
+function mcpRow(event: any, id: string, timestamp: string): ActivityItem {
+  const origin = event.origin as { server: string; tool: string };
+  const tool = String(event.tool || origin.tool);
+  const result = event.result;
+  const error = toolErrorMessage(result);
+  const target = typeof event.target === "string" && event.target ? event.target : undefined;
+  const text = typeof result === "string" ? result : undefined;
+  return {
+    id,
+    category: "TOOL_ACTIVITY",
+    toolCategory: "Generic",
+    level: "substance",
+    status: error ? "failed" : "completed",
+    title: `${origin.tool} on ${origin.server}`,
+    verb: origin.tool,
+    ...(target ? { subject: target } : {}),
+    metric: error ? undefined : `MCP · ${origin.server}`,
+    shortDescription: error ?? (text ? (text.length > 2000 ? `${text.slice(0, 2000)}…` : text) : undefined),
+    timestamp,
+    details: { tool, server: origin.server, mcpTool: origin.tool }
+  };
+}
+
+export function liveToolLabel(tool: string, target?: string, origin?: { kind: string; server: string; tool: string }): string {
+  if (origin?.kind === "mcp") return `Calling ${origin.tool} on ${origin.server}`;
   const category = categorizeToolName(tool);
   const name = target ? shortenPath(target) : "";
   switch (category) {
     case "Read":
       return name ? `Reading ${name}` : "Reading";
     case "Explore":
+      if (isOutlineTool(tool)) return name ? `Outlining ${name}` : "Outlining";
       return name ? `Exploring ${name}` : "Exploring the workspace";
     case "Search":
       return target ? `Searching for "${target}"` : "Searching";

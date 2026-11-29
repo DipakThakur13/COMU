@@ -3,6 +3,7 @@ import { Icon, IconName } from "./Icon.js";
 import styles from "./primitives.module.css";
 
 export { Icon };
+export { BrandLockup } from "./Brand.js";
 export type { IconName };
 
 // ── Button ───────────────────────────────────────────────────────────────────
@@ -61,13 +62,23 @@ const TONE_ICON: Record<StatusTone, IconName> = {
   idle: "dot"
 };
 
+/**
+ * Running is shown as COMU's caret, blinking where the work is, rather than a spinner: the same
+ * block that sits in the mark. Every other state leads with its shape.
+ */
 export function StatusPill({ tone, children, spin }: { tone: StatusTone; children: ReactNode; spin?: boolean }) {
+  const live = spin ?? tone === "running";
   return (
     <span className={`${styles.pill} ${TONE_CLASS[tone]}`}>
-      <Icon name={TONE_ICON[tone]} size={11} spin={spin ?? tone === "running"} />
+      {live ? <Caret /> : <Icon name={TONE_ICON[tone]} size={11} />}
       {children}
     </span>
   );
+}
+
+/** COMU's caret: the block from the mark. Blinks unless motion is reduced. */
+export function Caret({ className }: { className?: string }) {
+  return <span className={[styles.caret, className].filter(Boolean).join(" ")} aria-hidden="true" />;
 }
 
 // ── Badge ────────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LiveStatus } from "@comu/ui-state";
-import { Icon } from "../primitives/index.js";
+import { Caret } from "../primitives/index.js";
 import styles from "./activity.module.css";
 
 /**
@@ -23,11 +23,14 @@ export function LiveStatusLine({ live }: { live: LiveStatus }) {
 
   const seconds = Number.isFinite(started) ? Math.max(0, Math.floor((now - started) / 1000)) : 0;
 
+  // "Reading …/auth/login.ts… (12s · esc to interrupt)": the action, then how long and how to stop.
+  const facts = [seconds > 0 ? formatSeconds(seconds) : undefined, "esc to interrupt"].filter(Boolean).join(" · ");
+
   return (
     <div className={styles.live} role="status" aria-live="polite">
-      <Icon name="sync" size={12} spin className={styles.statusRunning} />
-      <span className={styles.liveLabel}>{live.label}</span>
-      {seconds > 0 ? <span className={styles.liveElapsed}>{formatSeconds(seconds)}</span> : null}
+      <Caret className={styles.liveCaret} />
+      <span className={styles.liveLabel}>{live.label}…</span>
+      <span className={styles.liveElapsed}>({facts})</span>
     </div>
   );
 }

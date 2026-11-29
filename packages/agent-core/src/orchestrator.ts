@@ -1,6 +1,6 @@
 import { AgentState, OrchestratorContext, AgentResult } from "./interfaces.js";
 import { TaskContract, permissionsFromContract, toolAllowedByContract, validateTaskContract } from "./interaction/task_contract.js";
-import { SubagentType, TaskAutonomy } from "@comu/protocol";
+import { AgentEvent, SubagentType, TaskAutonomy } from "@comu/protocol";
 import { ApprovalGate } from "./approval/approval_gate.js";
 import { ModelProvider, ModelMessage, ToolDefinition, ModelRequestManager, RequestManagerConfig } from "@comu/model-core";
 import { ProviderCancelledError } from "@comu/shared";
@@ -13,8 +13,13 @@ import { RepairEngine } from "@comu/repair-engine";
 import { InteractionManager } from "./interaction_manager.js";
 import { MemoryEngine } from "@comu/memory-engine";
 import { SubagentManager } from "./subagent_manager.js";
-import { WorkingSetManager, WorkingSet } from "@comu/context-engine";
+import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
+import { loadProjectRules } from "./project_rules.js";
+import { mapForTask, mapForWorker } from "./repo_map.js";
+import { APPLY_WORKER_CHANGES, delegateToolDefinition, planApplication, workerResultForModel } from "./workers.js";
+import type { SubagentResult } from "@comu/protocol";
+import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import {
@@ -79,8 +84,15 @@ export function describeToolTarget(tool: string, args: any): string | undefined 
     raw = [args.executable, ...(Array.isArray(args.args) ? args.args : [])].filter(Boolean).join(" ");
   } else if (tool === "delegate_subtask") {
     raw = args.goal ?? args.type;
+  } else if (tool === "search_text") {
+    // The query is what was searched for; a path or include only narrows where.
+    raw = args.query;
+  } else if (tool === "find_files") {
+    raw = args.path ? `${args.pattern} in ${args.path}` : args.pattern;
   } else {
     raw = args.path ?? args.query ?? args.pattern ?? args.directory ?? args.url;
+    // Any other tool, an MCP server's say: its first short string argument is what it is about.
+    if (raw === undefined) raw = Object.values(args).find(v => typeof v === "string" && v.trim().length > 0 && v.length <= MAX_TOOL_TARGET_CHARS);
   }
 
   if (typeof raw !== "string" || !raw.trim()) return undefined;
@@ -141,6 +153,15 @@ export class AgentOrchestrator {
     this.subagentManager = options?.subagentManager || new SubagentManager();
     this.workingSetManager = options?.workingSetManager || new WorkingSetManager();
     // requestManager is lazily initialized per-task in runWithContract
+  }
+
+  /** A registered tool's origin, when it is not one of COMU's own. */
+  private originOf(name: string): { kind: "mcp"; server: string; tool: string } | undefined {
+    try {
+      return this.registry.get(name).origin;
+    } catch {
+      return undefined;
+    }
   }
 
   public getWorkingSet(): WorkingSet {
@@ -226,6 +247,9 @@ export class AgentOrchestrator {
       userPrompt: ctx.userPrompt,
       session: ctx.session,
       checkpoint: ctx.checkpoint,
+      diagnostics: ctx.diagnostics,
+      repoMap: ctx.repoMap,
+      sandbox: ctx.sandbox,
       workspaceRoot: ctx.workspaceRoot,
       workspaceId: ctx.workspaceId,
       limits: ctx.limits,
@@ -251,6 +275,20 @@ export class AgentOrchestrator {
 
     this.transition(ctx, "STARTING", "Initializing task", contract);
 
+    // How this task's commands are confined, recorded once: which sandbox, whether it has the
+    // network, or why there is none.
+    if (ctx.sandbox) {
+      const s = ctx.sandbox;
+      ctx.onEvent({
+        type: "task.sandbox",
+        eventId: `evt-${Date.now()}-sandbox`,
+        taskId: ctx.taskId,
+        timestamp: new Date().toISOString(),
+        sandbox: s.kind,
+        ...("reason" in s ? { reason: s.reason } : { network: s.network, hidden: s.hidden.length })
+      } as AgentEvent);
+    }
+
     const changeSet: ChangeSet = this.diffEngine.createChangeSet(ctx.taskId);
 
     // Model-originated tool calls run with exactly the capabilities the contract grants.
@@ -261,7 +299,10 @@ export class AgentOrchestrator {
       permissions: permissionsFromContract(contract),
       // One cancellation mechanism, always present: an orchestrator context without a signal gets
       // one that never aborts rather than a tool silently losing the ability to stop.
-      abortSignal: ctx.abortSignal ?? neverAborted()
+      abortSignal: ctx.abortSignal ?? neverAborted(),
+      // Every command the task runs, the model's and the checks', in the task's sandbox. The
+      // verification context below inherits it, and so do workers.
+      ...(ctx.sandbox ? { sandbox: ctx.sandbox } : {})
     };
 
     // Verification, workspace-integrity checks and git governance are runtime-authoritative:
@@ -296,7 +337,8 @@ export class AgentOrchestrator {
       hasHumanObserver: ctx.hasHumanObserver,
       observerGraceMs: ctx.limits.approvalObserverGraceMs,
       timeoutMs: ctx.limits.approvalTimeoutMs ?? 10 * 60 * 1000,
-      createUnifiedDiff: (path, original, proposed) => this.diffEngine.createUnifiedDiff(path, original, proposed)
+      createUnifiedDiff: (path, original, proposed) => this.diffEngine.createUnifiedDiff(path, original, proposed),
+      ...(ctx.sandbox ? { sandbox: ctx.sandbox.kind } : {})
     });
 
     // CHAT and PLAN never enter TOOL_CALLING (state-machine invariant): offer no tools at all.
@@ -400,6 +442,9 @@ export class AgentOrchestrator {
     // Earlier turns go in as the messages they were, so a correction in this turn lands against what
     // the model actually said last time rather than against a description of it.
     const messages: ModelMessage[] = [...sessionHistory(ctx.session), { role: "user", content: initialPrompt }];
+    // Where the current request sits. Compaction never shortens it, and may move it forward by
+    // dropping earlier session turns in front of it.
+    let requestIndex = messages.length - 1;
 
     // Defence in depth: a read-only task is never even offered a mutating tool. Enforcement below
     // catches the model naming one anyway.
@@ -414,22 +459,34 @@ export class AgentOrchestrator {
           }))
       : [];
 
-    if (toolsEnabled && contract.allowedCapabilities.includes("read")) tools.push({
-      name: "delegate_subtask",
-      description: "Delegate a bounded read-only investigation (RESEARCH) or verification task to a supervised worker agent.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          type: { type: "string", enum: ["RESEARCH", "VERIFICATION"], description: "Type of worker subagent" },
-          goal: { type: "string", description: "Focused goal for the worker agent" }
-        },
-        required: ["type", "goal"]
-      }
-    });
+    // Workers the contract allows: research always, verification where commands may run, and
+    // implementation (in a private copy, applied by the lead agent) where files may change.
+    if (toolsEnabled && contract.allowedCapabilities.includes("read")) {
+      const workerTypes: SubagentType[] = ["RESEARCH"];
+      if (contract.allowedCapabilities.includes("execute")) workerTypes.push("VERIFICATION");
+      if (contract.allowedCapabilities.includes("write")) workerTypes.push("IMPLEMENTATION");
+      tools.push(delegateToolDefinition(workerTypes));
+      if (workerTypes.includes("IMPLEMENTATION")) tools.push(APPLY_WORKER_CHANGES);
+    }
 
     let lastVerification: VerificationResult | undefined;
+    /** How many tool calls had been made when lastVerification was taken. */
+    let verifiedAtToolCall: number | undefined;
+    /*
+     * The last verification, while it still describes the workspace: no tool has run since it was
+     * taken. Any tool may have changed what it saw (a write, a command, a subagent, an MCP server's
+     * tool), so after one the answer is that there is no current verification. The completion gate
+     * asks this, not whether the last one passed: a VALIDATE step that ends the plan was verified a
+     * moment ago, and checking it again verified nothing new while reporting it twice.
+     */
+    const currentVerification = () =>
+      lastVerification && verifiedAtToolCall === toolCallsCount ? lastVerification : undefined;
     let lastDiagnosis: FailureDiagnosis | undefined;
     let lastAssistantText: string | undefined;
+
+    // Where things are in the repository, ranked for this request, when the host asks for a map. A
+    // task that only talks is not given one.
+    const repoMap = toolsEnabled ? await mapForTask(ctx, this.model.getCapabilities?.().maxContextTokens) : undefined;
 
     // What the model is told about where it is and what it may do, built from what this task can
     // actually do. Anything the host adds follows it.
@@ -439,7 +496,10 @@ export class AgentOrchestrator {
         autonomy,
         tools: tools.map(t => t.name),
         expectedMutation: contract.expectedMutation,
-        session: ctx.session
+        session: ctx.session,
+        projectRules: loadProjectRules(ctx.workspaceRoot),
+        repoMap,
+        sandbox: ctx.sandbox
       }),
       ctx.systemPrompt?.trim()
     ]
@@ -536,7 +596,7 @@ export class AgentOrchestrator {
             ctx,
             planManager,
             changeSet,
-            lastVerification,
+            currentVerification(),
             startTime + waitingMs,
             steps,
             runtimeToolCtx,
@@ -571,6 +631,7 @@ export class AgentOrchestrator {
           toolContext: runtimeToolCtx,
           abortSignal: ctx.abortSignal
         });
+        verifiedAtToolCall = toolCallsCount;
 
         ctx.onEvent({
           type: "verification.completed",
@@ -615,7 +676,7 @@ export class AgentOrchestrator {
               ctx,
               planManager,
               changeSet,
-              lastVerification,
+              currentVerification(),
               startTime + waitingMs,
               steps,
               runtimeToolCtx,
@@ -801,6 +862,33 @@ export class AgentOrchestrator {
         });
       }
 
+      /*
+       * Fit the conversation to the model's window before asking. Without this a long task grew
+       * until the provider refused it, and a local model with a 32k window lost its prompt within
+       * a few files. Deterministic and oldest-first; see @comu/context-engine compaction.
+       */
+      const contextWindow = this.model.getCapabilities?.().maxContextTokens;
+      if (contextWindow && contextWindow > 0) {
+        const compaction = compactMessages(messages, {
+          budgetTokens: conversationBudget(contextWindow, systemPrompt, tools),
+          protectIndex: requestIndex
+        });
+        if (compaction.compacted) {
+          messages.splice(0, messages.length, ...compaction.messages);
+          requestIndex -= compaction.dropped;
+          ctx.onEvent({
+            type: "context.compacted",
+            eventId: `evt-${Date.now()}-ctx`,
+            taskId: ctx.taskId,
+            timestamp: new Date().toISOString(),
+            tokensBefore: compaction.tokensBefore,
+            tokensAfter: compaction.tokensAfter,
+            budgetTokens: conversationBudget(contextWindow, systemPrompt, tools),
+            elided: compaction.elided
+          });
+        }
+      }
+
       let response;
       try {
         response = await this.requestManager.execute(
@@ -879,7 +967,7 @@ export class AgentOrchestrator {
           ctx,
           planManager,
           changeSet,
-          lastVerification,
+          currentVerification(),
           startTime + waitingMs,
           steps,
           runtimeToolCtx,
@@ -912,7 +1000,47 @@ export class AgentOrchestrator {
       // Execute tool calls
       this.transition(ctx, "TOOL_CALLING", "Executing tools...", contract);
 
+      /*
+       * apply_worker_changes becomes the writes it stands for, each an ordinary write_file or
+       * create_file below: approved, checkpointed, recorded and checked like the lead agent's own.
+       * Their results are gathered into one answer to the original call.
+       */
+      const calls: Array<{ tc: { id: string; name: string; arguments: any }; group?: ApplicationGroup }> = [];
+      const groupsDone: ApplicationGroup[] = [];
       for (const tc of response.toolCalls) {
+        if (tc.name !== "apply_worker_changes") {
+          calls.push({ tc });
+          continue;
+        }
+        const allowedToWrite = validateContract("write_file", ["write"]).valid;
+        const plan = allowedToWrite
+          ? await planApplication(this.subagentManager.proposalFor(ctx.taskId, String(tc.arguments?.worker ?? "")), tc.arguments ?? {}, ctx.workspaceRoot, tc.id)
+          : { calls: [], notes: ["CONTRACT_REJECTED: this task may not change files."] };
+        const group: ApplicationGroup = { toolCallId: tc.id, worker: String(tc.arguments?.worker ?? ""), notes: plan.notes, results: [], expected: plan.calls.length };
+        if (plan.calls.length === 0) groupsDone.push(group);
+        for (const call of plan.calls) calls.push({ tc: call, group });
+      }
+      for (const group of groupsDone) messages.push({ role: "tool", content: applicationSummary(group), toolCallId: group.toolCallId });
+
+      // Workers asked for in this response start together, up to the manager's limit at once; each
+      // result is read below in the order the calls were made. If the loop leaves early, the
+      // workers it started are stopped and their ends recorded before anything else.
+      const workersStop = new AbortController();
+      const stopWorkers = () => workersStop.abort();
+      if (ctx.abortSignal?.aborted) workersStop.abort();
+      else ctx.abortSignal?.addEventListener("abort", stopWorkers, { once: true });
+      const workerRuns = new Map<string, Promise<SubagentResult>>();
+      const workersRead = new Set<string>();
+      if (toolCallsCount + calls.length <= ctx.limits.maxToolCalls) {
+        for (const { tc } of calls) {
+          if (tc.name === "delegate_subtask" && !this.delegationRejection(tc, validateContract)) {
+            workerRuns.set(tc.id, this.runWorker(ctx, tc, toolCtx, workersStop.signal));
+          }
+        }
+      }
+
+      try {
+      for (const { tc, group } of calls) {
         toolCallsCount++;
         if (toolCallsCount > ctx.limits.maxToolCalls) {
           this.transition(ctx, "LIMIT_REACHED", `Max tool calls (${ctx.limits.maxToolCalls}) reached`);
@@ -926,10 +1054,13 @@ export class AgentOrchestrator {
           return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
         }
 
+        // Where the tool comes from, when it is not COMU's own: the thread names an MCP server's tool as such.
+        const origin = this.originOf(tc.name);
         ctx.onEvent({
           type: "tool.started",
           tool: tc.name,
           target: describeToolTarget(tc.name, tc.arguments),
+          ...(origin ? { origin } : {}),
           toolCallId: tc.id,
           eventId: `evt-${Date.now()}`,
           taskId: ctx.taskId,
@@ -940,71 +1071,22 @@ export class AgentOrchestrator {
         let result: any;
         try {
           if (tc.name === "delegate_subtask") {
-            const workerType = tc.arguments?.type as SubagentType;
-            const workerCaps = SubagentManager.getWorkerCapabilities(workerType)?.allowedCapabilities as ToolCapability[] | undefined;
-            if (!workerCaps) {
-              throw new Error(`CONTRACT_REJECTED: Unknown worker type '${String(tc.arguments?.type)}'.`);
-            }
-            const delegation = validateContract("delegate_subtask", workerCaps);
-            if (!delegation.valid) {
-              throw new Error(`CONTRACT_REJECTED: ${delegation.reason}`);
-            }
-
-            ctx.onEvent({
-              type: "subagent.started",
-              eventId: `evt-${Date.now()}`,
-              taskId: ctx.taskId,
-              timestamp: new Date().toISOString(),
-              subagentId: `sub-${Date.now()}`,
-              subagentType: tc.arguments.type,
-              goal: tc.arguments.goal
-            });
-
-            const subResult = await this.subagentManager.executeSubagent({
-              parentTaskId: ctx.taskId,
-              type: tc.arguments.type,
-              depth: 1,
-              goal: tc.arguments.goal,
-              parentSignal: ctx.abortSignal,
-              model: this.model,
-              registry: this.registry,
-              executor: this.executor,
-              toolContext: toolCtx,
-              onEvent: ctx.onEvent
-            });
-
-            steps += subResult.usage.steps;
-            toolCallsCount += subResult.usage.toolCalls;
-
-            if (subResult.status === "COMPLETED") {
-              ctx.onEvent({
-                type: "subagent.completed",
-                eventId: `evt-${Date.now()}`,
-                taskId: ctx.taskId,
-                timestamp: new Date().toISOString(),
-                subagentId: subResult.subagentId,
-                subagentType: tc.arguments.type,
-                result: subResult
-              });
-            } else {
-              ctx.onEvent({
-                type: "subagent.failed",
-                eventId: `evt-${Date.now()}`,
-                taskId: ctx.taskId,
-                timestamp: new Date().toISOString(),
-                subagentId: subResult.subagentId,
-                subagentType: tc.arguments.type,
-                error: subResult.error || "Subagent execution failed"
-              });
-            }
-
+            const rejection = this.delegationRejection(tc, validateContract);
+            if (rejection) throw new Error(rejection);
+            // The manager records the worker's start and end; its usage is bounded by its own
+            // budgets and the task's worker totals, not counted against the lead agent's.
+            const subResult = await (workerRuns.get(tc.id) ?? this.runWorker(ctx, tc, toolCtx, workersStop.signal));
+            workersRead.add(tc.id);
             result = subResult;
-            toolResultStr = JSON.stringify(subResult);
+            toolResultStr = workerResultForModel(subResult);
           } else {
             const isMutating = tc.name === "create_file" || tc.name === "write_file" || tc.name === "edit_file";
             let baselineContent: string | undefined;
             let baselineHash: string | undefined;
             let baselineExists = false;
+            // What the editor knew about the file before this write, to tell new problems from old.
+            const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : undefined;
+            let diagnosticsNote: string | undefined;
 
             if (isMutating) {
               const targetPath = tc.arguments.path as string;
@@ -1054,13 +1136,15 @@ export class AgentOrchestrator {
 
             // Human approval gate (autonomy 'ask', or tools marked requiresApproval: "always").
             // The baseline read above supplies the pre-mutation content for the diff.
-            let registeredTool: { name: string; capabilities: ToolCapability[]; requiresApproval?: "always" | "byAutonomy" } | undefined;
+            let registeredTool:
+              | { name: string; capabilities: ToolCapability[]; requiresApproval?: "always" | "byAutonomy"; origin?: { kind: "mcp"; server: string; tool: string } }
+              | undefined;
             try {
               registeredTool = this.registry.get(tc.name);
             } catch {
               registeredTool = undefined; // unknown tool: processModelToolCall reports it
             }
-            if (registeredTool && approvalGate.requiresApproval(registeredTool)) {
+            if (registeredTool && approvalGate.requiresApproval(registeredTool, tc.arguments)) {
               const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: baselineExists, content: baselineContent });
               const covered = approvalGate.findGrant(payload);
               if (!covered) {
@@ -1187,21 +1271,52 @@ export class AgentOrchestrator {
                   operation,
                   additions: counts.additions,
                   deletions: counts.deletions,
+                  ...(finalHash ? { hash: finalHash } : {}),
                   eventId: `evt-${Date.now()}`,
                   taskId: ctx.taskId,
                   timestamp: new Date().toISOString()
                 });
+
+                /*
+                 * What the editor's language services say about the file now. The model hears it
+                 * in this tool result, while it can still act on it, instead of from verification
+                 * at the end of the task. A host that cannot supply diagnostics supplies no source,
+                 * and nothing waits.
+                 */
+                if (ctx.diagnostics) {
+                  const after = await ctx.diagnostics.afterWrite(targetPath, finalHash, ctx.abortSignal);
+                  if (after) {
+                    const items = compareDiagnostics(diagnosticsBefore, after);
+                    diagnosticsNote = describeDiagnostics(targetPath, items);
+                    if (items.length > 0) {
+                      const errors = items.filter(d => d.severity === "error").length;
+                      ctx.onEvent({
+                        type: "diagnostics.reported",
+                        path: targetPath,
+                        errors,
+                        warnings: items.length - errors,
+                        introduced: items.filter(d => d.introduced).length,
+                        items: orderForReading(items).slice(0, MAX_LISTED_DIAGNOSTICS),
+                        eventId: `evt-${Date.now()}-diag`,
+                        taskId: ctx.taskId,
+                        timestamp: new Date().toISOString()
+                      });
+                    }
+                  }
+                }
               }
             } else if (toolError) {
               throw toolError;
             }
 
             toolResultStr = typeof result === "string" ? result : JSON.stringify(result);
+            if (diagnosticsNote) toolResultStr = `${toolResultStr}\n\n${diagnosticsNote}`;
           }
           ctx.onEvent({
             type: "tool.completed",
             tool: tc.name,
             target: describeToolTarget(tc.name, tc.arguments),
+            ...(origin ? { origin } : {}),
             toolCallId: tc.id,
             result,
             eventId: `evt-${Date.now()}`,
@@ -1235,6 +1350,7 @@ export class AgentOrchestrator {
             type: "tool.completed",
             tool: tc.name,
             target: describeToolTarget(tc.name, tc.arguments),
+            ...(origin ? { origin } : {}),
             toolCallId: tc.id,
             result: { error: e.message },
             eventId: `evt-${Date.now()}`,
@@ -1243,22 +1359,66 @@ export class AgentOrchestrator {
           });
         }
 
-        messages.push({
-          role: "tool",
-          content: toolResultStr,
-          toolCallId: tc.id
-        });
+        if (group) {
+          group.results.push({ path: String(tc.arguments?.path ?? ""), outcome: toolResultStr });
+          if (group.results.length === group.expected) messages.push({ role: "tool", content: applicationSummary(group), toolCallId: group.toolCallId });
+        } else {
+          messages.push({
+            role: "tool",
+            content: toolResultStr,
+            toolCallId: tc.id
+          });
+        }
+      }
+      } finally {
+        ctx.abortSignal?.removeEventListener("abort", stopWorkers);
+        if ([...workerRuns.keys()].some(id => !workersRead.has(id))) {
+          workersStop.abort();
+          await Promise.allSettled(workerRuns.values());
+        }
       }
 
       this.transition(ctx, "OBSERVING", "Observing results");
     }
   }
 
+  /** Why a delegate_subtask call cannot run, or undefined when it can. */
+  private delegationRejection(tc: { arguments: any }, validateContract: (tool: string, caps: ToolCapability[]) => { valid: boolean; reason?: string }): string | undefined {
+    const workerType = tc.arguments?.type as SubagentType;
+    const workerCaps = SubagentManager.getWorkerCapabilities(workerType)?.allowedCapabilities as ToolCapability[] | undefined;
+    if (!workerCaps) return `CONTRACT_REJECTED: Unknown worker type '${String(tc.arguments?.type)}'.`;
+    const delegation = validateContract("delegate_subtask", workerCaps);
+    if (!delegation.valid) return `CONTRACT_REJECTED: ${delegation.reason}`;
+    if (typeof tc.arguments?.goal !== "string" || !tc.arguments.goal.trim()) return "INVALID_ARGUMENTS: a worker needs a goal.";
+    return undefined;
+  }
+
+  /** One worker, with a map focused on its goal when the task has one. */
+  private async runWorker(ctx: OrchestratorContext, tc: { arguments: any }, toolCtx: ToolContext, signal: AbortSignal): Promise<SubagentResult> {
+    const goal = String(tc.arguments.goal);
+    const scope = Array.isArray(tc.arguments?.paths) ? tc.arguments.paths.filter((p: unknown): p is string => typeof p === "string") : undefined;
+    const orientation = await mapForWorker(ctx, goal, scope, this.model.getCapabilities?.().maxContextTokens);
+    return this.subagentManager.executeSubagent({
+      parentTaskId: ctx.taskId,
+      type: tc.arguments.type as SubagentType,
+      depth: 1,
+      goal,
+      parentSignal: signal,
+      model: this.model,
+      registry: this.registry,
+      executor: this.executor,
+      toolContext: toolCtx,
+      onEvent: ctx.onEvent,
+      ...(scope && scope.length > 0 ? { scope } : {}),
+      ...(orientation ? { orientation } : {})
+    });
+  }
+
   private async evaluateCompletionGate(
     ctx: OrchestratorContext,
     planManager: PlanStateManager,
     changeSet: ChangeSet,
-    lastVerification: VerificationResult | undefined,
+    currentVerification: VerificationResult | undefined,
     startTime: number,
     steps: number,
     toolCtx: any,
@@ -1267,8 +1427,15 @@ export class AgentOrchestrator {
   ): Promise<AgentResult> {
     this.transition(ctx, "VERIFYING", "Evaluating completion gate and workspace integrity");
 
-    // Run final verification if not already passed
-    if (!lastVerification || lastVerification.status !== "PASSED") {
+    /*
+     * The gate judges the workspace as it stands. A verification taken since the last tool call is
+     * already that judgement, whatever it said, and is used as it is: running the same checks over
+     * the same files again is the same work twice, and it reached every interface as a second,
+     * identical row. Without one (no VALIDATE step ran, or something ran after it) the checks run
+     * here, and that includes after a pass: a pass from before a later change is not a pass of it.
+     */
+    let lastVerification = currentVerification;
+    if (!lastVerification) {
       const changedFiles = Array.from(changeSet.changes.keys());
       lastVerification = await this.verificationEngine.runVerification({
         taskId: ctx.taskId,
@@ -1512,3 +1679,23 @@ export class AgentOrchestrator {
   }
 }
 
+/** The writes one apply_worker_changes call stands for, and what came of each. */
+interface ApplicationGroup {
+  toolCallId: string;
+  worker: string;
+  notes: string[];
+  results: Array<{ path: string; outcome: string }>;
+  expected: number;
+}
+
+/** The answer to an apply_worker_changes call: each file applied or why not, and what was left. */
+function applicationSummary(group: ApplicationGroup): string {
+  const applied = group.results.filter(r => !r.outcome.startsWith("ERROR:"));
+  const failed = group.results.filter(r => r.outcome.startsWith("ERROR:"));
+  const lines = [`Worker ${group.worker}: applied ${applied.length} of ${group.results.length} file${group.results.length === 1 ? "" : "s"} to the workspace.`];
+  for (const r of applied) lines.push(`- ${r.path}: applied.`);
+  for (const r of failed) lines.push(`- ${r.path}: not applied: ${r.outcome.slice("ERROR: ".length)}`);
+  for (const note of group.notes) lines.push(`- ${note}`);
+  if (group.results.length === 0 && group.notes.length === 0) lines.push("Nothing to apply.");
+  return lines.join("\n");
+}

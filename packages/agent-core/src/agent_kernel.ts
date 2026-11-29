@@ -1,10 +1,12 @@
 import { AgentOrchestrator } from "./orchestrator.js";
+import type { RepoMapSettings } from "./repo_map.js";
+import type { CommandConfinement } from "@comu/tool-core";
 import { IntentRouter, IntentClassification, RouterContext } from "./interaction/intent_router.js";
 import type { InteractionMode } from "./interaction/interaction_modes.js";
 import { TaskContract } from "./interaction/task_contract.js";
 import { ClarificationHandler } from "./interaction/clarification_handler.js";
 import { ModelIntentClassifier } from "./interaction/model_intent_classifier.js";
-import { AgentResult } from "./interfaces.js";
+import { AgentResult, DiagnosticsSource } from "./interfaces.js";
 import { AgentLimits, TaskMode, TASK_MODES, TaskAutonomy } from "@comu/protocol";
 import { ToolCapability } from "@comu/tool-core";
 import { ModelRequestManager } from "@comu/model-core";
@@ -12,6 +14,7 @@ import { ProviderCancelledError } from "@comu/shared";
 import { basename } from "path";
 import type { CheckpointEntry, TurnContext } from "@comu/session-store";
 import { sessionHistory, sessionSection } from "./system_prompt.js";
+import { loadProjectRules, projectRulesSection } from "./project_rules.js";
 
 export const CHAT_SYSTEM_PROMPT =
   "You are COMU, an AI software engineer working inside VS Code. " +
@@ -45,6 +48,12 @@ export interface AgentKernelInput {
   session?: TurnContext;
   /** See OrchestratorContext.checkpoint. */
   checkpoint?: (entry: CheckpointEntry) => void;
+  /** See OrchestratorContext.diagnostics. */
+  diagnostics?: DiagnosticsSource;
+  /** See OrchestratorContext.repoMap. */
+  repoMap?: RepoMapSettings;
+  /** See OrchestratorContext.sandbox. */
+  sandbox?: CommandConfinement;
   workspaceRoot: string;
   workspaceId?: string;
   limits: AgentLimits;
@@ -213,6 +222,7 @@ export class AgentKernel {
           prompt: input.userPrompt,
           systemPrompt: [
             `${input.systemPrompt ? input.systemPrompt + "\n\n" : ""}${CHAT_SYSTEM_PROMPT}${workspaceHint}`,
+            projectRulesSection(loadProjectRules(input.workspaceRoot))?.text ?? "",
             input.session ? sessionSection(input.session).text : ""
           ]
             .filter(Boolean)

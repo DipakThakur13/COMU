@@ -37,6 +37,16 @@ export interface TaskRequest {
     openFiles?: string[];
     selection?: SelectionContext;
   };
+  /** The repository map at the start of the task. Omitted means the runtime's default. */
+  repoMap?: {
+    /** The most the map may add to the prompt, in tokens. 0 turns it off. */
+    maxTokens?: number;
+  };
+  /** How the task's commands are confined. Omitted means auto, without the network. */
+  sandbox?: {
+    mode?: "auto" | "required" | "off";
+    network?: boolean;
+  };
 }
 
 export type TraceEventType =
@@ -168,6 +178,16 @@ export interface TurnStartedEvent extends AgentEventBase {
   prompt: string;
 }
 
+/**
+ * A turn's changes were undone: every file it changed is back as it was before it. Published by the
+ * extension after the runtime's undo succeeds. `taskId` is the undone turn's, not the live task's.
+ */
+export interface TurnUndoneEvent extends AgentEventBase {
+  type: "turn.undone";
+  turnId: string;
+  files: Array<{ path: string; action: "restored" | "deleted" | "absent" }>;
+}
+
 export interface AgentStatusEvent extends AgentEventBase {
   type: "agent.status";
   /** The sentence the runtime uses for this transition, e.g. "Executing tools...". */
@@ -193,6 +213,8 @@ export interface TaskModeResolvedEvent extends AgentEventBase {
 
 export interface ToolStartedEvent extends AgentEventBase {
   type: "tool.started";
+  /** Set for a tool that is not one of COMU's own, such as an MCP server's. */
+  origin?: ToolOrigin;
   tool: string;
   /**
    * The one thing this call is about: a path, a directory, a search query or a command line.
@@ -209,6 +231,7 @@ export interface ToolStartedEvent extends AgentEventBase {
 
 export interface ToolCompletedEvent extends AgentEventBase {
   type: "tool.completed";
+  origin?: ToolOrigin;
   tool: string;
   /** See ToolStartedEvent.target. */
   target?: string;
@@ -223,6 +246,87 @@ export interface ChangeCreatedEvent extends AgentEventBase {
   /** Lines added and removed against what was on disk before the task touched the file. */
   additions?: number;
   deletions?: number;
+  /** sha256 of the file's content after this change, so a reader can tell which content it means. */
+  hash?: string;
+}
+
+/**
+ * An MCP server COMU may connect to. Only servers the person has trusted reach the runtime: their
+ * own settings, or a workspace's declaration they approved (the extension decides; see
+ * apps/vscode-extension/src/mcp).
+ */
+export type McpServerConfig =
+  | {
+      name: string;
+      type: "stdio";
+      command: string;
+      args?: string[];
+      env?: Record<string, string>;
+      cwd?: string;
+      /** Where it was declared: the person's own settings, or the workspace (the repository). */
+      scope?: "user" | "workspace";
+      /** false: run unconfined. Honoured only for a server in the person's own settings. */
+      sandbox?: boolean;
+      /** false: no network in its sandbox. Servers have the network by default: most bridge to one. */
+      network?: boolean;
+    }
+  | { name: string; type: "http"; url: string; headers?: Record<string, string> };
+
+export interface McpServerStatus {
+  name: string;
+  type: "stdio" | "http";
+  status: "connecting" | "connected" | "failed";
+  error?: string;
+  tools: Array<{ name: string; title?: string; readOnly: boolean }>;
+  /** The sandbox a stdio server runs in, when it runs in one. */
+  sandbox?: "bubblewrap" | "seatbelt";
+  /** Why a stdio server runs unconfined, when it does. */
+  unconfined?: string;
+}
+
+/** Where a tool comes from, when it is not one of COMU's own. */
+export interface ToolOrigin {
+  kind: "mcp";
+  server: string;
+  /** The tool's name on its server, before COMU namespaced it. */
+  tool: string;
+}
+
+/**
+ * One problem a language service reported for a file: the editor's diagnostics, as COMU passes them
+ * on. Errors and warnings only; information and hints are not worth a model's attention.
+ */
+export interface ReportedDiagnostic {
+  severity: "error" | "warning";
+  message: string;
+  /** 1-based, as a person reads them. */
+  line: number;
+  column: number;
+  /** The language service that reported it, e.g. "ts" or "eslint". */
+  source?: string;
+  code?: string;
+}
+
+/**
+ * What the editor knows about a set of files, pushed by the extension to the runtime
+ * (POST /v1/workspace/diagnostics). `contentHash` is the sha256 of the text the diagnostics were
+ * computed on, when the editor has the file open: it is what lets the runtime refuse diagnostics of
+ * an older version of a file it just changed. An empty `files` list says the extension is there.
+ */
+export interface WorkspaceDiagnosticsReport {
+  workspace: { rootPath: string };
+  files: Array<{ path: string; contentHash?: string; diagnostics: ReportedDiagnostic[] }>;
+}
+
+/** The problems VS Code reported in a file after COMU changed it. */
+export interface DiagnosticsReportedEvent extends AgentEventBase {
+  type: "diagnostics.reported";
+  path: string;
+  errors: number;
+  warnings: number;
+  /** How many of them were not there before the change. */
+  introduced: number;
+  items: Array<ReportedDiagnostic & { introduced: boolean }>;
 }
 
 export interface TaskCompletedEvent extends AgentEventBase {
@@ -251,6 +355,64 @@ export interface TaskCancelledEvent extends AgentEventBase {
 export interface AgentLimitReachedEvent extends AgentEventBase {
   type: "agent.limit_reached";
   limit: string;
+}
+
+/**
+ * The conversation was shortened to fit the model's context window before a request.
+ *
+ * Older tool output and long earlier messages were replaced by short notes saying what they were.
+ * Recorded so that "the model forgot what it read" is visible in the journal, not inferred.
+ */
+export interface ContextCompactedEvent extends AgentEventBase {
+  type: "context.compacted";
+  /** Estimated tokens of the conversation before and after, excluding the system prompt and tools. */
+  tokensBefore: number;
+  tokensAfter: number;
+  /** What the conversation had to fit in: the window less the system prompt, tools and a reply. */
+  budgetTokens: number;
+  /** How many messages were shortened or dropped. */
+  elided: number;
+}
+
+/**
+ * The repository map was built for the task's first prompt, or could not be.
+ *
+ * Recorded so that what the model was shown about the codebase, and what it cost, is in the
+ * journal: how much of the repository was indexed, from the cache or parsed now, and which files the
+ * ranking was focused on.
+ */
+export interface ContextRepoMappedEvent extends AgentEventBase {
+  type: "context.repo_mapped";
+  /** Estimated tokens the map adds to the prompt, and what it was allowed. */
+  tokens: number;
+  budgetTokens: number;
+  filesShown: number;
+  symbolsShown: number;
+  /** Source files found, and how many were indexed (parsed now, or from the cache). */
+  sourceFiles: number;
+  filesIndexed: number;
+  parsed: number;
+  fromCache: number;
+  /** Not every source file could be indexed in the time allowed. */
+  partial: boolean;
+  durationMs: number;
+  focusFiles: string[];
+  languages: Record<string, number>;
+  /** Why there is no map, when building one failed. The task goes on without it. */
+  error?: string;
+}
+
+/**
+ * How the task's commands are confined: in which operating-system sandbox, with or without the
+ * network, or why they are not ("none") or will not run at all ("refuse").
+ */
+export interface TaskSandboxEvent extends AgentEventBase {
+  type: "task.sandbox";
+  sandbox: "bubblewrap" | "seatbelt" | "none" | "refuse";
+  network?: boolean;
+  /** How many credential and socket paths are hidden from commands. */
+  hidden?: number;
+  reason?: string;
 }
 
 export interface CommandStartedEvent extends AgentEventBase {
@@ -546,6 +708,10 @@ export interface ApprovalPayload {
     executable: string;
     args: string[];
     cwd: string;
+    /** The sandbox the command will run in, when it will run in one. */
+    sandbox?: "bubblewrap" | "seatbelt";
+    /** The model asked to run it outside the sandbox: unconfined, with the user's files and network. */
+    outsideSandbox?: boolean;
   };
   details?: Record<string, unknown>;
   scopes: ApprovalScopeOption[];
@@ -698,6 +864,7 @@ export interface ApprovalDecidedEvent extends AgentEventBase {
 export type AgentEvent =
   | TaskStartedEvent
   | TurnStartedEvent
+  | TurnUndoneEvent
   | AgentStatusEvent
   | TaskModeResolvedEvent
   | ToolStartedEvent
@@ -707,6 +874,10 @@ export type AgentEvent =
   | TaskFailedEvent
   | TaskCancelledEvent
   | AgentLimitReachedEvent
+  | ContextCompactedEvent
+  | ContextRepoMappedEvent
+  | TaskSandboxEvent
+  | DiagnosticsReportedEvent
   | CommandStartedEvent
   | CommandCompletedEvent
   | CommandFailedEvent
@@ -931,7 +1102,25 @@ export interface GitPushResult {
 // Milestone 7: Supervised Worker Subagents
 // ==========================================
 
-export type SubagentType = "RESEARCH" | "VERIFICATION";
+/**
+ * RESEARCH reads, VERIFICATION runs the project's checks, IMPLEMENTATION changes code in a private
+ * copy of the workspace and returns the change as a proposal for the lead agent to apply.
+ */
+export type SubagentType = "RESEARCH" | "VERIFICATION" | "IMPLEMENTATION";
+
+/** One file an implementation worker changed in its private copy. Not applied to the workspace. */
+export interface WorkerProposalFile {
+  path: string;
+  operation: "CREATE" | "MODIFY";
+  additions: number;
+  deletions: number;
+  /** Unified diff against the file as the worker found it. */
+  diff: string;
+}
+
+export interface WorkerProposal {
+  files: WorkerProposalFile[];
+}
 
 export type SubagentStatus =
   | "STARTING"
@@ -972,6 +1161,8 @@ export interface SubagentResult {
     durationMs: number;
   };
   error?: string;
+  /** What an implementation worker changed in its private copy, for the lead agent to apply. */
+  proposal?: WorkerProposal;
 }
 
 // ==========================================
@@ -1085,6 +1276,8 @@ export interface SubagentStartedEvent extends AgentEventBase {
   subagentId: string;
   subagentType: SubagentType;
   goal: string;
+  /** For an implementation worker: the only files and folders it may change, when it was given any. */
+  scope?: string[];
 }
 
 export interface SubagentCompletedEvent extends AgentEventBase {

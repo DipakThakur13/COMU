@@ -53,6 +53,20 @@ All terminal actions are governed by `CommandPolicy` and managed by `ProcessMana
 - **Output Bounds**: Process standard output and standard error are capped to prevent memory exhaustion and buffer overflows.
 - **Timeout & Cleanup**: Commands enforce strict execution timeouts and propagate process tree termination upon cancellation.
 
+### 4.1 The operating-system sandbox
+
+The policy above decides *which* programs run. It cannot decide what a program does once it runs, and the programs that matter most are the project's own: `npm test` runs whatever the repository's `package.json` says. So every command a task runs (the model's `execute_command`, and the check runners `run_tests`, `run_build`, `run_linter` and `run_typecheck`, including those a verification worker runs) is also confined by the operating system, in `@comu/sandbox` (decision 0021):
+
+- **Linux: bubblewrap. macOS: Seatbelt (`sandbox-exec`).** Detected per process by running the sandbox once with fixed arguments; when there is none, the reason is recorded (`task.sandbox`) and given in plain words (not installed and how to install it, user namespaces disabled, no sandbox on Windows yet).
+- **File system**: everything readable; writable only at the workspace, a private temporary folder, and the build caches that exist (`~/.cache`, `~/.npm`, `~/.cargo`, `~/.gradle`, `~/.m2` and the like, which compilers and test runners fail without).
+- **Credentials**: hidden. SSH and GPG keys, cloud and container credentials, registry tokens (`~/.npmrc`, `~/.pypirc`, Cargo's), git credential stores, password stores, and COMU's own data (sessions hold whole conversations). A command sees an empty folder or an empty file in their place.
+- **Sockets**: a read-only file system does not stop a connection to a Unix socket, and the SSH agent signs with the user's keys while Docker's socket is the whole machine. The per-user runtime folder, the container engines' sockets, the system bus and `SSH_AUTH_SOCK`'s target are hidden, and the variables pointing at agents and buses are removed. Sockets in `/tmp` are out of reach because the sandbox has a `/tmp` of its own.
+- **Network**: off by default (`comu.sandbox.network` turns it on). Loopback works.
+- **Process**: separate PID, IPC and UTS namespaces; the command dies with COMU and cannot reach COMU's terminal; a timeout kills it with everything it started.
+- **Leaving the sandbox** is `execute_command` with `outsideSandbox: true`. Wherever there is a sandbox to leave, or one is required, the approval gate asks a person **every time, in every autonomy mode including auto**, denies it when nobody is watching, labels the card "outside the sandbox", and keeps its grants separate from the same command's inside. The thread marks such a command.
+- **Modes**: `comu.sandbox.mode` is `auto` (sandbox when available, unconfined and said why when not), `required` (commands refused without a sandbox; checks report unavailable) or `off`.
+- **Not sandboxed**: the governed git tools (push needs the network and the user's credentials; they have their own subcommand, staging and approval rules), HTTP MCP servers (not processes COMU starts), and COMU's own probe of the sandbox. MCP stdio servers are sandboxed too (section 11). The Seatbelt profile is built with the same rules but has no macOS runner in this repository's CI.
+
 ---
 
 ## 5. Human Interaction Security
@@ -112,7 +126,32 @@ All terminal actions are governed by `CommandPolicy` and managed by `ProcessMana
 
 ---
 
-## 11. Why these choices
+## 11. MCP Servers
+
+- **Trust:** servers in the user's own settings run; servers a workspace declares (`.mcp.json`,
+  `.vscode/mcp.json`, workspace settings) run only after the user approves that exact definition,
+  never in an untrusted workspace, and cannot shadow a user server's name
+  ([decision 0018](decisions/0018-a-workspaces-mcp-servers-run-only-once-approved.md)).
+- **Environment:** a stdio server starts with a minimal environment plus its own definition's `env`,
+  never the runtime's (which holds the session token).
+- **Sandbox:** a stdio server runs in the same operating-system sandbox as commands (section 4.1):
+  credentials and agent sockets hidden, writable only at its own folder, the workspace folders,
+  caches and a private `/tmp`. It keeps the network unless its definition sets `"network": false`.
+  Only a server in the user's own settings may opt out (`"sandbox": false`); a workspace's flag is
+  dropped. In `required` mode, a server that cannot be sandboxed is not started, and says why
+  ([decision 0022](decisions/0022-mcp-servers-run-in-the-sandbox-and-the-cli-asks-first.md)).
+- **The CLI:** applies the same trust rule (`@comu/mcp-config`). A workspace's server is asked about
+  once, in a terminal, with exactly what it runs; the answer is kept in COMU's data folder, keyed by
+  the definition, so a changed definition asks again. Without a terminal it is not started.
+- **Governance:** MCP tools pass through the same task contract, approval gate and journal as built-in
+  tools. Read-only tools need no approval; others are asked about under "ask before edits"; tools
+  marked destructive always ask.
+- **Bounds:** tool descriptions (the server's words in the model's prompt) are capped and labelled as
+  the server's; results are capped at 100k characters; calls honour cancellation and a timeout.
+- **Surface:** `POST /v1/config/mcp` starts processes and, like every route, requires the per-session
+  token.
+
+## 12. Why these choices
 
 This document states what the guarantees are. The reasoning behind the structural ones, including
 the options rejected and the incidents that produced them, is in `docs/decisions/`:

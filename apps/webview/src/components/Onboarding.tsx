@@ -1,5 +1,5 @@
 import type { ProviderConfig } from "@comu/protocol";
-import { Button, Icon } from "./primitives/index.js";
+import { BrandLockup, Button, Icon } from "./primitives/index.js";
 import styles from "./onboarding.module.css";
 
 /**
@@ -39,11 +39,21 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
   return (
     <div className={styles.wrap}>
       <div className={styles.hero}>
-        <Icon name="agent" size={22} className={styles.heroIcon} />
-        <h2 className={styles.title}>COMU</h2>
+        <h2 className={styles.title}>
+          <BrandLockup height={24} />
+        </h2>
         <p className={styles.subtitle}>
           Describe a change. COMU plans it, makes it, and verifies it, asking before it writes.
         </p>
+        <ul className={styles.tips} aria-label="Tips">
+          <li>
+            <kbd>Shift</kbd>+<kbd>Tab</kbd> changes whether COMU asks before edits
+          </li>
+          <li>
+            <kbd>Esc</kbd> interrupts a running task
+          </li>
+          <li>Hover a message to rewind the code to before it</li>
+        </ul>
       </div>
 
       {needsSetup ? (
@@ -77,7 +87,8 @@ export function Onboarding({ providers, onSuggest, onOpenSettings }: OnboardingP
                 title={suggestion.prompt}
                 onClick={() => onSuggest(suggestion.prompt)}
               >
-                {suggestion.label}
+                <span>{suggestion.label}</span>
+                <Icon name="chevronRight" size={12} className={styles.chipArrow} />
               </button>
             </li>
           ))}

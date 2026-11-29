@@ -41,33 +41,30 @@
   display: flow-root;
 }
 
-/* ── Row ────────────────────────────────────────────────────────── */
+/* ── Thread lines ───────────────────────────────────────────────── */
 /*
- * Three levels, three densities. Vertical space is the scarcest resource in a 350px panel, so
- * routine work is compact and undecorated, substance gets a normal row, and only an outcome is
- * allowed to take a block of its own.
+ * One column, read top to bottom. Every line the agent produces sits on the same left gutter, led
+ * by a dot: a tool call's dot is its status, a message's dot is quiet. Results hang beneath their
+ * call behind an elbow. Routine reads and searches are muted, so a run of them cannot compete with
+ * a failed command for attention.
  */
 .row {
-  border-bottom: 1px solid color-mix(in srgb, var(--comu-border) 40%, transparent);
-}
-
-.row[data-level="routine"] {
-  border-bottom-color: transparent;
+  position: relative;
+  padding: 0 var(--comu-space-3);
 }
 
 .rowHeader {
   display: flex;
   align-items: center;
-  gap: var(--comu-space-2);
+  gap: 0;
   width: 100%;
-  padding: 5px var(--comu-space-3);
-  text-align: left;
+  min-width: 0;
+  padding: 3px 0;
+  border: none;
+  border-radius: var(--comu-radius-sm);
   background: transparent;
-}
-
-.row[data-level="routine"] .rowHeader {
-  padding: 2px var(--comu-space-3);
-  color: var(--comu-text-muted);
+  color: var(--comu-text);
+  text-align: left;
 }
 
 .rowHeader:hover:not(:disabled) {
@@ -75,66 +72,158 @@
 }
 
 .rowHeader:disabled {
-  opacity: 1;
   cursor: default;
+  opacity: 1;
 }
 
-.rowIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
+.rowHeader:focus-visible {
+  outline: 1px solid var(--comu-focus);
+  outline-offset: -1px;
+}
+
+/* The status dot, centred in the gutter. */
+.dot {
   flex: none;
+  width: var(--comu-gutter);
+  height: var(--comu-dot);
+  display: inline-flex;
+  justify-content: center;
 }
 
-.rowTitle {
+.dot::before {
+  content: "";
+  width: var(--comu-dot);
+  height: var(--comu-dot);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dot.statusRunning::before {
+  animation: comu-blink var(--comu-blink) step-end infinite;
+}
+
+/* A message's dot: present, quiet, never a status. */
+.dotMessage {
+  color: var(--comu-text-faint);
+  margin-top: 6px;
+}
+
+.rowLine {
+  display: flex;
   flex: 1;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
   font-size: var(--comu-text-sm);
+  line-height: 1.45;
+}
+
+.verb {
+  flex: none;
+  font-weight: 600;
   color: var(--comu-text);
-  /* One line, truncated: a 280px panel must never break a path mid-word. */
+}
+
+.subject {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--comu-text);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-text-xs);
 }
 
+.rowTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--comu-text);
+}
+
+.row[data-level="routine"] .verb,
 .row[data-level="routine"] .rowTitle {
+  font-weight: 500;
+  color: var(--comu-text-muted);
+}
+
+.row[data-level="routine"] .subject {
+  color: var(--comu-text-muted);
+}
+
+.rowChevron {
+  flex: none;
+  margin: 0 2px 0 4px;
+  color: var(--comu-text-faint);
+  opacity: 0;
+  transition: opacity var(--comu-motion-fast) var(--comu-ease);
+}
+
+.rowHeader:hover .rowChevron,
+.rowHeader:focus-visible .rowChevron,
+.rowHeader[aria-expanded="true"] .rowChevron {
+  opacity: 1;
+}
+
+/* The result, hanging under its call: "└ 3 entries". */
+.result {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 0 3px calc(var(--comu-gutter) / 2 - 0.5px);
   font-size: var(--comu-text-xs);
   color: var(--comu-text-muted);
 }
 
-/* The row's one measurement. Never rendered when there is nothing to measure. */
+.elbow {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: 0;
+  border-left: 1px solid var(--comu-text-faint);
+  border-bottom: 1px solid var(--comu-text-faint);
+}
+
+.resultText {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.result.statusError .resultText {
+  color: var(--comu-status-error);
+}
+
 .rowMetric {
+  font-variant-numeric: tabular-nums;
   flex: none;
   font-size: var(--comu-text-xs);
   font-family: var(--comu-font-mono);
   white-space: nowrap;
 }
 
-.rowChevron {
-  flex: none;
-  color: var(--comu-text-muted);
-}
-
 .rowDetail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--comu-space-2);
   margin: 0;
-  padding: 0 var(--comu-space-3) var(--comu-space-2) 34px;
+  padding: 2px 0 var(--comu-space-2) var(--comu-gutter);
   font-size: var(--comu-text-xs);
   color: var(--comu-text-muted);
-  /* Tool output and paths: break anywhere rather than overflow a 280px panel. */
   overflow-wrap: anywhere;
 }
 
 .detailAction {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-left: var(--comu-space-2);
+  gap: 4px;
   padding: 0;
   background: transparent;
   color: var(--comu-text-link);
   font-size: var(--comu-text-xs);
-  white-space: nowrap;
 }
 
 .detailAction:hover {
@@ -142,7 +231,7 @@
 }
 
 .rowDetailBlock {
-  padding: 0 var(--comu-space-3) var(--comu-space-2) 34px;
+  padding: 2px 0 var(--comu-space-2) var(--comu-gutter);
 }
 
 .rowDetailMeta {
@@ -152,52 +241,50 @@
 }
 
 .outputPre {
-  margin: 0 0 var(--comu-space-1);
-  padding: var(--comu-space-1) var(--comu-space-2);
-  max-height: 220px;
-  overflow: auto;
-  border-radius: var(--comu-radius-sm);
+  max-height: 240px;
+  margin: 0;
+  padding: var(--comu-space-2);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
   background: var(--comu-surface-code);
   font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  overflow-y: auto;
 }
 
-/* ── Outcome ────────────────────────────────────────────────────── */
+/* ── Outcome ─────────────────────────────────────────────────────── */
 /*
- * The one row that must never look like the rows above it. Bordered, tinted by its own status and
- * full width, with the reason in the sentence a person would say rather than the runtime's code.
+ * The one line that must never look like the lines above it: a compact box of its own, with the
+ * reason as the sentence a person would say rather than the runtime's code.
  */
 .outcome {
   display: flex;
   align-items: flex-start;
   gap: var(--comu-space-2);
-  margin: var(--comu-space-2) var(--comu-space-2);
-  padding: var(--comu-space-2);
+  margin: var(--comu-space-2) var(--comu-space-3) var(--comu-space-3) var(--comu-space-3);
+  padding: 8px 10px;
   border: 1px solid var(--comu-border);
   border-radius: var(--comu-radius-md);
   background: var(--comu-surface-raised);
 }
 
 .outcome[data-status="failed"] {
-  border-color: color-mix(in srgb, var(--comu-status-error) 55%, var(--comu-border));
+  border-color: color-mix(in srgb, var(--comu-status-error) 50%, var(--comu-border));
   background: var(--comu-tint-error);
 }
 
 .outcome[data-status="completed"] {
-  border-color: color-mix(in srgb, var(--comu-status-ok) 45%, var(--comu-border));
-  background: var(--comu-tint-ok);
+  border-color: color-mix(in srgb, var(--comu-status-ok) 40%, var(--comu-border));
 }
 
 .outcome[data-status="warning"] {
   border-color: color-mix(in srgb, var(--comu-status-warn) 45%, var(--comu-border));
-  background: var(--comu-tint-warn);
 }
 
 .outcome[data-status="pending"] {
   border-color: color-mix(in srgb, var(--comu-status-waiting) 45%, var(--comu-border));
-  background: var(--comu-tint-waiting);
 }
 
 .outcomeIcon {
@@ -210,81 +297,137 @@
 .outcomeBody {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
 .outcomeTitle {
-  font-size: var(--comu-text-md);
+  font-size: var(--comu-text-sm);
   font-weight: 600;
   color: var(--comu-text);
 }
 
 .outcomeReason {
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-xs);
   color: var(--comu-text-muted);
   overflow-wrap: anywhere;
 }
 
 /* ── Live status line ───────────────────────────────────────────── */
 /*
- * One line, replaced continuously, gone when the task ends. It sits outside the scroller so it
- * cannot scroll away and cannot accumulate.
+ * What COMU is doing now, at the foot of the thread: the caret, the action in bold, and the
+ * elapsed time with how to stop it. One line, replaced continuously, gone when the task ends. It
+ * sits outside the scroller so it cannot scroll away and cannot accumulate.
  */
 .live {
   display: flex;
   align-items: center;
   gap: var(--comu-space-2);
-  padding: var(--comu-space-1) var(--comu-space-3);
-  border-top: 1px solid var(--comu-border);
-  background: var(--comu-surface-raised);
-  font-size: var(--comu-text-xs);
-  color: var(--comu-text-muted);
+  padding: 6px var(--comu-space-3) 6px calc(var(--comu-space-3) + 6px);
+  background: var(--comu-surface);
+  font-size: var(--comu-text-sm);
+  color: var(--comu-text);
+}
+
+.liveCaret {
+  color: var(--comu-signal);
 }
 
 .liveLabel {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
 }
 
 .liveElapsed {
   flex: none;
-  font-family: var(--comu-font-mono);
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* ── Assistant message ──────────────────────────────────────────── */
 .rowMessage {
-  padding: var(--comu-space-2) var(--comu-space-3);
-  background: var(--comu-surface-raised);
+  display: flex;
+  align-items: flex-start;
+  padding: var(--comu-space-1) var(--comu-space-3) var(--comu-space-2);
+}
+
+.messageBody {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ── User message: opens a turn ─────────────────────────────────── */
-/* Set apart from the work below it by space above and a rule, not by a new surface: the thread is
-   one column, read top to bottom. */
+/* A compact box sized to its text, set apart from the turn above by space, not by a rule. */
 .rowUser {
-  padding: var(--comu-space-2) var(--comu-space-3);
-  margin-top: var(--comu-space-3);
-  border-left: 2px solid var(--comu-text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--comu-space-4) var(--comu-space-3) var(--comu-space-2);
 }
 
-.userLabel {
-  font-size: var(--comu-text-xs);
-  color: var(--comu-text-muted);
-  margin-bottom: var(--comu-space-1);
+.userBox {
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-surface-prompt);
 }
 
 .userText {
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-md);
   color: var(--comu-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+/* Rewind is offered on hover, as a message action, and stays reachable by keyboard. */
+.rewind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: none;
+  border-radius: var(--comu-radius-sm);
+  background: transparent;
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
+  opacity: 0;
+  transition: opacity var(--comu-motion-fast) var(--comu-ease);
+}
+
+.rowUser:hover .rewind,
+.rewind:focus-visible {
+  opacity: 1;
+}
+
+.rewind:hover {
+  background: var(--comu-hover);
+  color: var(--comu-text);
+}
+
+.rewind:focus-visible {
+  outline: 1px solid var(--comu-focus);
+}
+
+.rewound {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding-left: 2px;
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
+}
+
 .messageFull {
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-md);
+  line-height: var(--comu-line);
   color: var(--comu-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -292,23 +435,24 @@
 
 .caret {
   display: inline-block;
-  width: 6px;
+  width: 7px;
   height: 1em;
-  margin-left: 2px;
+  margin-left: 3px;
+  border-radius: 1px;
   vertical-align: text-bottom;
-  background: var(--comu-status-running);
-  animation: comu-blink 1s step-end infinite;
+  background: var(--comu-signal);
+  animation: comu-blink var(--comu-blink) step-end infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .caret {
+  .caret,
+  .dot.statusRunning::before {
     animation: none;
-    opacity: 0.6;
   }
 }
 
 .reasoning {
-  padding: var(--comu-space-1) 0 0;
+  padding: 0 0 var(--comu-space-1);
   font-size: var(--comu-text-xs);
   color: var(--comu-text-muted);
 }
@@ -326,7 +470,7 @@
 /* ── Group ──────────────────────────────────────────────────────── */
 .groupList {
   margin: 0;
-  padding: 0 var(--comu-space-3) var(--comu-space-2) 34px;
+  padding: 0 0 var(--comu-space-2) var(--comu-gutter);
   list-style: none;
 }
 
@@ -365,7 +509,7 @@
 /* ── Verification checks ────────────────────────────────────────── */
 .checkList {
   margin: 0;
-  padding: 0 var(--comu-space-3) var(--comu-space-2) 34px;
+  padding: 0 0 var(--comu-space-2) var(--comu-gutter);
   list-style: none;
 }
 

@@ -48,6 +48,18 @@
         "title": "COMU: Open Chat"
       },
       {
+        "command": "comu.undoLastTurn",
+        "title": "COMU: Undo Last Turn"
+      },
+      {
+        "command": "comu.mcp.showServers",
+        "title": "COMU: Show MCP Servers"
+      },
+      {
+        "command": "comu.mcp.forgetApprovals",
+        "title": "COMU: Forget MCP Server Approvals"
+      },
+      {
         "command": "comu.openProviderSettings",
         "title": "COMU: Open Provider Settings"
       },
@@ -65,7 +77,7 @@
         {
           "id": "comu-sidebar",
           "title": "COMU AI",
-          "icon": "$(hubot)"
+          "icon": "resources/comu-activity.svg"
         }
       ]
     },
@@ -106,10 +118,92 @@
           "default": "http://127.0.0.1:11434",
           "description": "Base URL of the local Ollama daemon used for local models (OLLAMA_HOST is honoured when this is left at the default)."
         },
+        "comu.ollama.contextLength": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Context window, in tokens, requested for local Ollama models. 0 means automatic: 32768, or less if the model was trained for less. Larger windows need more memory. Ollama's own default (4096 on most machines) is too small for agent tasks, so COMU always sets one."
+        },
         "comu.defaultModel": {
           "type": "string",
           "default": "",
           "description": "Model the composer starts with, as a full model id such as nvidia/nemotron-3.5-lightning-30b-a3b. Empty means choose one in the composer before the first task."
+        },
+        "comu.diagnostics.afterEdits": {
+          "type": "boolean",
+          "default": true,
+          "description": "After COMU changes a file, wait briefly for VS Code's language services (TypeScript, Pylance, ESLint and others) to report problems in it, and tell the model, so it can fix what it broke before moving on. Problems that were already there are marked as such."
+        },
+        "comu.repoMap.maxTokens": {
+          "type": "integer",
+          "default": 2048,
+          "minimum": 0,
+          "maximum": 16384,
+          "markdownDescription": "At the start of each task, COMU gives the model a ranked outline of the repository: the definitions most relevant to the request (and to the file you have open), each with the line it starts at. This is the most that outline may add to the prompt, in tokens; it is also kept to a sixteenth of the model's context window. `0` turns it off."
+        },
+        "comu.sandbox.mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "required",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Run commands in the operating system's sandbox when this machine has one (bubblewrap on Linux, Seatbelt on macOS), and unconfined when it does not.",
+            "Run commands only in the sandbox: on a machine without one, commands are refused unless you approve running one outside it.",
+            "Run commands unconfined, as before."
+          ],
+          "default": "auto",
+          "markdownDescription": "How the commands COMU runs (its own and your project's tests and builds) are confined. In the sandbox the workspace is writable, the rest of the file system read-only, and your credentials (SSH keys, cloud and registry tokens) and agent sockets hidden. A command that needs more asks you first, in every autonomy mode."
+        },
+        "comu.sandbox.network": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let sandboxed commands reach the network (to install packages, for example). Off by default: loopback still works, so tests can talk to their own servers."
+        },
+        "comu.mcp.servers": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "MCP servers COMU's tasks may use, keyed by name. Each is either `{ \"command\": \"npx\", \"args\": [\"-y\", \"some-mcp\"], \"env\": { ... } }` (stdio) or `{ \"type\": \"http\", \"url\": \"https://...\", \"headers\": { ... } }`. `${workspaceFolder}` and `${env:NAME}` are filled in. Servers set here in your **user** settings run as yours; servers a workspace declares (here in workspace settings, or in `.mcp.json` or `.vscode/mcp.json`) run only after you approve each one, and never in an untrusted workspace.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -132,7 +226,8 @@
     "@comu/provider-nvidia": "workspace:*",
     "eventsource-parser": "^4.1.0",
     "@comu/ui-state": "workspace:*",
-    "@comu/session-store": "workspace:*"
+    "@comu/session-store": "workspace:*",
+    "@comu/mcp-config": "workspace:*"
   },
   "devDependencies": {
     "@types/glob": "^9.0.0",

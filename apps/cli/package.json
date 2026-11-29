@@ -1,0 +1,22 @@
+{
+  "name": "@comu/cli",
+  "version": "0.3.1",
+  "private": true,
+  "description": "COMU from the command line: the same agent, runtime and rules as the VS Code extension.",
+  "bin": {
+    "comu": "dist/comu.js"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src/"
+  },
+  "dependencies": {
+    "@comu/agent-runtime": "workspace:*",
+    "@comu/mcp-config": "workspace:*",
+    "@comu/protocol": "workspace:*",
+    "@comu/session-store": "workspace:*",
+    "@comu/tool-mcp": "workspace:*",
+    "@comu/ui-state": "workspace:*"
+  }
+}

@@ -47,12 +47,12 @@ describe("ApprovalCard: safety", () => {
     expect(document.activeElement).toBe(card);
     // Explicitly not a button, and specifically not Approve.
     expect(document.activeElement?.tagName).not.toBe("BUTTON");
-    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: /Approve once/ }));
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Yes" }));
   });
 
-  it("always offers Deny and says that denying is safe", () => {
+  it("always offers No and says that denying is safe", () => {
     render(<ApprovalCard approval={fileApproval()} onRespond={() => {}} />);
-    expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "No" })).toBeTruthy();
     expect(screen.getByText(/Denying is safe/)).toBeTruthy();
     expect(screen.getByText(/the agent is told and can try another approach/)).toBeTruthy();
   });
@@ -63,17 +63,46 @@ describe("ApprovalCard: safety", () => {
     expect(screen.getByRole("timer")).toBeTruthy();
   });
 
-  it("shows an expired request as expired, disables approving and still allows Deny", () => {
+  it("shows an expired request as expired, disables approving and still allows No", () => {
     render(<ApprovalCard approval={fileApproval({ expiresAt: new Date(Date.now() - 1000).toISOString() })} onRespond={() => {}} />);
     expect(screen.getByRole("timer").textContent).toBe("expired");
     expect(screen.getByText(/This request expired, which counts as denied/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Approve once/ }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Deny" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Yes" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "No" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("counts down and marks the last minute as urgent", () => {
     render(<ApprovalCard approval={fileApproval({ expiresAt: new Date(Date.now() + 42_000).toISOString() })} onRespond={() => {}} />);
     expect(screen.getByRole("timer").textContent).toMatch(/^4[0-2]s$/);
+  });
+});
+
+describe("ApprovalCard: answering from the keyboard", () => {
+  it("answers No on Esc, which is always safe", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    fireEvent.keyDown(screen.getByRole("group", { name: /Modify src\/auth\/login\.ts/ }), { key: "Escape" });
+    expect(onRespond).toHaveBeenCalledWith({ type: "DENY" });
+  });
+
+  it("approves nothing on Enter at the card, and the arrows only move between answers", () => {
+    const onRespond = vi.fn();
+    render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
+    const card = screen.getByRole("group", { name: /Modify src\/auth\/login\.ts/ });
+    fireEvent.keyDown(card, { key: "Enter" });
+    fireEvent.keyDown(card, { key: "ArrowDown" });
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Yes" }));
+    fireEvent.keyDown(card, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "No" }));
+    expect(onRespond).not.toHaveBeenCalled();
+  });
+
+  it("numbers the answers in order, Yes first and No last", () => {
+    render(<ApprovalCard approval={fileApproval()} onRespond={() => {}} />);
+    const answers = within(screen.getByRole("list", { name: "Your answer" })).getAllByRole("button");
+    expect(answers[0].textContent).toBe("1Yes");
+    expect(answers.at(-1)?.textContent).toMatch(/^\d+NoEsc$/);
   });
 });
 
@@ -87,7 +116,7 @@ describe("ApprovalCard: scope weighting", () => {
 
   it("makes the narrowest grant the obvious one and the broadest visibly different", () => {
     const { container } = render(<ApprovalCard approval={fileApproval()} onRespond={() => {}} />);
-    const buttons = [...container.querySelectorAll("button")].filter(b => b.textContent?.startsWith("Approve this file") || b.textContent?.startsWith("Approve everything") || b.textContent?.startsWith("Approve all"));
+    const buttons = [...container.querySelectorAll("button")].filter(b => /don't ask again for this file|don't ask again for everything|allow every write/.test(b.textContent ?? ""));
     expect(buttons).toHaveLength(3);
     const [file, dir, all] = buttons;
     // Three distinct weights: the classes differ, so the broad grant cannot look like the narrow one.
@@ -99,10 +128,10 @@ describe("ApprovalCard: scope weighting", () => {
   it("grants the narrow scopes immediately", () => {
     const onRespond = vi.fn();
     render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
-    fireEvent.click(screen.getByText("Approve this file"));
+    fireEvent.click(screen.getByText("Yes, and don't ask again for this file"));
     expect(onRespond).toHaveBeenCalledWith({ type: "APPROVE_SESSION", scopeKey: "file:src/auth/login.ts" });
 
-    fireEvent.click(screen.getByText(/Approve everything in src\/auth\//));
+    fireEvent.click(screen.getByText(/don't ask again for everything in src\/auth\//));
     expect(onRespond).toHaveBeenCalledWith({ type: "APPROVE_SESSION", scopeKey: "dir:src/auth/" });
   });
 
@@ -110,7 +139,7 @@ describe("ApprovalCard: scope weighting", () => {
     const onRespond = vi.fn();
     render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
 
-    fireEvent.click(screen.getByText("Approve all writes"));
+    fireEvent.click(screen.getByText("Yes, and allow every write"));
     expect(onRespond).not.toHaveBeenCalled();
     expect(screen.getByText(/Allow every write for the rest of this task, without asking\?/)).toBeTruthy();
 
@@ -121,10 +150,10 @@ describe("ApprovalCard: scope weighting", () => {
   it("the second confirm can be cancelled without granting anything", () => {
     const onRespond = vi.fn();
     render(<ApprovalCard approval={fileApproval()} onRespond={onRespond} />);
-    fireEvent.click(screen.getByText("Approve all writes"));
+    fireEvent.click(screen.getByText("Yes, and allow every write"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onRespond).not.toHaveBeenCalled();
-    expect(screen.getByText("Approve all writes")).toBeTruthy();
+    expect(screen.getByText("Yes, and allow every write")).toBeTruthy();
   });
 });
 
@@ -203,8 +232,8 @@ describe("ApprovalCard: bodies", () => {
     expect(screen.getByText("Push approval required")).toBeTruthy();
     expect(screen.getByText(/in every autonomy level/)).toBeTruthy();
     expect(screen.getByText(/never be granted for the session/)).toBeTruthy();
-    expect(screen.queryByText(/Or approve without asking again/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+    expect(screen.queryByText(/don't ask again/)).toBeNull();
+    expect(screen.getByRole("button", { name: "No" })).toBeTruthy();
   });
 
   it("surfaces a note when the proposed edit will not apply", () => {
@@ -292,5 +321,25 @@ describe("ChangesPanel", () => {
   it("shows an empty state before anything is written", () => {
     render(<ChangesPanel changes={[]} onOpenFile={() => {}} onRequestDiff={() => {}} />);
     expect(screen.getByText("No changes yet")).toBeTruthy();
+  });
+});
+
+describe("ApprovalCard: a tool from an MCP server", () => {
+  it("asks whether to call it, naming the server, and shows the arguments", () => {
+    const mcp = fileApproval({
+      payload: {
+        kind: "tool",
+        tool: "mcp__tracker__create_ticket",
+        summary: "Call create_ticket on the MCP server tracker",
+        details: { title: "Login is slow" },
+        scopes: [{ key: "tool:mcp__tracker__create_ticket", label: "Approve mcp__tracker__create_ticket for this session" }]
+      }
+    });
+    render(<ApprovalCard approval={mcp} onRespond={() => {}} />);
+    expect(screen.getByText("Use a tool")).toBeTruthy();
+    expect(screen.getByText("Call create_ticket on the MCP server tracker?")).toBeTruthy();
+    expect(screen.getByText(/"title": "Login is slow"/)).toBeTruthy();
+    expect(screen.getByText("tool:mcp__tracker__create_ticket")).toBeTruthy();
+    expect(screen.getByText("Yes, and don't ask again for this tool")).toBeTruthy();
   });
 });

@@ -1,4 +1,4 @@
-import { AgentEvent, TaskAutonomy, TurnStartedEvent } from "@comu/protocol";
+import { AgentEvent, TaskAutonomy, TurnStartedEvent, TurnUndoneEvent } from "@comu/protocol";
 import { appendActivity, groupActivity } from "./group.js";
 import { categorizeToolName, describeFailure, diffMetric, eventKey, humanAgentState, liveToolLabel, normalizeEvent } from "./normalize.js";
 import {
@@ -14,6 +14,7 @@ import {
   SequencedEvent,
   SessionState,
   StreamingView,
+  TurnUndoView,
   TurnView,
   WorkerView,
   WorkingSetView,
@@ -84,7 +85,8 @@ export function fileLiveTurn(state: SessionState): TurnView[] {
     status: state.status,
     activity: state.activity.map(entry => prefixEntry(entry, key)),
     ...(state.completedVerification ? { completedVerification: state.completedVerification } : {}),
-    ...(state.live?.startedAt ? { startedAt: state.live.startedAt } : state.timing.startedAt ? { startedAt: new Date(state.timing.startedAt).toISOString() } : {})
+    ...(state.live?.startedAt ? { startedAt: state.live.startedAt } : state.timing.startedAt ? { startedAt: new Date(state.timing.startedAt).toISOString() } : {}),
+    ...(state.undone ? { undone: state.undone } : {})
   };
   return [...state.turns, turn].slice(-MAX_THREAD_TURNS);
 }
@@ -124,6 +126,20 @@ function beginTurn(state: SessionState, event: TurnStartedEvent, key: string): S
 }
 
 /**
+ * Marks a turn undone. The live turn (the most recent, not yet filed) also loses its change list,
+ * since none of those changes is on disk any more; a filed turn keeps its rows, marked undone.
+ */
+function undoTurn(state: SessionState, event: TurnUndoneEvent): SessionState {
+  const undone: TurnUndoView = { at: event.timestamp, files: event.files };
+  if (state.taskId === event.taskId) return { ...state, undone, changes: [] };
+  const index = state.turns.findIndex(t => t.taskId === event.taskId || t.turnId === event.turnId);
+  if (index < 0) return state;
+  const turns = [...state.turns];
+  turns[index] = { ...turns[index], undone };
+  return { ...state, turns };
+}
+
+/**
  * What the session file keeps about a turn: enough to show it again after a restart. Structural,
  * so this package never depends on the store that reads the file, which the webview cannot load.
  */
@@ -139,6 +155,7 @@ export interface RecordedTurn {
   verification: string;
   startedAt: string;
   endedAt: string;
+  undone?: TurnUndoView;
 }
 
 const RECORDED_VERIFICATION = new Set(["PASSED", "FAILED", "PARTIAL", "UNAVAILABLE", "NOT_VERIFIED"]);
@@ -189,7 +206,8 @@ export function restoredTurn(record: RecordedTurn): TurnView {
     activity: rows,
     ...(RECORDED_VERIFICATION.has(record.verification) ? { completedVerification: record.verification as TurnView["completedVerification"] } : {}),
     startedAt: record.startedAt,
-    restored: true
+    restored: true,
+    ...(record.undone ? { undone: { at: record.undone.at, files: record.undone.files } } : {})
   };
 }
 
@@ -211,24 +229,66 @@ export function restoreThread(state: SessionState, turns: TurnView[]): SessionSt
 export function threadEntries(state: SessionState): ActivityEntry[] {
   const out: ActivityEntry[] = [];
   for (const turn of state.turns) {
-    out.push(userMessageRow(turn.turnId, turn.prompt, turn.startedAt));
+    out.push(
+      userMessageRow(turn.turnId, turn.prompt, turn.startedAt, {
+        taskId: turn.taskId,
+        changed: turn.activity.some(isChangeRow),
+        ended: true,
+        undone: turn.undone
+      })
+    );
     out.push(...turn.activity);
   }
   if (state.prompt) {
-    out.push(userMessageRow(state.turnId ?? `turn-${state.taskId ?? "live"}`, state.prompt, state.live?.startedAt));
+    const ended = state.status === "completed" || state.status === "failed" || state.status === "cancelled";
+    out.push(
+      userMessageRow(state.turnId ?? `turn-${state.taskId ?? "live"}`, state.prompt, state.live?.startedAt, {
+        taskId: state.taskId,
+        changed: state.changes.length > 0 || state.activity.some(isChangeRow),
+        ended,
+        undone: state.undone
+      })
+    );
   }
   out.push(...state.activity);
   return out;
 }
 
-function userMessageRow(turnId: string, prompt: string, timestamp?: string): ActivityItem {
+/** A row recording a file the turn changed (change.created). */
+function isChangeRow(entry: ActivityEntry): boolean {
+  return entry.category === "TOOL_ACTIVITY" && (entry.toolCategory === "Edit" || entry.toolCategory === "Create") && entry.status === "completed";
+}
+
+/**
+ * What the user said, opening a turn, and whether the code can be rewound to before it: the turn
+ * has ended, changed files, and has not been undone already. Whether the runtime can prove the
+ * rewind safe is its own question, answered when it is asked.
+ */
+export interface UserTurnDetails {
+  taskId?: string;
+  canRewind: boolean;
+  undone?: TurnUndoView;
+}
+
+function userMessageRow(
+  turnId: string,
+  prompt: string,
+  timestamp: string | undefined,
+  turn: { taskId?: string; changed: boolean; ended: boolean; undone?: TurnUndoView }
+): ActivityItem {
+  const details: UserTurnDetails = {
+    ...(turn.taskId ? { taskId: turn.taskId } : {}),
+    canRewind: !!turn.taskId && turn.changed && turn.ended && !turn.undone,
+    ...(turn.undone ? { undone: turn.undone } : {})
+  };
   return {
     id: `${turnId}/user`,
     category: "USER_MESSAGE",
     level: "outcome",
     status: "completed",
     title: prompt,
-    timestamp: timestamp ?? ""
+    timestamp: timestamp ?? "",
+    details: details as unknown as Record<string, unknown>
   };
 }
 
@@ -287,6 +347,11 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
     return beginTurn(state, event as TurnStartedEvent, key);
   }
 
+  // Also before the taskId adoption below: the undone turn is usually not the live task.
+  if (event.type === "turn.undone") {
+    return undoTurn({ ...state, seenEventIds: rememberEvent(state.seenEventIds, key) }, event as TurnUndoneEvent);
+  }
+
   let next: SessionState = { ...state, seenEventIds: rememberEvent(state.seenEventIds, key) };
   const e = event as any;
 
@@ -340,7 +405,7 @@ export function reduceEvent(state: SessionState, event: AgentEvent): SessionStat
     }
 
     case "tool.started":
-      next.live = { label: liveToolLabel(String(e.tool || ""), e.target), startedAt: e.timestamp };
+      next.live = { label: liveToolLabel(String(e.tool || ""), e.target, e.origin), startedAt: e.timestamp };
       break;
 
     case "change.created":

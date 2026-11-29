@@ -1,0 +1,61 @@
+import { describe, it, expect } from "vitest";
+import { parseArgs, UsageError } from "../src/args";
+
+describe("comu's arguments", () => {
+  it("reads a run with its options, in any order", () => {
+    expect(parseArgs(["run", "--mode", "agent", "fix", "the", "test", "-m", "ollama:qwen3-coder", "--autonomy=auto", "--json"])).toEqual({
+      command: "run",
+      prompt: "fix the test",
+      model: "ollama:qwen3-coder",
+      mode: "AGENT",
+      autonomy: "auto",
+      cwd: undefined,
+      json: true,
+      requireVerified: false
+    });
+  });
+
+  it("takes the model from COMU_MODEL, and leaves autonomy to the terminal by default", () => {
+    const run = parseArgs(["run", "explain this"], { COMU_MODEL: "nvidia/x" }) as any;
+    expect(run.model).toBe("nvidia/x");
+    expect(run.mode).toBe("AUTO");
+    expect(run.autonomy).toBeUndefined();
+  });
+
+  it("keeps everything after -- as the prompt", () => {
+    expect((parseArgs(["run", "-m", "x", "--", "--mode", "is", "text"]) as any).prompt).toBe("--mode is text");
+  });
+
+  it("never accepts a key as an argument", () => {
+    for (const flag of ["--api-key=sk-x", "--apikey", "--token", "--key"]) {
+      expect(() => parseArgs(["run", flag, "hi"])).toThrow(/never passed as arguments/);
+    }
+  });
+
+  it("says exactly what is wrong", () => {
+    expect(() => parseArgs(["run", "--mode", "yolo", "x"])).toThrow(/--mode must be one of auto, agent, plan, ask, chat/);
+    expect(() => parseArgs(["run", "--autonomy", "full", "x"])).toThrow(/--autonomy must be one of ask, auto, readonly/);
+    expect(() => parseArgs(["run", "--model"])).toThrow(/--model needs a value/);
+    expect(() => parseArgs(["run", "--model", "--json"])).toThrow(/--model needs a value/);
+    expect(() => parseArgs(["run", "--verbose", "x"])).toThrow(/Unknown option --verbose for "comu run"/);
+    expect(() => parseArgs(["deploy"])).toThrow(/Unknown command "deploy"/);
+    expect(() => parseArgs(["run", "--max-steps", "0", "x"])).toThrow(/positive whole number/);
+    expect(() => parseArgs(["run", "--map-tokens=-5", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
+    expect(() => parseArgs(["run", "--map-tokens", "lots", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
+    expect((parseArgs(["run", "--map-tokens", "0", "x"]) as any).mapTokens).toBe(0);
+    expect(() => parseArgs(["run", "--sandbox", "strict", "x"])).toThrow(/--sandbox must be one of auto, required, off/);
+    expect(parseArgs(["run", "--sandbox", "required", "--sandbox-network", "x"])).toMatchObject({ sandbox: "required", sandboxNetwork: true });
+    expect(() => parseArgs(["undo", "now"])).toThrow(UsageError);
+  });
+
+  it("reads undo and models", () => {
+    expect(parseArgs(["undo", "--dry-run", "--task", "task-1", "-y"])).toEqual({ command: "undo", taskId: "task-1", dryRun: true, yes: true, cwd: undefined, json: false });
+    expect(parseArgs(["models", "--json"])).toEqual({ command: "models", json: true });
+  });
+
+  it("answers help and version", () => {
+    expect(parseArgs([])).toEqual({ command: "help", topic: undefined });
+    expect(parseArgs(["help", "run"])).toEqual({ command: "help", topic: "run" });
+    expect(parseArgs(["--version"])).toEqual({ command: "version" });
+  });
+});

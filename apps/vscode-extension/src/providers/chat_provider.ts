@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { WebviewMessage, ExtensionMessage } from '../protocol/messages';
-import { TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
+import { AgentEvent, TaskAutonomy, TASK_AUTONOMY_LEVELS } from '@comu/protocol';
 import { RuntimeClient } from '../runtime/runtime_client';
 import { SSEClient } from '../runtime/sse_client';
 import { TaskSessionStore } from '../sessions/task_session_store';
@@ -13,6 +13,7 @@ import { getEditorContext } from '../workspace/editor_context';
 import { openDiff } from '../diff/diff_viewer';
 import { ProviderManager } from './provider_manager';
 import { ReplicaPublisher } from '../sessions/replica_publisher';
+import type { DiagnosticsPublisher } from '../workspace/diagnostics_publisher';
 import { buildReactWebviewHtml } from '../webview/react_host';
 
 export class ChatViewProvider implements vscode.WebviewViewProvider {
@@ -21,6 +22,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     /** Authoritative session state for the React interface. Idle while the flag is off. */
     private readonly replica = new ReplicaPublisher();
     private threadRestored = false;
+    private diagnostics?: DiagnosticsPublisher;
+    /** The workspace folder the current task runs in, for resolving the paths its events name. */
+    private taskRoot?: string;
 
     constructor(
         private readonly _extensionUri: vscode.Uri,
@@ -88,6 +92,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                     break;
                 case 'submit_prompt':
                     await this.handleSubmitPrompt(data.prompt, data.modelId, data.mode, data.autonomy);
+                    break;
+                case 'undo_turn':
+                    await this.undoTurn(data.taskId);
                     break;
                 case 'cancel_task':
                     await this.handleCancelTask();
@@ -203,8 +210,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         const added = this.sessionStore.addEvent(event);
         if (added) {
             this.replica.publish(event);
+            // A task changed a file: have the editor's language service analyse it, so the task hears
+            // what it broke while it can still act on it.
+            if (event?.type === 'change.created' && typeof event.path === 'string') {
+                void this.diagnostics?.analyse(event.path, this.taskRoot);
+            }
         }
         return added;
+    }
+
+    /** Publishes the editor's diagnostics to the runtime. Set by the extension on activation. */
+    public setDiagnosticsPublisher(publisher: DiagnosticsPublisher) {
+        this.diagnostics = publisher;
     }
 
     public setConnectionState(connected: boolean) {
@@ -292,9 +309,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
                 mode: mode || 'AUTO',
                 autonomy: effectiveAutonomy,
                 workspace: workspaceCtx,
-                editor: editorCtx
+                editor: editorCtx,
+                repoMap: { maxTokens: repoMapTokens() },
+                sandbox: sandboxSettings()
             });
 
+            this.taskRoot = workspaceCtx.rootPath;
             this.sessionStore.startNewTask(taskInfo.taskId, prompt, modelId, mode);
             this.replica.beginTask({
                 taskId: taskInfo.taskId,
@@ -402,6 +422,69 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
+    /**
+     * Undo a turn: every file it changed goes back as it was before it.
+     *
+     * Asked of the runtime twice: once to say what would happen, which is shown to the person before
+     * anything changes, and once to do it. A file open with unsaved edits stops the undo here, since
+     * writing underneath a dirty editor leaves the buffer and the disk disagreeing.
+     */
+    public async undoTurn(taskId?: string) {
+        const workspaceCtx = await getWorkspaceContext();
+        if (!workspaceCtx) {
+            void vscode.window.showErrorMessage('Open a workspace to undo a turn.');
+            return;
+        }
+        const workspace = { rootPath: workspaceCtx.rootPath };
+
+        let preview;
+        try {
+            preview = await this.runtimeClient.undoTurn(workspace, { taskId, dryRun: true });
+        } catch (e: any) {
+            void vscode.window.showErrorMessage(`COMU could not reach its runtime to undo: ${e?.message || e}`);
+            return;
+        }
+        if (!preview.ok) {
+            void vscode.window.showWarningMessage(preview.message || 'This turn cannot be undone.');
+            return;
+        }
+
+        const dirty = preview.files
+            .map(f => f.path)
+            .filter(rel => vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.fsPath === vscode.Uri.joinPath(vscode.Uri.file(workspaceCtx.rootPath), rel).fsPath));
+        if (dirty.length > 0) {
+            void vscode.window.showWarningMessage(`Save or revert ${dirty.join(', ')} before undoing: it has unsaved edits that undo would overwrite.`);
+            return;
+        }
+
+        const verbs: Record<string, string> = { restore: 'Restore', delete: 'Delete', none: 'Already gone:' };
+        const detail = preview.files.map(f => `${verbs[f.action] ?? f.action} ${f.path}`).join('\n');
+        const choice = await vscode.window.showWarningMessage(
+            `Undo "${(preview.userMessage || 'the last turn').slice(0, 80)}"?`,
+            { modal: true, detail: `${detail}\n\nEvery file goes back exactly as it was before that turn.` },
+            'Undo'
+        );
+        if (choice !== 'Undo') return;
+
+        const result = await this.runtimeClient.undoTurn(workspace, { taskId: preview.taskId });
+        if (!result.ok || !result.taskId) {
+            void vscode.window.showErrorMessage(result.message || 'The undo did not complete.');
+            return;
+        }
+        this.replica.publish({
+            type: 'turn.undone',
+            eventId: `evt-undo-${result.taskId}`,
+            taskId: result.taskId,
+            turnId: `turn-${result.taskId}`,
+            timestamp: new Date().toISOString(),
+            files: result.files as Array<{ path: string; action: 'restored' | 'deleted' | 'absent' }>
+        } as AgentEvent);
+        const count = result.files.filter(f => f.action !== 'absent').length;
+        void vscode.window.showInformationMessage(
+            `Undid "${(result.userMessage || '').slice(0, 60)}": ${count} file${count === 1 ? '' : 's'} back as before.${result.recorded === false ? ' The session could not record it.' : ''}`
+        );
+    }
+
     public sendErrorToWebview(message: string) {
         if (this._view) {
             const msg: ExtensionMessage = { type: 'error', message };
@@ -409,4 +492,20 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
+}
+
+/** The repository map's budget from settings: a whole number from 0 (off) to 16384. */
+function repoMapTokens(): number {
+    const value = vscode.workspace.getConfiguration('comu').get<number>('repoMap.maxTokens', 2048);
+    return Number.isInteger(value) && value >= 0 ? Math.min(value, 16384) : 2048;
+}
+
+/** How commands are confined, from settings. An unknown mode is the default, auto. */
+function sandboxSettings(): { mode: 'auto' | 'required' | 'off'; network: boolean } {
+    const config = vscode.workspace.getConfiguration('comu');
+    const mode = config.get<string>('sandbox.mode', 'auto');
+    return {
+        mode: mode === 'required' || mode === 'off' ? mode : 'auto',
+        network: config.get<boolean>('sandbox.network', false) === true
+    };
 }

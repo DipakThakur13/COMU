@@ -15,12 +15,15 @@ export interface FakeOllama {
 
 /**
  * Minimal in-process stand-in for a local Ollama daemon on the loopback interface.
- * Implements the two endpoints COMU uses: native `/api/tags` and OpenAI-compatible
- * `/v1/chat/completions` (streaming SSE, as the provider requests by default).
+ * Implements the endpoints COMU uses: native `/api/tags`, `/api/show` and `/api/chat` (streaming
+ * NDJSON, as the provider requests by default). `/v1/chat/completions` is kept so a test can show
+ * it is no longer used.
  */
 export async function startFakeOllama(options?: {
   models?: string[];
   reply?: (body: any) => string;
+  /** What /api/show reports. Defaults to a tool-capable model trained for 131072 tokens. */
+  show?: { capabilities?: string[]; contextLength?: number };
 }): Promise<FakeOllama> {
   const models = options?.models ?? ["llama3.1:8b"];
   const reply = options?.reply ?? (() => "This repository contains a small fixture project.");
@@ -41,6 +44,35 @@ export async function startFakeOllama(options?: {
         res.end(JSON.stringify({
           models: models.map(name => ({ name, model: name, size: 1024, details: { family: "llama", parameter_size: "8B" } }))
         }));
+        return;
+      }
+
+      if (req.method === "POST" && req.url === "/api/show") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          capabilities: options?.show?.capabilities ?? ["completion", "tools"],
+          model_info: { "llama.context_length": options?.show?.contextLength ?? 131072 },
+          details: { family: "llama", parameter_size: "8B" }
+        }));
+        return;
+      }
+
+      if (req.method === "POST" && req.url === "/api/chat") {
+        const text = reply(body);
+        const final = { done: true, done_reason: "stop", prompt_eval_count: 12, eval_count: 8 };
+        if (body?.stream === false) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: { role: "assistant", content: text }, ...final }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        const words = text.split(" ");
+        for (let i = 0; i < words.length; i++) {
+          const piece = (i === 0 ? "" : " ") + words[i];
+          res.write(JSON.stringify({ message: { role: "assistant", content: piece }, done: false }) + "\n");
+        }
+        res.write(JSON.stringify({ message: { role: "assistant", content: "" }, ...final }) + "\n");
+        res.end();
         return;
       }
 

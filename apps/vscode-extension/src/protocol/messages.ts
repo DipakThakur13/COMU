@@ -42,6 +42,7 @@ export type WebviewMessage =
   | { type: "webview_ready" }
   | { type: "submit_prompt"; prompt: string; modelId: string; mode?: "AUTO" | "CHAT" | "ASK" | "PLAN" | "AGENT"; autonomy?: TaskAutonomy }
   | { type: "cancel_task" }
+  | { type: "undo_turn"; taskId?: string }
   | { type: "request_diff"; path: string }
   | { type: "open_file"; path: string; line?: number }
   | { type: "save_code"; content: string; suggestedPath?: string }

@@ -21,6 +21,7 @@ export interface ActivityStreamProps {
   onSaveCode?: (content: string, suggestedPath: string) => void;
   onOpenFile?: (path: string) => void;
   onRequestDiff?: (path: string) => void;
+  onRewind?: (taskId: string) => void;
 }
 
 /**
@@ -59,7 +60,8 @@ export function ActivityStream({
   emptyContent,
   onSaveCode,
   onOpenFile,
-  onRequestDiff
+  onRequestDiff,
+  onRewind
 }: ActivityStreamProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
@@ -146,6 +148,7 @@ export function ActivityStream({
                     onSaveCode={onSaveCode}
                     onOpenFile={onOpenFile}
                     onRequestDiff={onRequestDiff}
+                    onRewind={onRewind}
                   />
                 </div>
               );

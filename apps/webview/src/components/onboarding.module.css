@@ -1,14 +1,14 @@
 /*
- * The empty state. Sized for a 280px sidebar first: the old hero was built for a wide editor tab
- * and pushed the composer off-screen at real panel width.
+ * The empty state: a welcome, a few tips for the keys that matter, and suggestions to start from.
+ * Sized for a 280px sidebar first.
  */
 
 .wrap {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--comu-space-4);
-  padding: var(--comu-space-4) var(--comu-space-3);
+  gap: var(--comu-space-5);
+  padding: var(--comu-space-5) var(--comu-space-3) var(--comu-space-4);
   min-width: 0;
   overflow-y: auto;
 }
@@ -16,28 +16,43 @@
 .hero {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--comu-space-1);
-  text-align: center;
-}
-
-.heroIcon {
-  color: var(--comu-text-muted);
+  align-items: flex-start;
+  gap: var(--comu-space-3);
+  padding: var(--comu-space-3);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
 }
 
 .title {
   margin: 0;
-  font-size: var(--comu-text-lg);
-  font-weight: 600;
-  color: var(--comu-text);
-  letter-spacing: 0.02em;
+  line-height: 0;
 }
 
 .subtitle {
   margin: 0;
-  max-width: 34ch;
-  color: var(--comu-text-muted);
+  max-width: 40ch;
+  color: var(--comu-text);
   font-size: var(--comu-text-sm);
+  line-height: var(--comu-line);
+}
+
+.tips {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
+}
+
+.tips kbd {
+  padding: 0 4px;
+  border: 1px solid var(--comu-border);
+  border-radius: 3px;
+  font-family: var(--comu-font);
+  font-size: 10px;
 }
 
 /* ── Setup ──────────────────────────────────────────────────────────────── */
@@ -47,9 +62,8 @@
   flex-direction: column;
   gap: var(--comu-space-2);
   padding: var(--comu-space-3);
-  border: 1px solid var(--comu-border);
+  border: 1px solid var(--comu-focus);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
   min-width: 0;
 }
 
@@ -64,6 +78,7 @@
   margin: 0;
   color: var(--comu-text-muted);
   font-size: var(--comu-text-xs);
+  line-height: var(--comu-line);
 }
 
 .setupActions {
@@ -85,15 +100,13 @@
   margin: 0;
   font-size: var(--comu-text-xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--comu-text-muted);
 }
 
 .chips {
   display: flex;
   flex-direction: column;
-  gap: var(--comu-space-1);
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -101,21 +114,35 @@
 }
 
 .chip {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--comu-space-2);
   width: 100%;
-  padding: var(--comu-space-2);
+  padding: 7px 10px;
   border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-sm);
-  background: var(--comu-surface-raised);
+  border-radius: var(--comu-radius-md);
+  background: transparent;
   color: var(--comu-text);
   font-size: var(--comu-text-sm);
   text-align: left;
   transition: background var(--comu-motion-fast) var(--comu-ease);
 }
 
+.chip > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.chipArrow {
+  color: var(--comu-text-faint);
+}
+
 .chip:hover {
   background: var(--comu-hover);
-  border-color: var(--comu-border-strong);
+}
+
+.chip:hover .chipArrow {
+  color: var(--comu-text);
 }
 
 .chip:focus-visible {

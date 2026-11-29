@@ -1,89 +1,115 @@
 /*
  * COMU design tokens.
  *
+ * The panel follows the interaction conventions of Claude Code's interface: one column of
+ * conversation, the user's prompt in a compact box, the agent's prose on the page, each tool call
+ * one line led by a status dot with its result underneath, a numbered permission prompt and a
+ * rounded prompt box. COMU's own identity is its mark and one accent, the signal lime, which appears
+ * where that interface uses its brand colour: the working glyph and the send button.
+ *
  * Every colour here resolves from a VS Code theme variable, so the interface is correct in light,
  * dark and high contrast without a single literal hex value. Components never reach for a
  * --vscode-* variable directly: they use the semantic aliases below, which is what makes a theme
  * problem fixable in one file.
- *
- * Where VS Code has no equivalent for a semantic colour, it is derived with color-mix from one
- * that does, so it still tracks the active theme.
  */
 
 :root {
   /* ── Surfaces ──────────────────────────────────────────────────── */
   --comu-surface: var(--vscode-sideBar-background, var(--vscode-editor-background));
-  --comu-surface-raised: color-mix(in srgb, var(--comu-surface) 92%, var(--vscode-foreground));
+  --comu-surface-raised: color-mix(in srgb, var(--comu-surface) 93%, var(--vscode-foreground));
   --comu-surface-sunken: color-mix(in srgb, var(--comu-surface) 96%, black);
   --comu-surface-code: var(--vscode-textCodeBlock-background, var(--comu-surface-raised));
+  /* The user's prompt: a quiet box, a little lifted from the page. */
+  --comu-surface-prompt: var(--vscode-input-background, var(--comu-surface-raised));
   --comu-overlay: color-mix(in srgb, var(--comu-surface) 70%, transparent);
 
   /* ── Text ──────────────────────────────────────────────────────── */
   --comu-text: var(--vscode-foreground);
   --comu-text-muted: var(--vscode-descriptionForeground, color-mix(in srgb, var(--comu-text) 65%, transparent));
+  --comu-text-faint: color-mix(in srgb, var(--comu-text-muted) 70%, transparent);
   --comu-text-link: var(--vscode-textLink-foreground);
   --comu-text-on-accent: var(--vscode-button-foreground);
 
   /* ── Borders ───────────────────────────────────────────────────── */
-  --comu-border: var(--vscode-panel-border, color-mix(in srgb, var(--comu-text) 20%, transparent));
-  --comu-border-strong: var(--vscode-contrastBorder, var(--comu-border));
+  --comu-border: var(--vscode-panel-border, color-mix(in srgb, var(--comu-text) 16%, transparent));
+  --comu-border-strong: var(--vscode-contrastBorder, color-mix(in srgb, var(--comu-text) 28%, transparent));
   --comu-focus: var(--vscode-focusBorder);
 
-  /* ── Interaction ───────────────────────────────────────────────── */
+  /*
+   * ── Signal: COMU's accent ────────────────────────────────────────
+   * The brand's lime, from the theme's own palette: green leaning into yellow. Near the mark's lime
+   * in dark themes, its deep olive in light ones, the theme's bright green in high contrast.
+   */
+  --comu-signal: color-mix(
+    in srgb,
+    var(--vscode-charts-green, var(--vscode-testing-iconPassed)) 55%,
+    var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground))
+  );
+  --comu-text-on-signal: var(--comu-surface);
+
+  /* ── Interaction: VS Code's own buttons ───────────────────────── */
   --comu-accent: var(--vscode-button-background);
   --comu-accent-hover: var(--vscode-button-hoverBackground, var(--comu-accent));
-  --comu-secondary: var(--vscode-button-secondaryBackground, var(--comu-surface-raised));
-  --comu-secondary-hover: var(--vscode-button-secondaryHoverBackground, var(--comu-secondary));
+  --comu-secondary: var(--vscode-button-secondaryBackground, transparent);
+  --comu-secondary-hover: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground));
   --comu-secondary-text: var(--vscode-button-secondaryForeground, var(--comu-text));
   --comu-hover: var(--vscode-list-hoverBackground);
   --comu-selected: var(--vscode-list-activeSelectionBackground);
 
-  /* ── Status ────────────────────────────────────────────────────── */
-  --comu-status-running: var(--vscode-progressBar-background, var(--vscode-charts-blue));
+  /* ── Status dots ───────────────────────────────────────────────── */
+  --comu-status-running: var(--comu-signal);
   --comu-status-ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
   --comu-status-warn: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow));
   --comu-status-error: var(--vscode-errorForeground, var(--vscode-charts-red));
-  --comu-status-idle: var(--comu-text-muted);
-  --comu-status-waiting: var(--vscode-charts-purple, var(--comu-status-warn));
+  --comu-status-idle: var(--comu-text-faint);
+  /* Waiting for a person: blue, as a pending permission is. */
+  --comu-status-waiting: var(--vscode-charts-blue, var(--comu-focus));
 
-  /* Tinted backgrounds for status surfaces, derived so they track the theme. */
-  --comu-tint-ok: color-mix(in srgb, var(--comu-status-ok) 14%, transparent);
-  --comu-tint-warn: color-mix(in srgb, var(--comu-status-warn) 14%, transparent);
-  --comu-tint-error: color-mix(in srgb, var(--comu-status-error) 14%, transparent);
-  --comu-tint-waiting: color-mix(in srgb, var(--comu-status-waiting) 16%, transparent);
-  --comu-tint-accent: color-mix(in srgb, var(--comu-accent) 16%, transparent);
+  --comu-tint-ok: color-mix(in srgb, var(--comu-status-ok) 10%, transparent);
+  --comu-tint-warn: color-mix(in srgb, var(--comu-status-warn) 10%, transparent);
+  --comu-tint-error: color-mix(in srgb, var(--comu-status-error) 10%, transparent);
+  --comu-tint-waiting: color-mix(in srgb, var(--comu-status-waiting) 8%, transparent);
+  --comu-tint-accent: color-mix(in srgb, var(--comu-signal) 12%, transparent);
 
   /* ── Diff ──────────────────────────────────────────────────────── */
   --comu-diff-add: var(--vscode-gitDecoration-addedResourceForeground, var(--comu-status-ok));
   --comu-diff-del: var(--vscode-gitDecoration-deletedResourceForeground, var(--comu-status-error));
-  --comu-diff-add-bg: color-mix(in srgb, var(--comu-diff-add) 12%, transparent);
-  --comu-diff-del-bg: color-mix(in srgb, var(--comu-diff-del) 12%, transparent);
+  --comu-diff-add-bg: color-mix(in srgb, var(--comu-diff-add) 14%, transparent);
+  --comu-diff-del-bg: color-mix(in srgb, var(--comu-diff-del) 14%, transparent);
   --comu-diff-hunk: var(--comu-text-link);
 
-  /* ── Spacing scale ─────────────────────────────────────────────── */
+  /* ── Spacing ───────────────────────────────────────────────────── */
   --comu-space-1: 4px;
   --comu-space-2: 8px;
   --comu-space-3: 12px;
   --comu-space-4: 16px;
+  --comu-space-5: 24px;
+  /* The thread's left gutter, where each line's dot sits. */
+  --comu-gutter: 18px;
 
-  /* ── Type scale ────────────────────────────────────────────────── */
+  /* ── Type ──────────────────────────────────────────────────────── */
   --comu-text-xs: 11px;
   --comu-text-sm: 12px;
   --comu-text-md: 13px;
   --comu-text-lg: 15px;
-  --comu-font: var(--vscode-font-family, system-ui, sans-serif);
+  --comu-font: var(--vscode-chat-font-family, var(--vscode-font-family, system-ui, sans-serif));
   --comu-font-mono: var(--vscode-editor-font-family, ui-monospace, monospace);
-  --comu-line: 1.45;
+  --comu-line: 1.5;
+  --comu-label-size: 11px;
+  --comu-label-tracking: 0;
 
   /* ── Shape ─────────────────────────────────────────────────────── */
-  --comu-radius-sm: 3px;
-  --comu-radius-md: 5px;
-  --comu-radius-pill: 999px;
+  --comu-radius-sm: 4px;
+  --comu-radius-md: 6px;
+  --comu-radius-tag: 4px;
+  --comu-rail: 2px;
+  --comu-dot: 7px;
 
   /* ── Motion: functional only ───────────────────────────────────── */
   --comu-motion-fast: 90ms;
   --comu-motion-base: 160ms;
   --comu-ease: cubic-bezier(0.2, 0, 0.2, 1);
+  --comu-blink: 1.1s;
 }
 
 /*

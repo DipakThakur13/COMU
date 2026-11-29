@@ -1,3 +1,5 @@
+import type { RepoMapSettings } from "./repo_map.js";
+import type { CommandConfinement } from "@comu/tool-core";
 import {
   AgentEvent,
   AgentLimits,
@@ -7,7 +9,8 @@ import {
   VerificationResult,
   FailureDiagnosis,
   RepairAttempt,
-  WorkspaceIntegrityResult
+  WorkspaceIntegrityResult,
+  ReportedDiagnostic
 } from "@comu/protocol";
 import type { CheckpointEntry, TurnContext } from "@comu/session-store";
 
@@ -51,6 +54,20 @@ export interface OrchestratorContext {
    * it in the session before the write happens. Synchronous on purpose: the write waits for it.
    */
   checkpoint?: (entry: CheckpointEntry) => void;
+  /**
+   * The editor's diagnostics, when a host can supply them (the VS Code extension through the
+   * runtime). Absent for a headless run, which then waits for nothing.
+   */
+  diagnostics?: DiagnosticsSource;
+  /**
+   * Build a repository map for the task's first prompt, and how. Absent: no map, as before.
+   */
+  repoMap?: RepoMapSettings;
+  /**
+   * How the task's commands are confined (resolved by the host from its settings and what the
+   * machine offers). Absent: unconfined, as before.
+   */
+  sandbox?: CommandConfinement;
   limits: AgentLimits;
   onEvent: (event: AgentEvent) => void;
   abortSignal?: AbortSignal;
@@ -82,3 +99,13 @@ export interface AgentResult {
   gitPushResult?: any;
 }
 
+/** Where the problems an editor reports for a file come from. */
+export interface DiagnosticsSource {
+  /** What is known about the file now, before a change, if anything. */
+  current(path: string): ReportedDiagnostic[] | undefined;
+  /**
+   * The diagnostics for the file as `contentHash` (what was just written), once the editor has
+   * analysed it; undefined if it does not answer in time.
+   */
+  afterWrite(path: string, contentHash: string | undefined, signal?: AbortSignal): Promise<ReportedDiagnostic[] | undefined>;
+}

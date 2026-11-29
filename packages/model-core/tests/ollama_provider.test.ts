@@ -48,13 +48,18 @@ describe("OllamaProvider (local, keyless)", () => {
     expect(provider.getCapabilities().longContext).toBe(false);
   });
 
-  it("sends chat requests to <base>/v1/chat/completions with no Authorization header", async () => {
+  it("sends chat to the native /api/chat with a context window and no Authorization header", async () => {
     const calls: Array<{ url: string; init: any }> = [];
     globalThis.fetch = vi.fn(async (url: any, init: any) => {
       calls.push({ url: String(url), init });
+      if (String(url).endsWith("/api/show")) {
+        return new Response(JSON.stringify({ capabilities: ["completion", "tools"], model_info: { "llama.context_length": 131072 } }), { status: 200 });
+      }
       return new Response(JSON.stringify({
-        choices: [{ message: { role: "assistant", content: "hello from llama" } }],
-        usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 }
+        message: { role: "assistant", content: "hello from llama" },
+        done: true,
+        prompt_eval_count: 3,
+        eval_count: 4
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }) as any;
 
@@ -63,12 +68,13 @@ describe("OllamaProvider (local, keyless)", () => {
 
     expect(res.text).toBe("hello from llama");
     expect(res.usage?.totalTokens).toBe(7);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe("http://127.0.0.1:11434/v1/chat/completions");
-    const headers = calls[0].init.headers as Record<string, string>;
+    expect(calls.map(c => c.url)).toEqual(["http://127.0.0.1:11434/api/show", "http://127.0.0.1:11434/api/chat"]);
+    const headers = calls[1].init.headers as Record<string, string>;
     expect(Object.keys(headers).map(h => h.toLowerCase())).not.toContain("authorization");
-    const body = JSON.parse(calls[0].init.body);
+    const body = JSON.parse(calls[1].init.body);
     expect(body.model).toBe("llama3.1");
+    expect(body.options.num_ctx).toBe(32768);
+    expect(provider.getCapabilities().maxContextTokens).toBe(32768);
   });
 
   it("probe() reports CONNECTED with installed models, using only /api/tags", async () => {

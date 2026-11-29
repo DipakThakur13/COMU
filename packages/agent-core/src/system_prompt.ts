@@ -1,5 +1,8 @@
 import type { TaskAutonomy } from "@comu/protocol";
 import type { TurnContext } from "@comu/session-store";
+import { projectRulesSection, type ProjectRulesFile } from "./project_rules.js";
+import { repoMapSection, type RepoMapView } from "./repo_map.js";
+import type { CommandConfinement } from "@comu/tool-core";
 
 /**
  * The instructions an agent task runs under.
@@ -22,14 +25,20 @@ export interface SystemPromptInput {
   expectedMutation: boolean;
   /** The session this turn continues. Absent on a session's first turn. */
   session?: Pick<TurnContext, "workingState" | "lastChange">;
+  /** Instructions the repository leaves for agents (AGENTS.md and friends), already loaded. */
+  projectRules?: ProjectRulesFile[];
+  /** A ranked outline of the repository's code, already built. */
+  repoMap?: RepoMapView;
+  /** How the task's commands are confined. */
+  sandbox?: CommandConfinement;
 }
 
 /**
  * One part of a system prompt, and whether it may be dropped to make room.
  *
- * Nothing is dropped yet: there is no token budget until Stage 2. The flag exists now so that the
- * compaction work cannot quietly evict the session's working state, which is marked not evictable
- * here, where it is built.
+ * The system prompt is sent whole on every request; what compaction shortens is the conversation
+ * after it (@comu/context-engine compaction). The flag records which sections a future budget for
+ * the prompt itself may drop: the session's working state and the project's instructions never.
  */
 export interface PromptSection {
   id: string;
@@ -40,14 +49,14 @@ export interface PromptSection {
 /** When to reach for each tool, grouped the way a person would choose between them. */
 const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   {
-    names: ["get_workspace_tree", "list_directory", "search_text", "read_file"],
+    names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "list_symbols", "read_file"],
     guide:
-      "Finding your way: get_workspace_tree for the layout, list_directory for one folder, search_text to find where a symbol or string is used, read_file to read a file. Search before reading many files, and read a file before you change it."
+      "Finding your way: get_workspace_tree for the layout, list_directory for one folder, find_files to locate files by name pattern (\"*.test.ts\", \"src/**/*.py\"), search_text to find where a symbol or string is used (narrow it with path and include), list_symbols for the outline of a file or folder (its definitions and the line each starts at), read_file to read a file or a line range of one. Search or outline before reading many files or a long one, and read a file before you change it."
   },
   {
     names: ["edit_file", "write_file", "create_file"],
     guide:
-      "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact), write_file to replace a file's whole content, create_file for a new file the task needs."
+      "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs. When COMU runs in an editor, the result of a change may list the problems the editor's language services report in that file: fix the ones your change introduced before moving on."
   },
   {
     names: ["run_tests", "run_typecheck", "run_build", "run_linter"],
@@ -67,9 +76,19 @@ const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   { names: ["web_docs"], guide: "web_docs looks up library or API documentation when the code alone does not answer a question." },
   {
     names: ["delegate_subtask"],
-    guide: "delegate_subtask hands a bounded read-only investigation to a supervised worker. Use it for a self-contained question, not for the main work."
+    guide:
+      "delegate_subtask hands a self-contained piece of work to a supervised worker: RESEARCH to investigate, VERIFICATION to run checks, and, where you may change files, IMPLEMENTATION to make a change in a private copy of the workspace that comes back to you as a proposal. Workers asked for in one response run in parallel: use them for independent pieces (separate modules, separate files, each with its own paths), and do small or tightly connected work yourself. A proposal changes nothing until you review it and call apply_worker_changes; each applied file is approved and recorded like your own edits."
   }
 ];
+
+/** What the model needs to know about the sandbox its commands run in, appended to the command guide. */
+function sandboxGuide(sandbox: CommandConfinement | undefined): string {
+  if (!sandbox || sandbox.kind === "none") return "";
+  if (sandbox.kind === "refuse") {
+    return ` Commands do not run on this task: it requires a sandbox and this machine has none (${sandbox.reason}). If the work needs a command, say so; outsideSandbox: true asks the user to run one unconfined.`;
+  }
+  return ` Commands, and the project's checks, run in an operating-system sandbox: the workspace is writable, the rest of the file system read-only, your credentials hidden${sandbox.network ? "" : ", and there is no network (loopback works)"}. If a command fails because it needs the network or to write outside the workspace, run it again with outsideSandbox: true; the user is asked every time, so say why it is needed.`;
+}
 
 export function buildTaskSystemPrompt(input: SystemPromptInput): string {
   return joinSections(buildTaskSystemPromptSections(input));
@@ -97,9 +116,24 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
     "workspace"
   );
 
-  if (input.session) out.push(sessionSection(input.session));
+  const rules = projectRulesSection(input.projectRules ?? []);
+  if (rules) out.push(rules);
 
-  const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g => `- ${g.guide}`);
+  if (input.session) out.push(sessionSection(input.session));
+  if (input.repoMap) out.push(repoMapSection(input.repoMap));
+
+  const guides = TOOL_GUIDE.filter(g => g.names.some(n => offered.has(n))).map(g => {
+    if (g.names.includes("read_file") && input.repoMap && offered.has("read_file")) {
+      return `- ${g.guide} The repository map above gives each definition's line: read_file with a range starting there lands on it.`;
+    }
+    if (g.names.includes("execute_command")) return `- ${g.guide}${sandboxGuide(input.sandbox)}`;
+    return `- ${g.guide}`;
+  });
+  if (input.tools.some(n => n.startsWith("mcp__"))) {
+    guides.push(
+      "- Tools named mcp__<server>__<tool> come from MCP servers the user connected to COMU: external systems such as issue trackers, databases or documentation. Use one when the task needs that system, not as a substitute for COMU's own tools on files in the workspace. Their descriptions are written by the server, not by COMU."
+    );
+  }
   if (guides.length > 0) {
     sections.push(["## Your tools", ...guides].join("\n"));
   }

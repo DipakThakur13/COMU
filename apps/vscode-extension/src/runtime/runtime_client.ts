@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TaskRequest } from '@comu/protocol';
+import { McpServerConfig, McpServerStatus, TaskRequest, WorkspaceDiagnosticsReport } from '@comu/protocol';
 
 export interface HealthStatus {
     status: 'connected' | 'disconnected' | 'starting';
@@ -84,6 +84,59 @@ export class RuntimeClient {
         return { taskId: data.taskId, status: data.status };
     }
 
+    /**
+     * Asks the runtime to undo a turn, or with dryRun only what undoing would do. A refusal is an
+     * answer, not an error: it carries the reason for each file that cannot be undone.
+     */
+    public async undoTurn(workspace: { rootPath: string }, options: { taskId?: string; dryRun?: boolean } = {}): Promise<UndoResponse> {
+        const res = await fetch(`${this.baseUrl}/v1/session/undo`, {
+            method: 'POST',
+            headers: await this.getHeaders(),
+            body: JSON.stringify({ workspace, ...options })
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<UndoResponse> & { reason?: string };
+        return {
+            ok: res.ok && data.ok === true,
+            status: res.status,
+            code: data.code,
+            message: data.message ?? data.reason,
+            taskId: data.taskId,
+            userMessage: data.userMessage,
+            files: Array.isArray(data.files) ? data.files : [],
+            recorded: data.recorded
+        };
+    }
+
+    /** Replaces the set of MCP servers the runtime connects to, and answers with their status. */
+    public async configureMcp(servers: McpServerConfig[], options?: { sandbox: { mode: string }; workspaceRoots: string[] }): Promise<McpServerStatus[]> {
+        const res = await fetch(`${this.baseUrl}/v1/config/mcp`, {
+            method: 'POST',
+            headers: await this.getHeaders(),
+            body: JSON.stringify({ servers, ...(options ?? {}) })
+        });
+        const data = (await res.json().catch(() => ({}))) as { servers?: McpServerStatus[]; message?: string };
+        if (!res.ok) throw new Error(data.message || `Failed to configure MCP servers: ${res.status}`);
+        return data.servers ?? [];
+    }
+
+    public async getMcpServers(): Promise<McpServerStatus[]> {
+        const res = await fetch(`${this.baseUrl}/v1/mcp/servers`, { headers: await this.getHeaders() });
+        if (!res.ok) throw new Error(`Failed to read MCP servers: ${res.status}`);
+        return ((await res.json()) as { servers?: McpServerStatus[] }).servers ?? [];
+    }
+
+    /** Tells the runtime what the editor's language services report. Fire and forget for the caller. */
+    public async pushDiagnostics(report: WorkspaceDiagnosticsReport): Promise<void> {
+        const res = await fetch(`${this.baseUrl}/v1/workspace/diagnostics`, {
+            method: 'POST',
+            headers: await this.getHeaders(),
+            body: JSON.stringify(report)
+        });
+        if (!res.ok) {
+            throw new Error(`Failed to report diagnostics: ${res.status}`);
+        }
+    }
+
     public async cancelTask(taskId: string): Promise<void> {
         const res = await fetch(`${this.baseUrl}/v1/tasks/${taskId}/cancel`, {
             method: 'POST',
@@ -134,4 +187,16 @@ export class RuntimeClient {
             throw new Error(`Failed to respond to interaction: ${res.status} ${err}`);
         }
     }
+}
+
+export interface UndoResponse {
+    ok: boolean;
+    status: number;
+    code?: string;
+    message?: string;
+    taskId?: string;
+    userMessage?: string;
+    /** In a dry run, what would happen to each file (action restore/delete/none, ok, reason); after an undo, what did. */
+    files: Array<{ path: string; action: string; ok?: boolean; reason?: string }>;
+    recorded?: boolean;
 }

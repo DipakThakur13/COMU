@@ -18,6 +18,7 @@
     "@comu/planning-engine": "workspace:*",
     "@comu/protocol": "workspace:*",
     "@comu/repair-engine": "workspace:*",
+    "@comu/repo-map": "workspace:*",
     "@comu/session-store": "workspace:*",
     "@comu/shared": "workspace:*",
     "@comu/tool-core": "workspace:*",

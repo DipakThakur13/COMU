@@ -3,32 +3,44 @@ import { resolveAndVerifyPath } from "./security.js";
 import { ToolError } from "@comu/shared";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
+import { applyEdit, EditMatchError, MatchStrategy } from "@comu/diff-engine";
 
 export interface EditFileInput {
   path: string;
   edits: Array<{
     oldText: string;
     newText: string;
+    replaceAll?: boolean;
   }>;
   expectedHash?: string;
 }
 
-export const EditFileTool: AgentTool<EditFileInput, { success: boolean; hash: string }> = {
+export interface EditFileResult {
+  success: boolean;
+  hash: string;
+  /** How each edit was located, in order. Anything but "exact" means the edit was adapted to the file. */
+  matchedBy: MatchStrategy[];
+  replacements: number;
+}
+
+export const EditFileTool: AgentTool<EditFileInput, EditFileResult> = {
   name: "edit_file",
-  description: "Applies deterministic exact-match search-and-replace edits to a file.",
+  description:
+    "Replaces text in an existing file. Each edit's oldText must identify exactly one place in the file (include a few surrounding lines to make it unique), unless replaceAll is set. Copy oldText from the file as read; small whitespace, indentation and line-ending differences are tolerated, but the code itself must match. Edits apply in order, and either all apply or none do.",
   capabilities: ["write"],
   inputSchema: {
     type: "object",
     properties: {
-      path: { type: "string" },
-      expectedHash: { type: "string" },
+      path: { type: "string", description: "File to edit, relative to the workspace root" },
+      expectedHash: { type: "string", description: "Optional sha256 from read_file; the edit is refused if the file changed since" },
       edits: {
         type: "array",
         items: {
           type: "object",
           properties: {
-            oldText: { type: "string" },
-            newText: { type: "string" }
+            oldText: { type: "string", description: "The text to replace, copied from the file" },
+            newText: { type: "string", description: "The text to put in its place" },
+            replaceAll: { type: "boolean", description: "Replace every occurrence of oldText (for renames). Default false." }
           },
           required: ["oldText", "newText"]
         }
@@ -41,7 +53,7 @@ export const EditFileTool: AgentTool<EditFileInput, { success: boolean; hash: st
     try {
       const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
       let content = "";
-      
+
       try {
         content = await fs.readFile(targetPath, "utf-8");
       } catch (e: any) {
@@ -52,23 +64,33 @@ export const EditFileTool: AgentTool<EditFileInput, { success: boolean; hash: st
       if (args.expectedHash && existingHash !== args.expectedHash) {
         throw new ToolError(`CONFLICT: The file at ${args.path} has been modified. Expected hash: ${args.expectedHash}, Current hash: ${existingHash}`);
       }
-
-      for (const edit of args.edits) {
-        const occurrences = content.split(edit.oldText).length - 1;
-        if (occurrences === 0) {
-          throw new ToolError(`Edit failed: oldText not found in file.`);
-        }
-        if (occurrences > 1) {
-          throw new ToolError(`Edit failed: oldText matches multiple times (${occurrences} occurrences). Please provide a more specific oldText block.`);
-        }
-
-        content = content.replace(edit.oldText, edit.newText);
+      if (!Array.isArray(args.edits) || args.edits.length === 0) {
+        throw new ToolError("Edit failed: edits is empty.");
       }
 
+      // All edits are applied in memory first: a failure part-way leaves the file untouched.
+      const matchedBy: MatchStrategy[] = [];
+      let replacements = 0;
+      for (const [index, edit] of args.edits.entries()) {
+        try {
+          const applied = applyEdit(content, edit);
+          content = applied.content;
+          matchedBy.push(applied.strategy);
+          replacements += applied.replacements;
+        } catch (e) {
+          if (e instanceof EditMatchError) {
+            const which = args.edits.length > 1 ? ` (edit ${index + 1} of ${args.edits.length}; no edit was applied)` : "";
+            throw new ToolError(`${e.message}${which}`);
+          }
+          throw e;
+        }
+      }
+
+      throwIfAborted(context.abortSignal, "edit_file");
       await fs.writeFile(targetPath, content, "utf-8");
       const newHash = crypto.createHash("sha256").update(content).digest("hex");
-      
-      return { success: true, hash: newHash };
+
+      return { success: true, hash: newHash, matchedBy, replacements };
     } catch (e: any) {
       if (e instanceof Error) throw e;
       throw new ToolError(`Failed to edit file: ${e}`);

@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/comu-logo-inverse.svg">
+    <img src="brand/comu-logo.svg" alt="COMU" height="56">
+  </picture>
+</p>
+
 # COMU — Open AI Software Engineering Workspace
 
 <p align="center">
@@ -32,7 +39,7 @@
 
 ---
 
-## 📌 Release summary (v0.3.1, preview)
+## Release summary (v0.3.1, preview)
 
 | Component | Specification | Status |
 | :--- | :--- | :--- |
@@ -69,14 +76,93 @@ Reproducible, each with a benchmark fixture, none of them hidden:
 
 ---
 
-## 🏢 Organization & Author
+## Since 0.3.1
+
+Twelve engine blocks and a new identity, chosen against a feature-by-feature study of OpenCode,
+Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)):
+
+- **Edits that land.** `edit_file` matches exactly first, then tolerates line endings, typographic
+  quotes and dashes, trailing whitespace, a uniform indentation shift (re-indenting the
+  replacement) and collapsed whitespace. Every relaxed match must be unique or the edit is refused;
+  `replaceAll` covers renames; a miss names the closest region and the first line that differs.
+  The approval card previews edits with the same matcher, so the diff shown is the diff that lands.
+- **Project instructions.** `COMU.md` and `AGENTS.md` at the workspace root (or `CLAUDE.md`) go into
+  the prompt, bounded and ranked below the user's request.
+- **Finding things.** A `find_files` glob tool, and `search_text` scoped by directory and file glob.
+- **A map of the repository.** Every task that can use tools starts with a ranked outline of the
+  code: the definitions most relevant to the request and to the file you have open, each with the
+  line it starts at, methods under their class. Ranked by how the code uses each definition
+  (Aider's idea, made stricter so `items.push` is not a use of your `push` method), parsed with
+  the tree-sitter grammars VS Code ships, for TypeScript, JavaScript, Python, Go, Rust, Java, C#,
+  C/C++, Ruby and PHP. Read from disk without running anything, honouring `.gitignore`, cached
+  between tasks, and kept within `comu.repoMap.maxTokens` (2,048 by default) and a sixteenth of
+  the model's window. `list_symbols` gives the same outline for any file or folder on request
+  ([decision 0019](docs/decisions/0019-the-repository-map-is-read-from-disk-ranked-and-bounded.md)).
+- **Long tasks fit.** Before each request the conversation is fitted to the model's window,
+  deterministically and oldest-first, never touching the current request or tool-call pairing;
+  each compaction is journaled as `context.compacted`.
+- **Local models that work.** Ollama is reached through its native `/api/chat` with a real context
+  window (32k by default, `comu.ollama.contextLength` to change it) instead of the daemon's 4k
+  default; `/api/show` supplies each model's window and capabilities, and a model without tool
+  support is refused before an agent task with a sentence saying which models work.
+- **MCP servers.** COMU connects to MCP servers over stdio and streamable HTTP and offers their
+  tools to its tasks under the same contract, approvals and journal as its own; read-only tools run
+  freely, others are asked about, destructive ones always. Servers in your user settings
+  (`comu.mcp.servers`) run as yours; servers a repository declares in `.mcp.json` or
+  `.vscode/mcp.json` run only after you approve each exact definition, and never in an untrusted
+  workspace ([decision 0018](docs/decisions/0018-a-workspaces-mcp-servers-run-only-once-approved.md)).
+  **COMU: Show MCP Servers** shows what is running and why anything is not. Stdio servers run in
+  the same sandbox as commands (with the network, which most need), and the CLI starts the same
+  servers under the same rule.
+- **The editor's eyes after every write.** After COMU changes a file, VS Code's own language
+  services (TypeScript, Pylance, ESLint and whatever else you run) analyse it, and the model is
+  told what they found in the result of that change: each problem, and whether the change
+  introduced it or it was already there. Diagnostics of any other version of the file are refused
+  by hash, and nothing waits when no editor is attached. `comu.diagnostics.afterEdits` turns it off.
+- **Undo a turn.** Hover a prompt and choose *Rewind code to here*, or run **COMU: Undo Last
+  Turn**: every file that turn changed goes back exactly as it was before it, after a preview of
+  each file. A file is rebuilt only when two hashes prove it (unchanged since the turn, and back to
+  its earlier content); otherwise the whole undo is refused with the reason and nothing is written.
+- **Workers in parallel.** The agent can hand independent pieces of a task to supervised workers
+  that run at the same time (up to four at once): research, running checks, or making a change.
+  An implementation worker changes a private copy of your working tree, never your files; what it
+  changed comes back as a proposal, and only the lead agent applies it, file by file, through the
+  same approval card, checkpoint (so **COMU: Undo Last Turn** covers it) and diagnostics as its own
+  edits. If a file changed meanwhile, the worker's edits are carried onto it when they do not
+  overlap and reported as a conflict when they do
+  ([decision 0020](docs/decisions/0020-workers-run-in-parallel-and-propose-changes-the-lead-agent-applies.md),
+  [docs/SUBAGENTS.md](docs/SUBAGENTS.md)).
+- **Commands in a sandbox.** Every command COMU runs, its own and your project's tests and builds,
+  runs in the operating system's sandbox: bubblewrap on Linux, Seatbelt on macOS. Only the
+  workspace (and build caches) is writable, your SSH keys, cloud and registry tokens and agent
+  sockets are hidden, and there is no network unless you allow it (`comu.sandbox.network`). A
+  command that needs more is run outside the sandbox only after you approve it, in every autonomy
+  mode, so auto mode is safe to use on a repository you have not read. `comu.sandbox.mode` is
+  `auto`, `required` or `off`
+  ([decision 0021](docs/decisions/0021-commands-run-in-an-operating-system-sandbox.md)).
+- **A command line.** `comu run "fix the failing test" -m <model>` runs a task from a terminal or CI
+  on the same runtime as the extension, printing the panel's rows line by line and asking approvals
+  with the diff and numbered answers (Enter is No). With no terminal to ask in it is read only
+  unless `--autonomy auto` is given, and anything needing approval is denied, never assumed.
+  `--json` prints one event per line and a final result; exit codes say done, failed or unverified
+  (`--require-verified`), usage error or interrupted. `comu undo` puts the last turn back and
+  `comu models` says which providers are usable here. Keys come only from the environment.
+- **A new identity and a familiar panel.** A new mark, lockup, app icon and activity-bar glyph,
+  and COMU's own icon set in place of Codicons ([brand/](brand/)). The panel now follows the
+  conventions of Claude Code's interface: one column of conversation, dot-led tool calls with their
+  results beneath, a numbered permission prompt, and a rounded prompt box whose send button becomes
+  Stop. See [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md).
+
+---
+
+## Organization & Author
 
 COMU is created by **Dipak Kumar** and sponsored by **[Boswas Group](https://www.boswas.co.in)**.  
 It is **100% open-source software** under the permissive **MIT License**, open for developers worldwide to use, inspect, fork, and contribute.
 
 ---
 
-## 🌟 The Vision: Beyond Chatbots
+## The Vision: Beyond Chatbots
 
 Current AI coding assistants treat AI as a simple chatbot in a side panel. When an autonomous coding task runs, developers are left asking:
 - *What is the AI actually doing right now?*
@@ -104,19 +190,13 @@ COMU is engineered to answer the **6 Fundamental Engineering Questions** in real
 
 ---
 
-## ⚡ Core Features & Capabilities
+## Core Features & Capabilities
 
 ### 1. The Engineering Workspace Interface
-- **Workspace Navigation Tabs**:
-  - **Overview (`📊`)**: High-level task KPI dashboard, execution duration ticker, plan completion summary, and Completion Gate banner.
-  - **Plan (`📋`)**: Live checklist of structured plan steps with real-time status badges (`PENDING`, `ACTIVE`, `COMPLETED`, `FAILED`, `BLOCKED`).
-  - **Activity (`⚡`)**: The signature activity timeline displaying user messages, tool executions, terminal commands, verification runs, and expandable inline details.
-  - **Changes (`Δ`)**: Complete ChangeSet breakdown showing created and modified files with single-click native VS Code side-by-side diff viewers.
-  - **Verification (`🛡️`)**: Detailed matrix of automated test runs, linters, typechecks, diagnostics, and self-repair attempts.
-  - **Memory (`🧠`)**: Workspace conventions, lessons learned, and verified project patterns.
-  - **Workers (`🤖`)**: Active subagents (Research Worker, Verification Worker) collaborating on multi-step workflows.
-- **Context Drawer (`🗂`)**:
-  - Displays the active working set: current active file, recently inspected files, modified files, active diagnostics, and token context estimates.
+- **Two surfaces, and a drawer**:
+  - **Activity**: the signature timeline of user messages, tool calls, commands, verification runs and outcomes, with expandable detail.
+  - **Changes**: the ChangeSet, created and modified files, each opening VS Code's side-by-side diff.
+  - **Drawer**: Overview (duration, plan, completion gate), Verification (checks and repair attempts), Workers (subagents), Memory (verified conventions and lessons) and Context (the working set: active file, files read and changed, diagnostics, token estimate). Each appears only when it has content.
 - **Mode-Aware Composer** (the selected mode travels with the task request and is honoured as-is; only **Auto** classifies):
   - **Auto**: Classifies intent with a deterministic fast path (politeness prefixes ignored), falls back to a cheap model classification when the rules cannot decide, and only asks a clarification question (as an inline input card) when the model is genuinely uncertain.
   - **Agent**: Full autonomous multi-step execution, testing, and self-repair.
@@ -134,7 +214,7 @@ The panel is a React 18 + TypeScript application (`apps/webview`) built by Vite,
 - **Token-level streaming**: the assistant's reply renders as it is generated (`model.token_delta`), with worker turns kept on their own channel so they never interleave into the main stream.
 - **Live cost and usage**: tokens and, where the model has a published price, spend, both of which the runtime previously computed and discarded. A model with no published price shows tokens only rather than an invented figure.
 - **Virtualised activity timeline**: thousands of events render a bounded number of rows; earlier activity beyond the runtime's own 5000-event ceiling is elided with an explicit affordance rather than lost silently.
-- **Every colour resolves from a VS Code theme variable**, enforced by a test, so light, dark and high contrast are all correct. Icons are inline Codicons drawing with `currentColor`; no emoji.
+- **Every colour resolves from a VS Code theme variable**, enforced by a test, so light, dark and high contrast are all correct. Icons are COMU's own set, drawn on one 16-unit grid and inlined, drawing with `currentColor`; status differs by shape as well as colour; no emoji.
 - **Strict CSP**: the host document is generated in TypeScript with a per-load nonce, so `script-src` needs no `unsafe-inline` and `connect-src` is gone entirely.
 - **Standalone harness** at `http://127.0.0.1:3000` replaying recorded fixtures in any theme at any panel width, so the interface can be built without reloading an extension host.
 - **Approval card** showing the actual diff, the exact argument vector for a command, and separately labelled grant scopes, with a countdown that states in words that expiry means denial.
@@ -201,13 +281,14 @@ Bring Your Own Key directly to VS Code. COMU does not resell inference credits o
 
 ---
 
-## 🏗️ Architecture & Monorepo Structure
+## Architecture & Monorepo Structure
 
 ```
 d:\COMU/
 ├── apps/
 │   ├── vscode-extension/         # VS Code Extension (Presentation, Webview, BYOK Manager)
-│   └── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
+│   ├── agent-runtime/            # Standalone / Embedded Node.js Agent Runtime Server
+│   └── cli/                      # `comu` command line: run, undo, models over the runtime
 ├── packages/
 │   ├── agent-core/               # AgentKernel, Orchestrator, Subagents, State Machine
 │   ├── context-engine/           # Context compilation, WorkingSet tracker, Token budgeting
@@ -217,6 +298,7 @@ d:\COMU/
 │   ├── model-core/               # Provider-neutral model gateway, OpenAI/Astra protocol
 │   ├── planning-engine/          # Structured plan generator, dependency resolver
 │   ├── protocol/                 # Shared schemas, RPC messages, event definitions
+│   ├── repo-map/                 # Ranked repository outline: tree-sitter tags, PageRank, budget
 │   ├── repair-engine/            # Root cause analysis, diagnosis, repair loop
 │   ├── shared/                   # Shared utilities, filesystem helpers, logger
 │   ├── tool-core/                # Tool execution engine, canonical parser, permissions
@@ -234,7 +316,7 @@ d:\COMU/
 
 ---
 
-## 🚀 Quick Start Guide
+## Quick Start Guide
 
 ### 1. Install the VS Code Extension
 Install the packaged extension directly into VS Code:
@@ -268,9 +350,28 @@ Refactor the authentication middleware to use JWT tokens with automatic refresh,
 ```
 Select **Agent** mode and press **Enter**. Watch COMU plan, execute, verify, and present diffs in real-time.
 
+### 5. Or from a terminal
+```bash
+pnpm --filter @comu/cli build
+```
+Set `NVIDIA_API_KEY` (or `OPENAI_API_KEY`, with `OPENAI_BASE_URL` for any OpenAI-compatible
+endpoint) in your environment the way you keep other secrets, or run Ollama. Keys are never
+accepted as arguments.
+```bash
+node apps/cli/dist/comu.js run -m ollama:qwen2.5-coder --mode agent "add a test for parseConfig"
+```
+In a terminal COMU asks before each change; in CI it is read only unless you pass
+`--autonomy auto`, and `--json` gives machine-readable events; `--map-tokens` sizes the repository
+map (0 for none), and `--sandbox` / `--sandbox-network` set how commands are confined. `comu help`
+lists every option. On Linux, install bubblewrap (`apt install bubblewrap`) for the sandbox.
+A folder's session is shared with the extension, so either can continue what the other started.
+MCP servers start here as in VS Code: yours (`~/.config/comu/mcp.json`, or `comu.mcp.servers` in
+VS Code's user settings) without asking, and a workspace's once you approve it in a terminal;
+`comu mcp` lists them, `--no-mcp` starts none.
+
 ---
 
-## 🧪 Testing & Quality Assurance
+## Testing & Quality Assurance
 
 Everything passes, including the VS Code integration suite, which 0.3.0 reported as failing. That
 report was wrong: the launcher was being run from inside a VS Code extension host, whose
@@ -312,7 +413,7 @@ cd apps/vscode-extension && npx @vscode/vsce package --no-dependencies
 ### Toolchain notes
 - `package.json` pins `confbox` to `0.1.8` through `pnpm.overrides`. `confbox@0.1.9` (a transitive dependency of `vitest` via `local-pkg` → `pkg-types`) was unpublished from npm on 2026-09-03 while still recorded in the lockfile, which made every dependency re-resolution fail. `0.1.8` is the last published `0.1.x` release and satisfies `pkg-types`' range. Remove the override once `vitest` (or `pkg-types`) moves to a range that no longer resolves to the unpublished version, then run `pnpm install` and confirm the lockfile no longer mentions `0.1.9`.
 
-## 📜 License & Community
+## License & Community
 
 - **License**: [MIT License](LICENSE)
 - **Author**: **Dipak Kumar**

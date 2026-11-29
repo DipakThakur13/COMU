@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SessionState } from "@comu/ui-state";
 import { describeFailure, humanAgentState } from "@comu/ui-state";
-import { Button, StatusPill, StatusTone } from "./primitives/index.js";
+import { Button, Icon, StatusPill, StatusTone } from "./primitives/index.js";
 import styles from "./header.module.css";
 
 function toneFor(session: SessionState): { tone: StatusTone; label: string } {
@@ -48,21 +48,28 @@ function formatTokens(n: number): string {
 }
 
 /**
- * The state, and then everything else.
+ * The session, named by what it was first asked, with its state underneath.
  *
- * The state is the headline and carries its reason when it has one, because "Failed" on its own
- * sends a person hunting through the stream for why. The facts below it are secondary and all of
- * them are real: a model with no published price contributes no cost slot at all, rather than a
- * slot that says the cost is unknown.
+ * No tab bar: the conversation is the panel, and the change review is one toggle away. The state
+ * carries its reason when it has one, because "Failed" on its own sends a person hunting through
+ * the thread for why. The facts beside it are all real: a model with no published price contributes
+ * no cost slot at all, rather than a slot that says the cost is unknown. Stopping lives in the
+ * prompt box, where the send button becomes a stop button while COMU works.
  */
 export function Header({
   session,
-  onCancel,
-  onOpenSettings
+  onOpenSettings,
+  surface,
+  changeCount,
+  onSelectSurface
 }: {
   session: SessionState;
-  onCancel: () => void;
+  /** Accepted for callers that still pass it; the prompt box's button stops the task now. */
+  onCancel?: () => void;
   onOpenSettings: () => void;
+  surface?: "activity" | "changes";
+  changeCount?: number;
+  onSelectSurface?: (surface: "activity" | "changes") => void;
 }) {
   const { tone, label } = toneFor(session);
   const running = session.status === "running" || session.status === "waiting_for_user" || session.status === "cancelling";
@@ -93,31 +100,49 @@ export function Header({
     cost !== undefined ? `$${cost < 0.1 ? cost.toFixed(4) : cost.toFixed(2)}` : undefined
   ].filter(Boolean) as string[];
 
+  // The session is named by what it was first asked, as a conversation is.
+  const title = session.turns[0]?.prompt || session.prompt || "New session";
+  const onChanges = surface === "changes";
+
   return (
     <header className={styles.header}>
       <div className={styles.topRow}>
-        <StatusPill tone={tone}>{label}</StatusPill>
-        {reason ? <span className={styles.reason}>{reason}</span> : null}
-        <span className={styles.spacer} />
-        {running ? (
-          <Button variant="ghost" small icon="stop" label="Stop the task (Esc)" onClick={onCancel} />
+        <h1 className={styles.title} title={title}>
+          {title}
+        </h1>
+        {onSelectSurface ? (
+          <button
+            type="button"
+            className={`${styles.changes} ${onChanges ? styles.changesActive : ""}`}
+            aria-pressed={onChanges}
+            title={onChanges ? "Back to the conversation" : "Review the changed files"}
+            onClick={() => onSelectSurface(onChanges ? "activity" : "changes")}
+          >
+            <Icon name="diff" size={13} />
+            <span>Changes</span>
+            {changeCount ? <span className={styles.changeCount}>{changeCount}</span> : null}
+          </button>
         ) : null}
         <Button variant="ghost" small icon="settings" label="Provider settings" onClick={onOpenSettings} />
       </div>
 
-      {session.taskId && facts.length > 0 ? (
-        <div
-          className={styles.metrics}
-          aria-label="Task metrics"
-          title={
-            session.usage.requests > 0
-              ? `${session.usage.promptTokens.toLocaleString()} in, ${session.usage.completionTokens.toLocaleString()} out, over ${session.usage.requests} request(s)`
-              : undefined
-          }
-        >
-          {facts.join(" · ")}
-        </div>
-      ) : null}
+      <div className={styles.statusRow}>
+        <StatusPill tone={tone}>{label}</StatusPill>
+        {reason ? <span className={styles.reason}>{reason}</span> : null}
+        {session.taskId && facts.length > 0 ? (
+          <span
+            className={styles.metrics}
+            aria-label="Task metrics"
+            title={
+              session.usage.requests > 0
+                ? `${session.usage.promptTokens.toLocaleString()} in, ${session.usage.completionTokens.toLocaleString()} out, over ${session.usage.requests} request(s)`
+                : undefined
+            }
+          >
+            {facts.join(" · ")}
+          </span>
+        ) : null}
+      </div>
     </header>
   );
 }

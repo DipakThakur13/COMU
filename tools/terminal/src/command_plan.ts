@@ -40,4 +40,7 @@ export interface CommandResult {
   stdoutTruncated: boolean;
   stderrTruncated: boolean;
   combinedOutputTruncated: boolean;
+
+  /** The sandbox the command ran in; absent when it ran unconfined. */
+  sandbox?: "bubblewrap" | "seatbelt";
 }

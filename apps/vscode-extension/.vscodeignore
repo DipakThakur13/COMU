@@ -23,11 +23,16 @@
 !LICENSE
 !NOTICE.md
 !resources/*.png
+!resources/comu-activity.svg
 !dist/extension.js
 !dist/webview/.vite/manifest.json
 !dist/webview/assets/*.js
 !dist/webview/assets/*.css
 !server/index.js
+!server/tree-sitter/*.wasm
+!server/tree-sitter/tree-sitter.js
+!server/tree-sitter/LICENSE
+!server/tree-sitter/cgmanifest.json
 
 # --- Never, at any path ------------------------------------------------------
 # Earlier packages live beside this manifest; six of them would otherwise be packaged into the

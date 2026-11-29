@@ -12,7 +12,8 @@ export default defineConfig({
     '@comu/ui-state',
     '@comu/session-store',
     '@comu/provider-nvidia',
-    '@comu/model-core'
+    '@comu/model-core',
+    '@comu/mcp-config'
   ],
   sourcemap: true,
   clean: false,

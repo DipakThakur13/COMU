@@ -9,8 +9,9 @@
   },
   "dependencies": {
     "@comu/protocol": "workspace:*",
-    "@comu/tool-core": "workspace:*",
-    "@comu/shared": "workspace:*"
+    "@comu/sandbox": "workspace:*",
+    "@comu/shared": "workspace:*",
+    "@comu/tool-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

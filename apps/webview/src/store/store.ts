@@ -51,6 +51,8 @@ export interface StoreState {
   setShowElided: (show: boolean) => void;
   submit: () => void;
   cancel: () => void;
+  /** Asks the host to rewind the code to before a turn. The host confirms with the person first. */
+  undoTurn: (taskId: string) => void;
   respondInteraction: (response: InteractionResponse) => void;
   saveProviderKey: (providerId: string, key: string, endpoint?: string) => void;
   removeProviderKey: (providerId: string) => void;
@@ -199,6 +201,10 @@ export const useStore = create<StoreState>((set, get) => ({
   cancel: () => {
     get().post({ type: "cancel_task" });
     set(state => ({ session: { ...state.session, status: "cancelling" } }));
+  },
+
+  undoTurn: taskId => {
+    get().post({ type: "undo_turn", taskId });
   },
 
   respondInteraction: response => {

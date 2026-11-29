@@ -17,7 +17,9 @@ export async function collectTaskEvents(
   baseUrl: string,
   taskId: string,
   headers: Record<string, string> = {},
-  timeoutMs = 20000
+  timeoutMs = 20000,
+  /** Called for each event as it arrives, so a test can act mid-stream the way a client would. */
+  onEvent?: (event: AgentEvent) => void
 ): Promise<AgentEvent[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -46,6 +48,7 @@ export async function collectTaskEvents(
         if (dataLine) {
           const event = JSON.parse(dataLine.slice(5).trim()) as AgentEvent;
           events.push(event);
+          onEvent?.(event);
           if (TERMINAL_EVENTS.has(event.type)) {
             controller.abort();
             return events;

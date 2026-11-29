@@ -271,3 +271,25 @@ describe("ApprovalGate: decisions and the no-human case", () => {
     expect(im.getPendingInteraction("t1")).toBeUndefined();
   });
 });
+
+describe("ApprovalGate.applyEdits uses the tool's matcher", () => {
+  it("previews an edit the tool will adapt, instead of predicting a failure", () => {
+    const file = "class A {\n    run() {\n        go();\n    }\n}\n";
+    const preview = ApprovalGate.applyEdits(file, [{ oldText: "run() {\n    go();\n}", newText: "run() {\n    go();\n    stop();\n}" }]);
+    expect(preview.content).toBe("class A {\n    run() {\n        go();\n        stop();\n    }\n}\n");
+    expect(preview.note).toMatch(/re-indented to match the file/);
+  });
+
+  it("shows nothing applied when any edit will fail, as the tool applies nothing", () => {
+    const preview = ApprovalGate.applyEdits("one\ntwo\n", [
+      { oldText: "one", newText: "ONE" },
+      { oldText: "three", newText: "THREE" }
+    ]);
+    expect(preview.content).toBe("one\ntwo\n");
+    expect(preview.note).toBe("edit 2: oldText not found (the tool will fail and change nothing)");
+  });
+
+  it("an exact edit carries no note", () => {
+    expect(ApprovalGate.applyEdits("a b c", [{ oldText: "b", newText: "B" }])).toEqual({ content: "a B c", note: undefined });
+  });
+});

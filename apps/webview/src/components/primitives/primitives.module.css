@@ -1,22 +1,28 @@
-/* ── Button ─────────────────────────────────────────────────────── */
+/* ── Button: VS Code's own, slightly rounded ─────────────────── */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--comu-space-1);
-  min-height: 24px;
-  padding: 0 var(--comu-space-2);
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--comu-radius-sm);
   font-size: var(--comu-text-sm);
   white-space: nowrap;
-  transition: background var(--comu-motion-fast) var(--comu-ease);
+  transition:
+    background var(--comu-motion-fast) var(--comu-ease),
+    border-color var(--comu-motion-fast) var(--comu-ease),
+    color var(--comu-motion-fast) var(--comu-ease);
+}
+
+.button:disabled {
+  opacity: 0.5;
 }
 
 .primary {
   background: var(--comu-accent);
   color: var(--comu-text-on-accent);
-  border-color: var(--comu-border-strong);
 }
 
 .primary:hover:not(:disabled) {
@@ -36,7 +42,7 @@
 .danger {
   background: transparent;
   color: var(--comu-status-error);
-  border-color: var(--comu-status-error);
+  border-color: color-mix(in srgb, var(--comu-status-error) 60%, transparent);
 }
 
 .danger:hover:not(:disabled) {
@@ -54,47 +60,74 @@
 }
 
 .iconOnly {
-  min-width: 24px;
+  min-width: 26px;
   padding: 0;
 }
 
 .small {
-  min-height: 20px;
+  min-height: 22px;
+  padding: 0 8px;
   font-size: var(--comu-text-xs);
 }
 
-/* ── StatusPill ─────────────────────────────────────────────────── */
+/* ── StatusPill: a dot and a word ──────────────────────────────────
+ * The dot carries the state's colour and shape; the word is ordinary text.
+ */
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--comu-space-1);
-  padding: 1px var(--comu-space-2);
-  border: 1px solid currentColor;
-  border-radius: var(--comu-radius-pill);
-  font-size: var(--comu-text-xs);
-  line-height: 1.5;
-  /* Status text like "WAITING FOR USER" must never break inside itself. */
+  gap: 6px;
+  font-size: var(--comu-text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--comu-text);
+  /* Status text like "Waiting for you" must never break inside itself. */
   white-space: nowrap;
 }
 
-.pillRunning { color: var(--comu-status-running); background: var(--comu-tint-accent); }
-.pillOk { color: var(--comu-status-ok); background: var(--comu-tint-ok); }
-.pillWarn { color: var(--comu-status-warn); background: var(--comu-tint-warn); }
-.pillError { color: var(--comu-status-error); background: var(--comu-tint-error); }
-.pillWaiting { color: var(--comu-status-waiting); background: var(--comu-tint-waiting); }
-.pillIdle { color: var(--comu-text-muted); background: transparent; }
+.pill > svg,
+.pill > .caret {
+  flex-shrink: 0;
+}
 
-/* ── Badge ──────────────────────────────────────────────────────── */
+.pillRunning > :first-child { color: var(--comu-status-running); }
+.pillOk > :first-child { color: var(--comu-status-ok); }
+.pillWarn > :first-child { color: var(--comu-status-warn); }
+.pillError > :first-child { color: var(--comu-status-error); }
+.pillWaiting > :first-child { color: var(--comu-status-waiting); }
+.pillIdle { color: var(--comu-text-muted); font-weight: 400; }
+.pillIdle > :first-child { color: var(--comu-status-idle); }
+
+/* ── Caret: the block from the mark ─────────────────────────────── */
+.caret {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 11px;
+  border-radius: 1px;
+  background: currentColor;
+  animation: comu-blink var(--comu-blink) step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    animation: none;
+  }
+}
+
+/* ── Badge: a count, in the data face ───────────────────────────── */
 .badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-width: 16px;
   height: 16px;
   padding: 0 5px;
-  border-radius: var(--comu-radius-pill);
+  border-radius: 999px;
   background: var(--vscode-badge-background);
   color: var(--vscode-badge-foreground);
   font-size: var(--comu-text-xs);
+  font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
 }
@@ -151,7 +184,8 @@
 .boundary {
   margin: var(--comu-space-2);
   padding: var(--comu-space-3);
-  border: 1px solid var(--comu-status-error);
+  border: 1px solid var(--comu-border);
+  border-left: var(--comu-rail) solid var(--comu-status-error);
   border-radius: var(--comu-radius-md);
   background: var(--comu-tint-error);
   color: var(--comu-text);
@@ -183,4 +217,15 @@
   .spin {
     animation: none;
   }
+}
+
+/* ── Brand ──────────────────────────────────────────────────────── */
+.brand {
+  display: block;
+  flex-shrink: 0;
+  color: var(--comu-text);
+}
+
+.brandCaret {
+  fill: var(--comu-signal);
 }

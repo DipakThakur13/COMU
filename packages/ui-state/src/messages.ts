@@ -147,6 +147,12 @@ export interface WebviewSaveCodeMessage {
   suggestedPath: string;
 }
 
+/** Undo a turn: put every file it changed back. Without a taskId, the most recent turn with changes. */
+export interface WebviewUndoTurnMessage {
+  type: "undo_turn";
+  taskId?: string;
+}
+
 export interface WebviewTelemetryMessage {
   type: "telemetry_metric";
   name: string;
@@ -169,4 +175,5 @@ export type WebviewToHostMessage =
   | WebviewRemoveProviderKeyMessage
   | WebviewTestProviderMessage
   | WebviewSaveCodeMessage
+  | WebviewUndoTurnMessage
   | WebviewTelemetryMessage;

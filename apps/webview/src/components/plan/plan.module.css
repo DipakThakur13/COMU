@@ -1,6 +1,6 @@
 .ribbon {
   border-bottom: 1px solid var(--comu-border);
-  background: var(--comu-surface-raised);
+  background: var(--comu-surface);
 }
 
 .summary {
@@ -8,7 +8,7 @@
   align-items: center;
   gap: var(--comu-space-2);
   width: 100%;
-  padding: var(--comu-space-1) var(--comu-space-3);
+  padding: 7px var(--comu-space-3) 5px;
   text-align: left;
   min-width: 0;
 }
@@ -21,10 +21,14 @@
   color: var(--comu-text-muted);
 }
 
+.summaryIcon.running { color: var(--comu-status-running); }
+.summaryIcon.completed { color: var(--comu-status-ok); }
+
 .summaryText {
   flex: 1;
   min-width: 0;
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-sm);
+  font-weight: 600;
   color: var(--comu-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -32,25 +36,28 @@
 }
 
 .position {
-  font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--comu-text-muted);
   white-space: nowrap;
 }
 
-/* Progress track: one tick per step, so position is legible without expanding. */
+/*
+ * Progress track: one segment per step, so position is legible without expanding. Square
+ * segments on a hairline, like the graduations of a gauge.
+ */
 .track {
   display: flex;
-  gap: 2px;
+  gap: 3px;
   margin: 0;
-  padding: 0 var(--comu-space-3) var(--comu-space-1);
+  padding: 0 var(--comu-space-3) 7px;
   list-style: none;
 }
 
 .tick {
   flex: 1;
-  height: 2px;
-  border-radius: 1px;
+  height: 3px;
+  border-radius: 0;
   background: var(--comu-border);
 }
 
@@ -87,7 +94,7 @@
 }
 
 .stepTitle {
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-sm);
   color: var(--comu-text);
 }
 
@@ -116,3 +123,14 @@
 .step.skipped .stepIcon { color: var(--comu-text-muted); opacity: 0.6; }
 .step.pending .stepTitle,
 .step.skipped .stepTitle { color: var(--comu-text-muted); }
+
+/* Done is ticked and struck through; the step in progress is the bold one. */
+.step.completed .stepTitle {
+  color: var(--comu-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--comu-text-faint);
+}
+
+.step.running .stepTitle {
+  font-weight: 600;
+}

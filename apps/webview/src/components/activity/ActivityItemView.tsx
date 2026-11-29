@@ -1,25 +1,9 @@
 import { memo } from "react";
-import type { ActivityEntry, ActivityItem, ActivityStatus, ToolCategory } from "@comu/ui-state";
+import type { ActivityEntry, ActivityItem, ActivityStatus, UserTurnDetails } from "@comu/ui-state";
 import { isActivityGroup } from "@comu/ui-state";
 import { Icon, IconName } from "../primitives/index.js";
 import { MessageText } from "./MessageText.js";
 import styles from "./activity.module.css";
-
-const TOOL_ICON: Record<ToolCategory, IconName> = {
-  Read: "file",
-  Explore: "folder",
-  Search: "search",
-  Edit: "edit",
-  Write: "edit",
-  Create: "create",
-  Terminal: "terminal",
-  Git: "git",
-  Verification: "verification",
-  Diagnosis: "diagnosis",
-  Repair: "repair",
-  Worker: "worker",
-  Generic: "dot"
-};
 
 const STATUS_CLASS: Record<ActivityStatus, string> = {
   completed: styles.statusOk,
@@ -37,34 +21,6 @@ const OUTCOME_ICON: Record<ActivityStatus, IconName> = {
   failed: "error"
 };
 
-function iconFor(entry: ActivityEntry): IconName {
-  if (entry.level === "outcome") return OUTCOME_ICON[entry.status];
-  if (entry.category === "APPROVAL") return "approval";
-  if (entry.category === "AGENT_MESSAGE") return "agent";
-  if (entry.toolCategory) return TOOL_ICON[entry.toolCategory];
-  if (entry.category === "VALIDATION") return "verification";
-  if (entry.category === "DIAGNOSIS") return "diagnosis";
-  if (entry.category === "REPAIR") return "repair";
-  if (entry.category === "COMMAND_OUTPUT") return "terminal";
-  return "dot";
-}
-
-/**
- * Colour means one thing: this went wrong, or this went right.
- *
- * Routine work is default foreground however it is categorised, so a run of reads cannot compete
- * with a failed command for attention. Nothing here is coloured for decoration.
- */
-function toneClass(entry: ActivityEntry): string {
-  if (entry.status === "failed" || entry.status === "warning" || entry.status === "pending") {
-    return STATUS_CLASS[entry.status];
-  }
-  if (entry.status === "active") return STATUS_CLASS.active;
-  if (entry.level === "routine") return styles.statusMuted;
-  if (entry.category === "VALIDATION") return STATUS_CLASS.completed;
-  return styles.statusMuted;
-}
-
 export interface ActivityRowProps {
   entry: ActivityEntry;
   expanded: boolean;
@@ -73,15 +29,18 @@ export interface ActivityRowProps {
   onOpenFile?: (path: string) => void;
   /** Opens the host's diff view for a written file. Undefined in surfaces that cannot show one. */
   onRequestDiff?: (path: string) => void;
+  /** Rewinds the code to before a turn. Undefined where rewinding is not offered. */
+  onRewind?: (taskId: string) => void;
 }
 
 /**
- * One row in the stream.
+ * One line of the thread.
  *
- * Three shapes, one per hierarchy level: an outcome is a bordered block with its reason in plain
- * language, substance is a normal row with an icon that means something and a measurement on the
- * right, and routine is dimmed and compact. Memoised on identity, so appending an event does not
- * re-render the history above it.
+ * The conventions of a coding agent's conversation: the user's prompt in a compact box; the agent's
+ * prose on the page behind a quiet dot; each tool call one line, led by a dot whose colour is its
+ * status, the action in bold and its subject in the code face, with the result on the line beneath
+ * behind an elbow. The outcome of a task keeps a shape of its own so a failure can never read as a
+ * directory listing. Memoised on identity, so appending an event does not re-render the history.
  */
 export const ActivityRow = memo(function ActivityRow({
   entry,
@@ -89,10 +48,11 @@ export const ActivityRow = memo(function ActivityRow({
   onToggle,
   onSaveCode,
   onOpenFile,
-  onRequestDiff
+  onRequestDiff,
+  onRewind
 }: ActivityRowProps) {
   if (entry.category === "USER_MESSAGE") {
-    return <UserMessageRow entry={entry as ActivityItem} />;
+    return <UserMessageRow entry={entry as ActivityItem} onRewind={onRewind} />;
   }
   if (entry.category === "AGENT_MESSAGE") {
     return <MessageRow entry={entry as ActivityItem} onSaveCode={onSaveCode} />;
@@ -103,7 +63,13 @@ export const ActivityRow = memo(function ActivityRow({
 
   const group = isActivityGroup(entry);
   const detail = detailOf(entry);
-  const expandable = group || !!detail;
+  const failed = entry.status === "failed";
+  // The line under the call: its measurement, or for a failure, what went wrong.
+  const result = entry.metric ?? (failed && !group ? entry.shortDescription : undefined);
+  // A failure whose only detail is its message has already said everything on the result line.
+  const expandable = group || (!!detail && !(detail === "text" && result === entry.shortDescription));
+  const verb = !group ? (entry as ActivityItem).verb : undefined;
+  const subject = !group ? (entry as ActivityItem).subject : undefined;
 
   return (
     <div className={styles.row} data-level={entry.level} data-status={entry.status}>
@@ -114,13 +80,26 @@ export const ActivityRow = memo(function ActivityRow({
         aria-expanded={expandable ? expanded : undefined}
         disabled={!expandable}
       >
-        <span className={`${styles.rowIcon} ${toneClass(entry)}`}>
-          <Icon name={iconFor(entry)} size={entry.level === "routine" ? 12 : 14} spin={entry.status === "active"} />
+        <span className={`${styles.dot} ${STATUS_CLASS[entry.status]}`} aria-hidden="true" />
+        <span className={styles.rowLine}>
+          {verb ? (
+            <>
+              <span className={styles.verb}>{verb}</span>
+              {subject ? <code className={styles.subject}>{subject}</code> : null}
+            </>
+          ) : (
+            <span className={styles.rowTitle}>{entry.title}</span>
+          )}
         </span>
-        <span className={styles.rowTitle}>{entry.title}</span>
-        {entry.metric ? <span className={`${styles.rowMetric} ${toneClass(entry)}`}>{entry.metric}</span> : null}
         {expandable ? <Icon name={expanded ? "chevronDown" : "chevronRight"} size={12} className={styles.rowChevron} /> : null}
       </button>
+
+      {result ? (
+        <div className={`${styles.result} ${failed ? styles.statusError : ""}`}>
+          <span className={styles.elbow} aria-hidden="true" />
+          <span className={styles.resultText}>{result}</span>
+        </div>
+      ) : null}
 
       {expanded && group ? (
         <ul className={styles.groupList}>
@@ -132,29 +111,20 @@ export const ActivityRow = memo(function ActivityRow({
         </ul>
       ) : null}
 
-      {expanded && !group ? (
-        <RowDetail entry={entry as ActivityItem} onOpenFile={onOpenFile} onRequestDiff={onRequestDiff} />
-      ) : null}
+      {expanded && !group ? <RowDetail entry={entry as ActivityItem} onOpenFile={onOpenFile} onRequestDiff={onRequestDiff} /> : null}
     </div>
   );
 });
 
 /**
- * The outcome of the task, which is the row the eye should land on first.
- *
- * Full width and bordered, with the reason written as a sentence rather than as the error code the
- * runtime used. The code is still there for anyone who needs to quote it.
+ * The outcome of the task: the line the eye should land on first. A compact box with a status dot,
+ * the outcome, and the reason as a sentence rather than the runtime's code.
  */
 function OutcomeRow({ entry }: { entry: ActivityItem }) {
   return (
-    <div
-      className={styles.outcome}
-      data-level="outcome"
-      data-status={entry.status}
-      role={entry.status === "failed" ? "alert" : undefined}
-    >
+    <div className={styles.outcome} data-level="outcome" data-status={entry.status} role={entry.status === "failed" ? "alert" : undefined}>
       <span className={`${styles.outcomeIcon} ${STATUS_CLASS[entry.status]}`}>
-        <Icon name={OUTCOME_ICON[entry.status]} size={14} />
+        <Icon name={OUTCOME_ICON[entry.status]} size={13} />
       </span>
       <span className={styles.outcomeBody}>
         <span className={styles.outcomeTitle}>{entry.title}</span>
@@ -164,38 +134,66 @@ function OutcomeRow({ entry }: { entry: ActivityItem }) {
   );
 }
 
+function rewoundSummary(undone: NonNullable<UserTurnDetails["undone"]>): string {
+  const restored = undone.files.filter(f => f.action === "restored").length;
+  const deleted = undone.files.filter(f => f.action === "deleted").length;
+  const parts = [
+    restored ? `${restored} file${restored === 1 ? "" : "s"} restored` : undefined,
+    deleted ? `${deleted} created file${deleted === 1 ? "" : "s"} removed` : undefined
+  ].filter(Boolean);
+  return `Code rewound to before this turn${parts.length ? `: ${parts.join(", ")}` : ""}`;
+}
+
 /**
- * The assistant's prose, in full.
- *
- * Never clamped and never repeated: the row the reply streamed into is the row it stays in, which
- * is why there is no separate result panel anywhere in the interface.
+ * What the user said, opening a turn. A compact box sized to its text; hovering it offers to rewind
+ * the code to before this turn when the turn changed files. A rewound turn says so beneath.
  */
-/**
- * What the user said, opening a turn of the thread. The rows below it, down to the next one, are
- * that turn: the agent's work and its answer.
- */
-function UserMessageRow({ entry }: { entry: ActivityItem }) {
+function UserMessageRow({ entry, onRewind }: { entry: ActivityItem; onRewind?: (taskId: string) => void }) {
+  const turn = entry.details as unknown as UserTurnDetails | undefined;
   return (
     <div className={`${styles.row} ${styles.rowUser}`} data-level="outcome" data-status="completed" data-role="user">
-      <div className={styles.userLabel}>You</div>
-      <div className={styles.userText}>{entry.title}</div>
+      <div className={styles.userBox}>
+        <span className="comu-visually-hidden">You: </span>
+        <span className={styles.userText}>{entry.title}</span>
+      </div>
+      {turn?.canRewind && turn.taskId && onRewind ? (
+        <button
+          type="button"
+          className={styles.rewind}
+          title="Put every file this turn changed back as it was before it"
+          onClick={() => onRewind(turn.taskId!)}
+        >
+          <Icon name="history" size={12} />
+          Rewind code to here
+        </button>
+      ) : null}
+      {turn?.undone ? (
+        <p className={styles.rewound}>
+          <Icon name="history" size={11} />
+          {rewoundSummary(turn.undone)}
+        </p>
+      ) : null}
     </div>
   );
 }
 
+/** The assistant's prose, in full, never clamped and never repeated. */
 function MessageRow({ entry, onSaveCode }: { entry: ActivityItem; onSaveCode?: (content: string, suggestedPath: string) => void }) {
   const reasoning = (entry.details as { reasoning?: string } | undefined)?.reasoning;
   return (
     <div className={`${styles.row} ${styles.rowMessage}`} data-level="substance" data-status={entry.status}>
-      <div className={styles.messageFull}>
-        <MessageText text={entry.shortDescription ?? ""} onSaveCode={onSaveCode} />
+      <span className={`${styles.dot} ${styles.dotMessage}`} aria-hidden="true" />
+      <div className={styles.messageBody}>
+        {reasoning ? (
+          <details className={styles.reasoning}>
+            <summary>Thought about it</summary>
+            <p>{reasoning}</p>
+          </details>
+        ) : null}
+        <div className={styles.messageFull}>
+          <MessageText text={entry.shortDescription ?? ""} onSaveCode={onSaveCode} />
+        </div>
       </div>
-      {reasoning ? (
-        <details className={styles.reasoning}>
-          <summary>Reasoning</summary>
-          <p>{reasoning}</p>
-        </details>
-      ) : null}
     </div>
   );
 }
@@ -215,9 +213,10 @@ function Subject({ item, onOpenFile }: { item: ActivityItem; onOpenFile?: (path:
 }
 
 /** Whether a row has anything to show when opened, and what. */
-function detailOf(entry: ActivityEntry): "output" | "checks" | "matches" | "text" | undefined {
+function detailOf(entry: ActivityEntry): "output" | "checks" | "matches" | "problems" | "text" | undefined {
   if (isActivityGroup(entry)) return undefined;
   const details = entry.details as Record<string, unknown> | undefined;
+  if (Array.isArray(details?.problems) && (details?.problems as unknown[]).length > 0) return "problems";
   if (entry.category === "COMMAND_OUTPUT" && (details?.stdout || details?.stderr)) return "output";
   if (entry.category === "VALIDATION" && Array.isArray(details?.checks) && (details?.checks as unknown[]).length > 0) return "checks";
   if (Array.isArray(details?.matches) && (details?.matches as unknown[]).length > 0) return "matches";
@@ -256,6 +255,38 @@ function RowDetail({
           </button>
         ) : null}
       </p>
+    );
+  }
+
+  if (kind === "problems") {
+    const path = details?.path as string | undefined;
+    return (
+      <ul className={styles.checkList}>
+        {(details?.problems as Array<{ severity: string; message: string; line: number; column: number; source?: string; code?: string; introduced?: boolean }>).map(
+          (problem, index) => (
+            <li key={`${problem.line}-${problem.column}-${index}`} className={styles.checkItem}>
+              <Icon
+                name={problem.severity === "error" ? "error" : "warning"}
+                size={11}
+                className={problem.severity === "error" ? styles.statusError : styles.statusWarn}
+              />
+              {path && onOpenFile ? (
+                <button type="button" className={styles.groupItemLink} title={`${path}:${problem.line}`} onClick={() => onOpenFile(path)}>
+                  {problem.line}:{problem.column}
+                </button>
+              ) : (
+                <span className={styles.checkStatus}>
+                  {problem.line}:{problem.column}
+                </span>
+              )}
+              <span className={styles.checkName} title={problem.message}>
+                {problem.message}
+              </span>
+              <span className={styles.checkStatus}>{problem.introduced === false ? "already there" : problem.source ?? ""}</span>
+            </li>
+          )
+        )}
+      </ul>
     );
   }
 
@@ -326,9 +357,12 @@ function RowDetail({
 export function StreamingRow({ text }: { text: string }) {
   return (
     <div className={`${styles.row} ${styles.rowMessage}`} data-level="substance" data-status="active">
-      <div className={styles.messageFull} aria-live="polite">
-        {text}
-        <span className={styles.caret} aria-hidden="true" />
+      <span className={`${styles.dot} ${styles.dotMessage}`} aria-hidden="true" />
+      <div className={styles.messageBody}>
+        <div className={styles.messageFull} aria-live="polite">
+          {text}
+          <span className={styles.caret} aria-hidden="true" />
+        </div>
       </div>
     </div>
   );
