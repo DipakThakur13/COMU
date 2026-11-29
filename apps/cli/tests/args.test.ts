@@ -86,6 +86,11 @@ describe("comu's arguments", () => {
     expect(() => parseArgs(["sessions", "delete", "x"])).toThrow(/takes list, new, or resume/);
   });
 
+  it("reads comu commands", () => {
+    expect(parseArgs(["commands", "--json"])).toEqual({ command: "commands", cwd: undefined, json: true });
+    expect(() => parseArgs(["commands", "review"])).toThrow(/takes no arguments/);
+  });
+
   it("answers help and version", () => {
     expect(parseArgs([])).toEqual({ command: "help", topic: undefined });
     expect(parseArgs(["help", "run"])).toEqual({ command: "help", topic: "run" });

@@ -33,6 +33,13 @@ export interface RunCommand {
   sessionId?: string;
 }
 
+/** `comu commands`: the folder's custom slash commands, the project's and yours. */
+export interface CommandsCommand {
+  command: "commands";
+  cwd?: string;
+  json: boolean;
+}
+
 /** `comu sessions`: the folder's conversations; `new` starts one, `resume <id>` goes back to one. */
 export interface SessionsCommand {
   command: "sessions";
@@ -85,7 +92,7 @@ export interface AcpCommand {
   mapTokens?: number;
 }
 
-export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | SessionsCommand | TuiCommand | AcpCommand | { command: "help"; topic?: string } | { command: "version" };
+export type Command = RunCommand | UndoCommand | ModelsCommand | McpCommand | SessionsCommand | CommandsCommand | TuiCommand | AcpCommand | { command: "help"; topic?: string } | { command: "version" };
 
 export class UsageError extends Error {}
 
@@ -219,6 +226,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     return { command: "models", json: bool("--json") };
   }
 
+  if (command === "commands") {
+    known(["--cwd", "-C", "--json"]);
+    if (positional.length > 0) throw new UsageError(`"comu commands" takes no arguments (got "${positional.join(" ")}").`);
+    return { command: "commands", cwd: str("--cwd", "-C"), json: bool("--json") };
+  }
+
   if (command === "sessions") {
     known(["--cwd", "-C", "--json"]);
     const [action = "list", id, ...extra] = positional;
@@ -249,6 +262,7 @@ Usage:
   comu models                   List the models COMU can use
   comu mcp                      List the MCP servers a run here would start
   comu sessions [new|resume id] This folder's conversations; start a new one, or go back to one
+  comu commands                 The custom slash commands here: comu run "/review src/a.ts"
   comu acp [options]            Be an ACP agent for an editor that speaks it (Zed, ...)
   comu help [command]           Help for a command
 
@@ -325,6 +339,16 @@ back what the last turn changed. Sessions are COMU's, one per folder, shared wit
   models: `comu models [--json]
 
 Lists the providers COMU knows, whether each is usable here, and their models.`,
+  commands: `comu commands [-C <dir>] [--json]
+
+Lists the custom slash commands a message here can run. A command is a prompt saved as Markdown:
+
+  .comu/commands/<name>.md      the project's (.claude/commands is read too)
+  ~/.config/comu/commands/      yours (~/.claude/commands is read too)
+
+Run one as the message: comu run "/review src/order.ts", or /review in the full-screen session.
+$ARGUMENTS in the file stands for what is typed after the name, $1 to $9 for its words. Optional
+front matter: description, argument-hint, and mode (agent, plan, ask, chat).`,
   sessions: `comu sessions [list | new | resume <id>] [-C <dir>] [--json]
 
 A folder's conversations, the same ones the VS Code panel and an editor's thread list show. Each

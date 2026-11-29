@@ -52,7 +52,7 @@ function deps(over: Partial<CliDeps> = {}): CliDeps {
     env: { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") },
     cwd: workspace,
     dataDir,
-    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir }),
+    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir, commandsHome: home }),
     ...over
   };
 }

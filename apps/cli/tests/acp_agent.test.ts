@@ -79,7 +79,7 @@ function deps(): CliDeps {
     cwd: workspace,
     dataDir,
     sessionStoreDir: sessionDir,
-    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir })
+    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir, commandsHome: home })
   };
 }
 
@@ -315,6 +315,25 @@ describe("comu acp", () => {
     expect(ed.problems).toEqual([]);
     expect(other.problems).toEqual([]);
     await other.close();
+    await ed.close();
+  }, 60000);
+
+  it("offers the project's commands to the editor, and runs one sent as the prompt", async () => {
+    fs.mkdirSync(path.join(workspace, ".comu/commands"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, ".comu/commands/review.md"), "---\ndescription: Review a file for bugs\nargument-hint: <file>\n---\nReview $ARGUMENTS for off-by-one errors.\n");
+    model = new ScriptedModel([{ text: "Reviewed." }]);
+    const ed = editor();
+    await ed.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    const { sessionId } = await ed.agent.request("session/new", { cwd: workspace, mcpServers: [] });
+    const offered = ed.updates.find(u => u.sessionUpdate === "available_commands_update");
+    expect(offered.availableCommands).toEqual([
+      { name: "undo", description: "Put back every file the last turn changed, after showing which" },
+      { name: "review", description: "Review a file for bugs", input: { hint: "<file>" } }
+    ]);
+    await ed.agent.request("session/set_mode", { sessionId, modeId: "read" });
+    await ed.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "/review notes.txt" }] });
+    expect(model.lastPrompt).toContain("Review notes.txt for off-by-one errors.");
+    expect(ed.problems).toEqual([]);
     await ed.close();
   }, 60000);
 

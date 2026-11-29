@@ -66,10 +66,15 @@ const HELP = [
   "/autonomy [a]   ask (approve each change), auto, or readonly",
   "/undo           put back what the last turn changed, after showing what",
   "/mcp            the MCP servers and how each runs",
+  "/commands       the custom commands of this project and yours",
   "/clear, /new    start a new conversation (the last one is kept)",
   "/resume         go back to an earlier conversation",
   "/quit           leave"
 ];
+
+/** The screen's own commands, which never wait for the runtime unless they need it. */
+const HELP_NAMES = new Set(["help", "?", "quit", "exit", "q", "clear", "new", "resume", "model", "models", "mode", "autonomy", "undo", "mcp", "commands"]);
+const NO_COMMANDS = "No custom commands yet. Save a prompt as .comu/commands/<name>.md in the project (or ~/.config/comu/commands for your own) and run it as /<name>; $ARGUMENTS stands for what you type after it.";
 
 export class TuiApp {
   private state: SessionState;
@@ -86,6 +91,9 @@ export class TuiApp {
   private mode: TaskMode;
   private autonomy: TaskAutonomy;
   private sandboxWord = "sandbox: next task";
+  /** The project's and the person's slash commands, as the runtime lists them. */
+  private customCommands: Array<{ name: string; description?: string; argumentHint?: string; source: string }> = [];
+  private commandProblems: string[] = [];
   /** The conversation this screen shows, once known: each message continues it. */
   private conversation?: string;
   private runtime?: Runtime;
@@ -158,6 +166,9 @@ export class TuiApp {
         const config = providerConfigFrom(this.deps.env);
         if (config) await this.runtime.request("/v1/config", "POST", { providers: config });
         if (!this.options.noMcp) await this.startMcp();
+        const listed = await this.runtime.request("/v1/commands/list", "POST", { workspace: { rootPath: this.root } });
+        this.customCommands = Array.isArray(listed.body?.commands) ? listed.body.commands : [];
+        this.commandProblems = Array.isArray(listed.body?.problems) ? listed.body.problems : [];
       } catch (e: any) {
         this.notice(`COMU's runtime could not start: ${e?.message || e}`);
       }
@@ -288,6 +299,12 @@ export class TuiApp {
     }
     if (this.running()) return this.setHint("A task is running. Press Esc to stop it, or wait for it to finish.");
     this.editor = submitted(this.editor);
+    return this.send(text);
+  }
+
+  /** A message for the task, typed or a custom command's invocation (which the runtime expands). */
+  private async send(text: string) {
+    if (this.running()) return this.setHint("A task is running. Press Esc to stop it, or wait for it to finish.");
     // Kept in the history, so after /model it comes back with Up instead of being typed again.
     if (!this.model) return this.notice("Choose a model first: /model <id> (/model alone lists them). Your message is kept: press Up to bring it back.");
     this.sending = true;
@@ -308,12 +325,15 @@ export class TuiApp {
     const arg = rest.join(" ").trim();
     this.notices = [];
     const command = name.toLowerCase();
-    // Commands that ask the runtime wait for it to be up.
-    if (["models", "undo", "mcp", "clear", "new", "resume"].includes(command) || (command === "model" && !arg)) await this.starting;
+    // Commands that ask the runtime wait for it to be up; so does knowing the custom commands.
+    if (["models", "undo", "mcp", "clear", "new", "resume", "help", "?", "commands"].includes(command) || (command === "model" && !arg) || !HELP_NAMES.has(command)) await this.starting;
     switch (command) {
       case "help":
       case "?":
-        this.notices = [...HELP];
+        this.notices = [...HELP, ...this.commandLines()];
+        return;
+      case "commands":
+        this.notices = this.customCommands.length || this.commandProblems.length ? [...this.commandLines(), ...this.commandProblems] : [NO_COMMANDS];
         return;
       case "quit":
       case "exit":
@@ -348,6 +368,8 @@ export class TuiApp {
       case "mcp":
         return this.listMcp();
       default:
+        // A command of the project's or yours: a message, which the runtime expands.
+        if (this.customCommands.some(c => c.name.toLowerCase() === command)) return this.send(line);
         return this.notice(`There is no /${name}. /help lists the commands.`);
     }
   }
@@ -457,6 +479,18 @@ export class TuiApp {
     if (!this.runtime) return;
     this.setHint("Stopping the task…");
     await this.runtime.request(`/v1/tasks/${this.taskId}/cancel`, "POST").catch(() => undefined);
+  }
+
+  /** The custom commands as help lines: name, what it takes, what it does. */
+  private commandLines(): string[] {
+    if (this.customCommands.length === 0) return [];
+    return [
+      "Commands of this project and yours (.comu/commands, .claude/commands):",
+      ...this.customCommands.map(c => {
+        const head = `/${c.name}${c.argumentHint ? ` ${c.argumentHint}` : ""}`;
+        return `${head.padEnd(16)}${c.description ?? `from ${c.source === "project" ? "the project" : "your commands"}`}`;
+      })
+    ];
   }
 
   /** `/clear`: a new conversation, with nothing of this one's history. This one is kept. */

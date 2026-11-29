@@ -75,7 +75,7 @@ function deps(): CliDeps {
     cwd: workspace,
     dataDir,
     sessionStoreDir: sessionDir,
-    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir })
+    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir, commandsHome: home })
   };
 }
 
@@ -274,6 +274,30 @@ describe("the full-screen session", () => {
     await screenShows(second.app, "> the first question");
     second.term.type("/quit\r");
     await second.exit;
+  }, 120000);
+
+  it("lists the project's commands in /help and runs one as a message", async () => {
+    fs.mkdirSync(path.join(workspace, ".comu/commands"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, ".comu/commands/review.md"), "---\ndescription: Review a file for bugs\nargument-hint: <file>\n---\nReview $ARGUMENTS for off-by-one errors.\n");
+    model = new ScriptedModel([{ text: "No off-by-one errors." }]);
+    const { app, term, exit } = await open();
+    term.type("/help\r");
+    await screenShows(app, /\/review <file>\s+Review a file for bugs/);
+    term.type("/review notes.txt\r");
+    const screen = await screenShows(app, /● Task complete/);
+    expect(screen).toContain("> /review notes.txt");
+    expect(model.lastPrompt).toContain("Review notes.txt for off-by-one errors.");
+    term.type("/quit\r");
+    await exit;
+  }, 120000);
+
+  it("says how to make a command when there are none", async () => {
+    model = new ScriptedModel([]);
+    const { app, term, exit } = await open();
+    term.type("/commands\r");
+    await screenShows(app, "No custom commands yet. Save a prompt as .comu/commands/<name>.md");
+    term.type("/quit\r");
+    await exit;
   }, 120000);
 
   it("starts a new conversation on /clear, and goes back to the last one on /resume", async () => {

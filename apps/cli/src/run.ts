@@ -4,7 +4,7 @@ import type { AgentEvent, InteractionRequest, InteractionResponse, ProviderConfi
 import type { McpManager } from "@comu/tool-mcp";
 import { createRuntimeApp, generateRuntimeToken, startRuntimeServer } from "@comu/agent-runtime";
 import { defaultBaseDir } from "@comu/session-store";
-import type { McpCommand, ModelsCommand, RunCommand, SessionsCommand, UndoCommand } from "./args.js";
+import type { CommandsCommand, McpCommand, ModelsCommand, RunCommand, SessionsCommand, UndoCommand } from "./args.js";
 import { McpApprovals, describeStatus, planMcp, readMcpSources, userConfigFile } from "./mcp.js";
 import { describeDeclared, partition, trustKey } from "@comu/mcp-config";
 import { HumanRenderer, Paint, Sink, describeApproval, scopeAnswer } from "./render.js";
@@ -386,6 +386,34 @@ export async function modelsCommand(cmd: ModelsCommand, deps: CliDeps): Promise<
       sink.out(`${usable ? paint.green("●") : paint.dim("●")} ${paint.bold(p.displayName)}${paint.dim(why)}\n`);
       for (const m of p.models) sink.out(`    ${m.id}${m.name && m.name !== m.id ? paint.dim(`  ${m.name}`) : ""}\n`);
     }
+    return EXIT.ok;
+  } finally {
+    await runtime.close();
+  }
+}
+
+/** `comu commands`: the custom slash commands a message in this folder can run, and any left out. */
+export async function commandsCommand(cmd: CommandsCommand, deps: CliDeps): Promise<number> {
+  const { sink, paint } = deps;
+  const root = workspaceOf(deps, cmd.cwd);
+  if (!root) {
+    sink.err(`${paint.red("comu:")} ${cmd.cwd ?? deps.cwd} is not a folder.\n`);
+    return EXIT.usage;
+  }
+  const runtime = await startRuntime(deps);
+  try {
+    const res = await runtime.request("/v1/commands/list", "POST", { workspace: { rootPath: root } });
+    const commands: Array<{ name: string; description?: string; argumentHint?: string; source: string; file: string }> = res.body?.commands ?? [];
+    const problems: string[] = res.body?.problems ?? [];
+    if (cmd.json) {
+      sink.out(`${JSON.stringify({ commands, problems })}\n`);
+      return EXIT.ok;
+    }
+    if (commands.length === 0) sink.out("No custom commands here. Save a prompt as .comu/commands/<name>.md and run it as /<name>.\n");
+    for (const c of commands) {
+      sink.out(`${paint.bold(`/${c.name}`)}${c.argumentHint ? ` ${paint.dim(c.argumentHint)}` : ""}${c.description ? `  ${c.description}` : ""}\n    ${paint.dim(`${c.source === "project" ? "project" : "yours"} · ${c.file}`)}\n`);
+    }
+    for (const problem of problems) sink.err(`${paint.yellow("comu:")} ${problem}\n`);
     return EXIT.ok;
   } finally {
     await runtime.close();

@@ -5,7 +5,7 @@ import path from "node:path";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { createRuntimeApp } from "@comu/agent-runtime";
 import { Paint } from "../src/render";
-import { CliDeps, EXIT, modelsCommand, runCommand, sessionsCommand, undoCommand } from "../src/run";
+import { CliDeps, EXIT, commandsCommand, modelsCommand, runCommand, sessionsCommand, undoCommand } from "../src/run";
 import type { RunCommand } from "../src/args";
 
 /**
@@ -52,7 +52,7 @@ function deps(over: Partial<CliDeps> = {}): CliDeps {
       interrupt = handler;
       return () => (interrupt = undefined);
     },
-    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir }),
+    createApp: token => createRuntimeApp({ authToken: token, providerFactory: () => model, sessionStoreDir: sessionDir, commandsHome: sessionDir }),
     ...over
   };
 }
@@ -205,6 +205,23 @@ describe("comu run", () => {
     model = new ScriptedModel([{ text: "From stdin." }]);
     await runCommand(run({ prompt: "" }), deps({ stdinText: async () => "summarise the notes\n" }));
     expect(out).toContain("> summarise the notes");
+  }, 60000);
+});
+
+describe("custom commands from the command line", () => {
+  it("runs a project's command given as the prompt, and lists the commands with any left out", async () => {
+    fs.mkdirSync(path.join(workspace, ".comu/commands"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, ".comu/commands/review.md"), "---\ndescription: Review a file for bugs\n---\nReview $ARGUMENTS for off-by-one errors.\n");
+    fs.writeFileSync(path.join(workspace, ".comu/commands/undo.md"), "Shadow the built-in.");
+    model = new ScriptedModel([{ text: "Reviewed." }]);
+    await runCommand(run({ prompt: "/review notes.txt" }), deps());
+    expect(model.lastPrompt).toContain("Review notes.txt for off-by-one errors.");
+    expect(out).toContain("> /review notes.txt");
+
+    out = "";
+    expect(await commandsCommand({ command: "commands", json: false }, deps())).toBe(EXIT.ok);
+    expect(out).toMatch(/\/review  Review a file for bugs\n\s+project · .*review\.md/);
+    expect(err).toMatch(/\/undo is one of COMU's own commands/);
   }, 60000);
 });
 

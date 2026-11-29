@@ -193,7 +193,7 @@ export class AcpAgent {
     if (fresh.status !== 200) throw new RpcError(RPC.internalError, fresh.body?.message ?? `A new conversation could not be started (HTTP ${fresh.status}).`);
     const session = this.register(fresh.body.sessionId, cwd);
     await this.startMcp(cwd, params?.mcpServers);
-    this.announceCommands(session);
+    await this.announceCommands(session);
     return { sessionId: session.id, ...this.sessionState(session) };
   }
 
@@ -216,7 +216,7 @@ export class AcpAgent {
       if (answer || undone) this.update(session.id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${answer ?? ""}${undone}` } });
     }
     await this.startMcp(cwd, params?.mcpServers);
-    this.announceCommands(session);
+    await this.announceCommands(session);
     return this.sessionState(session);
   }
 
@@ -613,10 +613,23 @@ export class AcpAgent {
     await this.runtime!.request("/v1/config/mcp", "POST", { servers, sandbox: { mode: this.options.sandbox ?? "auto" }, workspaceRoots: [cwd] }).catch(() => undefined);
   }
 
-  private announceCommands(session: Session) {
+  /**
+   * The commands the editor offers when "/" is typed: COMU's /undo, and the project's and the
+   * person's own. Typing one of the latter sends it as the prompt, and the runtime expands it.
+   */
+  private async announceCommands(session: Session) {
+    const listed = await this.runtime!.request("/v1/commands/list", "POST", { workspace: { rootPath: session.cwd } }).catch(() => undefined);
+    const custom: Array<{ name: string; description?: string; argumentHint?: string; source: string }> = Array.isArray(listed?.body?.commands) ? listed.body.commands : [];
     this.update(session.id, {
       sessionUpdate: "available_commands_update",
-      availableCommands: [{ name: "undo", description: "Put back every file the last turn changed, after showing which" }]
+      availableCommands: [
+        { name: "undo", description: "Put back every file the last turn changed, after showing which" },
+        ...custom.map(c => ({
+          name: c.name,
+          description: c.description ?? (c.source === "project" ? "The project's command" : "Your command"),
+          ...(c.argumentHint ? { input: { hint: c.argumentHint } } : {})
+        }))
+      ]
     });
   }
 
