@@ -88,7 +88,8 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
         level: "outcome",
         status: "pending",
         title: approval ? approval.summary : interaction.title || "Input required",
-        shortDescription: approval ? "Waiting for your decision" : interaction.message,
+        // The card above the thread shows the question; its row only marks the wait.
+        shortDescription: approval ? "Waiting for your decision" : "Waiting for your answer",
         timestamp,
         details: { interactionId: event.interactionId, kind: approval?.kind }
       };

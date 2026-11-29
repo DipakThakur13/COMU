@@ -412,6 +412,42 @@ export const FIXTURES: Fixture[] = [
     ]
   },
   {
+    id: "question",
+    label: "A question COMU asks",
+    description: "Not a permission: the task waits on an answer, chosen or typed (the prompt box answers too).",
+    events: [
+      e("turn.started", { turnId: "turn-fixture-task", prompt: "resume task" }),
+      e("task.started"),
+      e("task.mode_resolved", { mode: "AMBIGUOUS", source: "deterministic", confidence: 0.4, reasons: ["no clear intent"] }),
+      e("agent.status", { status: "WAITING_FOR_USER" }),
+      e("interaction.requested", {
+        interactionId: "act-fixture-q",
+        interaction: {
+          interactionId: "act-fixture-q",
+          taskId: "fixture-task",
+          type: "INPUT",
+          title: "Clarification needed",
+          message: "What would you like me to do with it — explain it, review it, plan changes, or make changes?",
+          options: ["Explain it", "Review it", "Plan changes", "Make changes"],
+          status: "PENDING",
+          createdAt: "2026-09-20T10:00:05.000Z",
+          expiresAt: "2026-09-20T10:09:05.000Z"
+        }
+      })
+    ]
+  },
+  {
+    id: "stopped-at-limit",
+    label: "Stopped at its limit",
+    description: "A budget ran out mid-build: amber, which budget, and how to carry on.",
+    events: [
+      ...startup,
+      e("change.created", { path: "src/controllers/OrderController.ts", operation: "CREATE", additions: 131, deletions: 0 }),
+      e("agent.limit_reached", { limit: "maxSteps" }),
+      e("task.failed", { error: "The task stopped early: an execution limit was reached.", payload: { code: "LIMIT_REACHED", message: "The task stopped early: an execution limit was reached." } })
+    ]
+  },
+  {
     id: "approval-create",
     label: "Pending approval (new file)",
     description: "A created file renders as the file itself, not a diff against nothing.",

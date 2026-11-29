@@ -163,7 +163,8 @@ describe("Header", () => {
       ev("task.failed", { error: "Limit reached", payload: { code: "LIMIT_REACHED", message: "maxExecutionTimeMs" } })
     );
     render(<Header session={failed} onCancel={() => {}} onOpenSettings={() => {}} />);
-    expect(screen.getByText("Failed")).toBeTruthy();
+    // A budget running out is a stop, and says which budget.
+    expect(screen.getByText("Stopped at its limit")).toBeTruthy();
     expect(screen.getByText("time limit reached")).toBeTruthy();
   });
 

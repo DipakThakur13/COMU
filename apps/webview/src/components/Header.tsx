@@ -18,7 +18,8 @@ function toneFor(session: SessionState): { tone: StatusTone; label: string } {
         ? { tone: "warn", label: "Completed · unverified" }
         : { tone: "ok", label: "Completed" };
     case "failed":
-      return { tone: "error", label: "Failed" };
+      // A budget running out is a stop, not a failure: the work so far is there to continue.
+      return session.limit || session.error?.code === "LIMIT_REACHED" ? { tone: "warn", label: "Stopped at its limit" } : { tone: "error", label: "Failed" };
     case "cancelled":
       return { tone: "warn", label: "Cancelled" };
     default:
