@@ -74,11 +74,17 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round3-comu` | COMU | The model reviews its own diff before handing over (0025); exact names; longer rate-limit waits | 11 / 13 | 5.3M |
 | `round3-reference` | reference | The bar again, under the same provider conditions as round 3 | 7 / 13 | 1.5M¹ |
 | `round5-comu` | COMU | A task's `/tmp` kept across its commands; repeated results not resent | 11 / 13 | 3.0M |
+| `round6-comu` | COMU | Each request kept to a working size (0027); `rm` of the task's own `/tmp` | 10 / 13 | 3.1M |
+| `round6-reference` | reference | The bar a third time | 11 / 13 | 1.7M² |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
+² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
 
-The reference loop scored 10 and then 7 on the same tasks, a day apart: provider throttling and the
-model's own variance move a single run by several tasks. COMU's last two runs both passed 11, and
-between them every task but one passed at least once. That one, `js-slugify`, no agent has passed in
-any run: each time the model wrote `slugify(title, maxLength)` for a request that gives the argument
-as `{ maxLength }`, or cut at the wrong place. Each run's table is in `results/<label>/summary.md`.
+The reference loop scored 10, then 7, then 11 on the same tasks: provider throttling and the
+model's own variance move a single run by several tasks. Over each agent's three most recent runs,
+COMU passed 32 of 39 and the reference 28 of 39. The reference has not passed `py-perf` in any
+run; COMU passed it in rounds 3 and 5 and failed it in round 6 the way the reference does, with a
+`find_duplicates` that lists a value when it is seen the second time, not in order of first
+appearance, and keeps the list scan that makes it quadratic. `js-slugify` was first passed by the
+reference in round 6; COMU wrote `slugify(title, maxLength)` there for a request that passes
+`{ maxLength }`. Each run's table is in `results/<label>/summary.md`.
