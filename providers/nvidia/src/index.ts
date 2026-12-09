@@ -335,7 +335,8 @@ export class NvidiaProvider implements ModelProvider {
           status: response.status,
           body: errorText,
           modelId: profile.id,
-          redact: text => (this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text)
+          redact: text => (this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text),
+          retryAfter: response.headers?.get?.("retry-after")
         });
       }
 

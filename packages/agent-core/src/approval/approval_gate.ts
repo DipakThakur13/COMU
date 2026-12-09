@@ -8,7 +8,7 @@ import {
   ApprovalScopeOption,
   TaskAutonomy
 } from "@comu/protocol";
-import { ToolCapability, ToolApprovalRequirement } from "@comu/tool-core";
+import { ToolCapability, ToolApprovalRequirement, shellInvocation } from "@comu/tool-core";
 import { InteractionManager, ApprovalDecision } from "../interaction_manager.js";
 
 export interface ApprovalGateToolInfo {
@@ -113,9 +113,11 @@ export class ApprovalGate {
    * `npm run build` and `npm run deploy` are distinct grants. Long argument vectors keep the first
    * two arguments and the count, which still separates subcommands.
    */
-  public static commandKey(executable: string, args: unknown, outsideSandbox = false): string {
+  public static commandKey(executable: string, args: unknown, outsideSandbox = false, shell?: string): string {
     // Approving a command in the sandbox is not approving it outside: they are different grants.
     const prefix = outsideSandbox ? "cmd-outside:" : "cmd:";
+    // A shell line is granted as the line itself, whitespace normalised: `npm test` is not `npm test && rm x`.
+    if (typeof shell === "string") return `${prefix}${shell.trim().replace(/\s+/g, " ")}`;
     const exe = String(executable || "").trim().toLowerCase().split(/[/\\]/).pop() || "";
     const list = Array.isArray(args) ? args.map(a => String(a).trim()).filter(a => a.length > 0) : [];
     if (list.length <= SHORT_COMMAND_ARGS) {
@@ -144,7 +146,7 @@ export class ApprovalGate {
       return keys;
     }
     if (payload.command) {
-      return [ApprovalGate.commandKey(payload.command.executable, payload.command.args, payload.command.outsideSandbox === true)];
+      return [ApprovalGate.commandKey(payload.command.executable, payload.command.args, payload.command.outsideSandbox === true, payload.command.shell)];
     }
     if (payload.kind === "git_push") {
       return []; // never grantable for a session
@@ -168,7 +170,7 @@ export class ApprovalGate {
     }
     if (payload.command) {
       const outside = payload.command.outsideSandbox === true;
-      const key = ApprovalGate.commandKey(payload.command.executable, payload.command.args, outside);
+      const key = ApprovalGate.commandKey(payload.command.executable, payload.command.args, outside, payload.command.shell);
       return [{ key, label: outside ? "Approve this exact command outside the sandbox for this session" : "Approve this exact command for this session" }];
     }
     if (payload.kind === "git_push") {
@@ -209,18 +211,22 @@ export class ApprovalGate {
       const applied = ApprovalGate.applyEdits(baseline?.content ?? "", read.ok ? read.edits : []);
       payload = this.filePayload("file_edit", tool.name, path, applied.content, baseline, applied.note);
     } else if (tool.name === "execute_command") {
-      const executable = String(a.executable ?? "");
-      const argv = Array.isArray(a.args) ? a.args.map((x: unknown) => String(x)) : [];
+      // A shell line runs as `bash -c <line>`; the card shows the line itself.
+      const shell = typeof a.command === "string" && a.command.trim() ? a.command : undefined;
+      const invocation = shell ? shellInvocation(shell) : undefined;
+      const executable = invocation ? invocation.executable : String(a.executable ?? "");
+      const argv = invocation ? invocation.args : Array.isArray(a.args) ? a.args.map((x: unknown) => String(x)) : [];
       const cwd = resolvePath(this.options.workspaceRoot, typeof a.cwd === "string" && a.cwd ? a.cwd : ".");
       const outside = ApprovalGate.isOutsideSandbox(a) && this.options.sandbox !== undefined && this.options.sandbox !== "none";
       const inside = this.options.sandbox === "bubblewrap" || this.options.sandbox === "seatbelt" ? this.options.sandbox : undefined;
       payload = {
         kind: "command",
         tool: tool.name,
-        summary: `Run ${[executable, ...argv].join(" ")}${outside ? " outside the sandbox" : ""}`.trim(),
+        summary: `Run ${shell ?? [executable, ...argv].join(" ")}${outside ? " outside the sandbox" : ""}`.trim(),
         command: {
           executable,
           args: argv,
+          ...(shell ? { shell } : {}),
           cwd,
           ...(outside ? { outsideSandbox: true } : inside ? { sandbox: inside } : {})
         },
@@ -449,7 +455,7 @@ export class ApprovalGate {
       scopeKey: decision.scopeKey,
       path: payload.file?.path,
       command: payload.command
-        ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd, ...(payload.command.outsideSandbox ? { outsideSandbox: true } : {}) }
+        ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd, ...(payload.command.shell !== undefined ? { shell: payload.command.shell } : {}), ...(payload.command.outsideSandbox ? { outsideSandbox: true } : {}) }
         : undefined
     } as AgentEvent);
   }
@@ -458,6 +464,9 @@ export class ApprovalGate {
     if (payload.file) {
       const f = payload.file;
       return `${f.operation === "CREATE" ? "Create" : "Modify"} ${f.path}: +${f.additions} -${f.deletions}${f.note ? ` (note: ${f.note})` : ""}. Review the diff below.`;
+    }
+    if (payload.command?.shell !== undefined) {
+      return `Run the shell command ${JSON.stringify(payload.command.shell)} in ${payload.command.cwd}.`;
     }
     if (payload.command) {
       return `Run ${JSON.stringify([payload.command.executable, ...payload.command.args])} in ${payload.command.cwd}. No shell is involved; this is the exact argument vector.`;

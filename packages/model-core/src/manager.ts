@@ -7,7 +7,8 @@ import {
   ProviderUnknownError,
   ProviderAuthenticationError,
   ProviderAuthorizationError,
-  ProviderInvalidRequestError
+  ProviderInvalidRequestError,
+  ProviderRateLimitError
 } from "@comu/shared";
 import { 
   ModelRequestCreatedEvent, 
@@ -37,6 +38,13 @@ export interface RequestManagerConfig {
   /** Price per million tokens for cost reporting. Absent means token counts only. */
   pricePerMillionTokens?: { input: number; output: number };
 }
+
+/** Attempts a 429 earns, and how it backs off: the provider's Retry-After, else 2s doubling to 30s. */
+export const RATE_LIMIT_ATTEMPTS = 6;
+const RATE_LIMIT_BASE_DELAY_MS = 2_000;
+const RATE_LIMIT_MAX_DELAY_MS = 30_000;
+/** How long a request may spend waiting out rate limits in all. */
+const RATE_LIMIT_RETRY_TIME_MS = 150_000;
 
 export class ModelRequestManager {
   private config: Required<RequestManagerConfig>;
@@ -120,6 +128,8 @@ export class ModelRequestManager {
    */
   private maxAttemptsFor(error: unknown): number {
     if (error instanceof ProviderTimeoutError) return 1;
+    // A rate limit is the provider saying "not yet", not "no": it earns patience (decision 0011).
+    if (error instanceof ProviderRateLimitError) return Math.max(this.config.maxAttempts, RATE_LIMIT_ATTEMPTS);
     if (error instanceof ProviderUnavailableError) return Math.min(2, this.config.maxAttempts);
     return this.config.maxAttempts;
   }
@@ -170,7 +180,8 @@ export class ModelRequestManager {
       attempt
     } as ModelRequestCreatedEvent);
 
-    while (attempt <= this.config.maxAttempts) {
+    // Bounded by what each failure earns (maxAttemptsFor), which can exceed the default for a rate limit.
+    while (attempt <= Math.max(this.config.maxAttempts, RATE_LIMIT_ATTEMPTS)) {
       if (parentSignal?.aborted) {
         const err = new ProviderCancelledError("Request cancelled before start");
         this.emitCancelled(taskId, runId, requestId, attempt);
@@ -293,16 +304,18 @@ export class ModelRequestManager {
           throw error;
         }
 
-        // Calculate backoff
-        const delay = Math.min(
-          this.config.retryMaxDelayMs,
-          this.config.retryBaseDelayMs * Math.pow(2, attempt - 1)
-        );
+        // Calculate backoff. A rate limit waits as long as the provider asked, or backs off from 2s to
+        // 30s; free tiers limit per minute, and half a second then one second used to give up inside
+        // the same window.
+        const rateLimited = error instanceof ProviderRateLimitError;
+        const delay = rateLimited
+          ? Math.min(RATE_LIMIT_MAX_DELAY_MS, error.retryAfterMs ?? RATE_LIMIT_BASE_DELAY_MS * Math.pow(2, attempt - 1))
+          : Math.min(this.config.retryMaxDelayMs, this.config.retryBaseDelayMs * Math.pow(2, attempt - 1));
         // Add jitter +/- 10%
         const jitter = delay * 0.1 * (Math.random() * 2 - 1);
         const finalDelay = Math.round(delay + jitter);
 
-        if (elapsedTotal + finalDelay > this.config.maxRetryTimeMs) {
+        if (elapsedTotal + finalDelay > (rateLimited ? Math.max(this.config.maxRetryTimeMs, RATE_LIMIT_RETRY_TIME_MS) : this.config.maxRetryTimeMs)) {
           throw error; // Exceeded retry budget
         }
 

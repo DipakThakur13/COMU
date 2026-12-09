@@ -1,0 +1,8 @@
+{
+  "id": "py-pagination",
+  "title": "Fix the missing last page",
+  "kind": "bugfix",
+  "language": "python",
+  "prompt": "Customers report that the last page of the product listing is missing whenever the number of products is not an exact multiple of the page size (for example 25 products at 10 per page only shows 2 pages). Fix the bug. The tests run with `python3 -m unittest discover -s tests`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

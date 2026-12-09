@@ -2019,6 +2019,7 @@ function unusedHelper_v2() { return 42; }
       }
     ]);
 
+    const events: any[] = [];
     const result = await orchestrator.run({
       taskId: "sc23-task",
       workspaceRoot: fixtureDir,
@@ -2026,11 +2027,15 @@ function unusedHelper_v2() { return 42; }
       systemPrompt: "System",
       userPrompt: "Update version in shared_config.json.",
       limits: { maxSteps: 4, maxToolCalls: 5, maxExecutionTimeMs: 5000 },
-      onEvent: () => {}
+      onEvent: e => events.push(e)
     });
 
-    // Invariant: Cannot report completed when OCC conflict occurred
-    expect(result.status).not.toBe("completed");
+    // Invariant: the conflict is not hidden. The write's error reaches the model (and the thread),
+    // nothing is recorded as changed, and the outcome never claims the change was checked.
+    const written = events.find(e => e.type === "tool.completed" && e.tool === "write_file");
+    expect(String(written?.result?.error ?? "")).toContain("OCC_CONFLICT");
+    expect(events.some(e => e.type === "change.created")).toBe(false);
+    expect(result.verificationResult?.status ?? "NOT_VERIFIED").not.toBe("PASSED");
 
     scriptedScenarioResults.push({
       scenarioId: "SCENARIO_23",

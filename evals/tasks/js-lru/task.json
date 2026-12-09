@@ -1,0 +1,8 @@
+{
+  "id": "js-lru",
+  "title": "Write an LRU cache with expiry from a spec",
+  "kind": "greenfield",
+  "language": "javascript",
+  "prompt": "Implement `src/lru.js` exporting a class `LRUCache` (ES module), and write tests for it in test/ (`node --test test/*.test.js`):\n- `new LRUCache({ max, ttlMs, now })`: `max` is required and must be a positive integer, otherwise the constructor throws a `RangeError`; `ttlMs` is an optional default time-to-live (no expiry when omitted); `now` is an optional clock function returning milliseconds (default `Date.now`) so tests can control time.\n- `set(key, value, { ttlMs } = {})` stores or overwrites the entry and makes it the most recently used; a per-entry `ttlMs` overrides the default; returns `this`. When there are more than `max` entries, the least recently used one is evicted.\n- `get(key)` returns the value and makes the entry most recently used, or returns `undefined` if it is missing or expired (an expired entry is removed).\n- `has(key)` is true if the entry is present and not expired; it does not change recency.\n- `delete(key)` returns whether an entry was removed; `clear()` removes everything.\n- `size` (a getter) is the number of entries that have not expired.\n- `keys()` returns an array of the keys that have not expired, from most to least recently used.\nAn entry expires once `now() - setTime >= ttlMs`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

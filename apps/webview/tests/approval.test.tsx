@@ -444,3 +444,25 @@ describe("QuestionCard", () => {
     expect(document.activeElement?.getAttribute("role")).toBe("group");
   });
 });
+
+describe("ApprovalCard: a shell command", () => {
+  it("shows the line exactly as it will run, not as an argument list", () => {
+    const approval = {
+      interactionId: "i-sh",
+      title: "Approval required: Run npm test | tail -5",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      payload: {
+        kind: "command" as const,
+        tool: "execute_command",
+        summary: "Run npm test | tail -5",
+        command: { executable: "bash", args: ["-c", "npm test | tail -5"], shell: "npm test | tail -5", cwd: "/repo", sandbox: "bubblewrap" as const },
+        scopes: [{ key: "cmd:npm test | tail -5", label: "Approve this exact command for this session" }]
+      }
+    };
+    render(<ApprovalCard approval={approval as any} onRespond={() => {}} />);
+    expect(screen.getByLabelText("Command").textContent).toBe("npm test | tail -5");
+    expect(screen.queryByRole("list", { name: "Command and arguments" })).toBeNull();
+    expect(screen.getByText(/Runs in a shell in this folder/)).toBeTruthy();
+    expect(screen.queryByText(/with no shell/)).toBeNull();
+  });
+});

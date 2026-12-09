@@ -12,7 +12,12 @@ export class ProviderError extends BaseError {}
 // Batch 5 Canonical Provider Errors
 export class ProviderConnectionError extends ProviderError {}
 export class ProviderTimeoutError extends ProviderError {}
-export class ProviderRateLimitError extends ProviderError {}
+/** 429. `retryAfterMs`: how long the provider asked to wait, when it said (Retry-After). */
+export class ProviderRateLimitError extends ProviderError {
+  constructor(message: string, public readonly retryAfterMs?: number) {
+    super(message);
+  }
+}
 export class ProviderAuthenticationError extends ProviderError {}
 export class ProviderAuthorizationError extends ProviderError {}
 export class ProviderInvalidRequestError extends ProviderError {}

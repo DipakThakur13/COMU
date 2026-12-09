@@ -227,9 +227,8 @@ describe("comu acp", () => {
     const done = ed.updates.filter(u => u.sessionUpdate === "tool_call_update" && u.toolCallId === call.toolCallId);
     expect(done.some(u => u.content?.[0]?.type === "diff" && u.content[0].newText === "original\nsecond\n")).toBe(true);
     expect(done.at(-1).status).toBe("completed");
-    // Every reply, also the ones before the last (this model does not stream), and the last once.
-    expect(text(ed.updates)).toContain("Added a line.");
-    expect(text(ed.updates).split("Done.").length - 1).toBe(1);
+    // The final reply, once (this model does not stream).
+    expect(text(ed.updates).split("Added a line.").length - 1).toBe(1);
     expect(ed.problems).toEqual([]);
     await ed.close();
   }, 60000);

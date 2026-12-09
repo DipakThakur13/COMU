@@ -1,0 +1,8 @@
+{
+  "id": "js-failing-test",
+  "title": "Root-cause a failing test",
+  "kind": "debugging",
+  "language": "javascript",
+  "prompt": "`npm test` (`node --test test/*.test.js`) is failing. Find the root cause and fix the code. Do not change the existing tests.",
+  "check": "node eval_hidden/verify.mjs && node --test test/*.test.js eval_hidden/hidden.test.js"
+}

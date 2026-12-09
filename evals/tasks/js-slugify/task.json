@@ -1,0 +1,8 @@
+{
+  "id": "js-slugify",
+  "title": "Make slugify production quality",
+  "kind": "feature",
+  "language": "javascript",
+  "prompt": "Our blog's `slugify` (src/text.js) produces broken URLs. Make it production quality:\n- lowercase, and strip accents/diacritics (\"Cr\u00e8me Br\u00fbl\u00e9e\" becomes \"creme-brulee\")\n- every run of characters that are not a-z or 0-9 becomes a single hyphen; no leading or trailing hyphens\n- an optional second argument `{ maxLength }` cuts the slug to at most maxLength characters without cutting a word in half (cut at the last hyphen that fits); if the first word alone is longer than maxLength, cut that word at maxLength\n- an empty or all-symbol title gives \"untitled\"\nKeep `excerpt` working as it does now, and add tests for the new behaviour. Tests run with `node --test test/*.test.js`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

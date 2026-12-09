@@ -19,6 +19,10 @@ export class ToolRegistry {
     return tool;
   }
 
+  has(name: string): boolean {
+    return this.tools.has(name);
+  }
+
   getAll(): AgentTool[] {
     return Array.from(this.tools.values());
   }

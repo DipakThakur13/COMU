@@ -1,0 +1,8 @@
+{
+  "id": "js-cli-flag",
+  "title": "Add a --dry-run flag to a CLI",
+  "kind": "feature",
+  "language": "javascript",
+  "prompt": "Add a `--dry-run` option to the cleanup CLI (`node bin/cleanup.js <dir> --days N`). With it, nothing is deleted; instead it prints `would delete <path>` for each file that would be removed (same paths and order as the normal `deleted <path>` lines), then a final line `<N> files would be deleted`. Without the flag, behaviour is unchanged. Document the flag in the `--help` output and in README.md.",
+  "check": "node --test eval_hidden/*.test.js"
+}

@@ -17,10 +17,16 @@ export class EnvSanitizer {
     /^NPM_TOKEN$/i
   ];
 
+  /**
+   * Variables that configure COMU's own process and only add noise to a command's: Node prints an
+   * "EnvHttpProxyAgent is experimental" warning into every test run when NODE_USE_ENV_PROXY is set.
+   */
+  private static readonly COMU_ONLY = new Set(["NODE_USE_ENV_PROXY", "COMU_PROXY_REEXEC"]);
+
   public static sanitize(env: Record<string, string | undefined>): Record<string, string> {
     const sanitized: Record<string, string> = {};
     for (const [key, value] of Object.entries(env)) {
-      if (value !== undefined && !this.isSensitive(key)) {
+      if (value !== undefined && !this.isSensitive(key) && !EnvSanitizer.COMU_ONLY.has(key)) {
         sanitized[key] = value;
       }
     }

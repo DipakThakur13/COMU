@@ -1,0 +1,64 @@
+# COMU's coding benchmark
+
+Thirteen small, realistic coding tasks, each a repository and a request, graded by tests the agent
+never sees. It measures how well an agent *codes*: finds its way, changes the right files, keeps what
+worked working, and checks its own work. Run it whenever the agent loop, its prompt or its tools
+change.
+
+| Task | Kind | What it asks |
+| --- | --- | --- |
+| `py-pagination` | bugfix | The last page of a listing is missing (an off-by-one in `page_count`) |
+| `js-slugify` | feature | Make `slugify` production quality: accents, separators, `maxLength`, `untitled` |
+| `py-rename` | refactor | Rename a function everywhere: definition, aliased imports, module calls, tests, docs |
+| `js-failing-test` | debugging | A failing test whose cause is in another module (`Math.floor` on cents) |
+| `py-cli-spec` | greenfield | Build a word-frequency CLI from a written spec, exit codes included |
+| `js-async` | bugfix | `forEach(async …)` returns early and ignores a concurrency limit |
+| `py-perf` | performance | Make two quadratic functions linear without changing a result |
+| `js-large-file` | feature | Change one function in a 1,456-line file and touch nothing else |
+| `py-write-tests` | tests | Write a test suite, graded by how many of 7 planted bugs it catches |
+| `ts-endpoint` | feature | A DELETE endpoint and a query filter across store, router and app (TypeScript) |
+| `py-unicode` | bugfix | A crash reported with a traceback, and a second symptom in the same report |
+| `js-cli-flag` | feature | A `--dry-run` flag through argument parsing, logic, help text and README |
+| `js-lru` | greenfield | An LRU cache with expiry from a spec, with an injectable clock |
+
+## Running it
+
+```bash
+# A model key is needed in the environment: NVIDIA_API_KEY (or the proxy that adds it).
+pnpm --filter "@comu/cli..." build
+node evals/run.mjs --agent comu --model nvidia/nemotron-3.5-lightning-30b-a3b
+node evals/run.mjs --agent reference --model nvidia/nemotron-3.5-lightning-30b-a3b
+node evals/run.mjs --self-check           # every grader fails the untouched repo and passes the reference
+```
+
+Options: `--tasks a,b` for a subset, `-j 3` tasks at once, `--repeat 3` to measure variance,
+`--timeout 900` seconds per task, `--label name` for the results folder.
+
+Each run writes `evals/results/<label>/summary.md` and `summary.json`; `logs/` (not committed) has
+each task's full transcript, its diff and its grading output. `python3 evals/trace.py <log>` prints a
+transcript as the steps and tool calls it made.
+
+## How it is graded
+
+Each task copies `repo/` into a fresh git repository, runs the agent with the task's `prompt`, then
+copies `hidden/` in as `eval_hidden/` and runs the task's `check`. Passing means the check exits 0.
+The agent never sees the hidden tests; a task that says "do not change the tests" verifies they are
+unchanged. `solution/` holds a reference solution, used only by `--self-check` to prove each grader
+fails the untouched repository and passes a correct change.
+
+## The agents
+
+- `comu`: `comu run … --autonomy auto --json`, exactly as a person would run it from a terminal.
+- `reference`: `evals/reference-agent.mjs`, a deliberately minimal loop built the way OpenCode and
+  Codex build theirs (one prompt, six tools: read, edit, write, bash, grep, glob; it runs until the
+  model stops calling tools). It is the bar COMU's harness has to clear on the same model.
+
+OpenCode and Codex themselves can be added (`evals/agents.mjs` has adapters for both, pointed at the
+same OpenAI-compatible endpoint) once they are installed into `evals/.agents/`.
+
+## Results
+
+Same model for every agent: NVIDIA Nemotron 3.5 Lightning 30B-A3B. One run per task, so a single
+task can flip between runs; compare totals, and use `--repeat` before reading much into one task.
+
+See `results/*/summary.md` for each run, and the summary table in the repository's top-level README.

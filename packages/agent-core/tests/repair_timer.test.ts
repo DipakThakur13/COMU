@@ -5,10 +5,12 @@ import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
 
 /**
- * The repair budget measures time spent repairing, not the age of the task.
+ * Repair is bounded by rounds and by the task's own budget, never by the task's age.
  *
- * It used to receive the task's start time, so any task older than maxRepairTimeMs (180 s) was
- * refused every repair with REPAIR_TIMEOUT and 0 attempts. In B0 that was the largest failure class.
+ * A separate repair clock used to receive the task's start time, so any task older than three
+ * minutes was refused every repair with REPAIR_TIMEOUT and 0 attempts; in B0 that was the largest
+ * failure class. Failed checks are now handed back to the model a bounded number of times
+ * (maxRepairAttempts), within the task's execution budget like any other work.
  */
 
 const MINUTE = 60_000;
@@ -98,7 +100,6 @@ describe("the repair budget", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const state = { source: "" };
     const model = new ScriptedModel([
-      { response: { text: "Read the module; add() belongs in src/calc.ts." } },
       { response: write("w1", "export const add = (a: number, b: number) => a + b + 1;"), advanceMs: 20 * MINUTE },
       { response: { text: "Implemented add()." } },
       // Repair: fix the off-by-one the failing test names.
@@ -110,28 +111,24 @@ describe("the repair budget", () => {
 
     expect(events.some(e => e.type === "diagnosis.created")).toBe(true);
     expect(result.error ?? "").not.toMatch(/REPAIR_TIMEOUT/);
-    // A granted repair mutates the plan; that event is the product's own record of the attempt.
-    expect(events.some(e => e.type === "plan.updated" && /^Remediating failure/.test(e.mutationReason ?? ""))).toBe(true);
     expect(result.status).toBe("completed");
+    expect(result.verificationResult?.status).toBe("PASSED");
   });
 
-  it("still ends a repair loop that runs past the repair budget", async () => {
+  it("is still bounded by the task's own time budget, whatever the rounds left", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const state = { source: "" };
     const model = new ScriptedModel([
-      { response: { text: "Read the module." } },
       { response: write("w1", "export const add = (a: number, b: number) => a + b + 1;") },
       { response: { text: "Implemented add()." } },
-      // The repair itself takes longer than the whole repair budget, and does not fix anything.
-      { response: write("w2", "export const add = (a: number, b: number) => a + b + 2;"), advanceMs: 200_000 },
-      { response: { text: "Tried again." } },
-      { response: write("w3", "export const add = (a: number, b: number) => a + b + 3;") },
-      { response: { text: "Tried once more." } }
+      // The repair runs past the task's 25 minutes, and does not fix anything.
+      { response: write("w2", "export const add = (a: number, b: number) => a + b + 2;"), advanceMs: 30 * MINUTE },
+      { response: { text: "Tried again." } }
     ]);
 
-    const { result } = await run(model, state);
+    const { result, events } = await run(model, state);
 
-    expect(result.status).not.toBe("completed");
-    expect(result.error ?? "").toMatch(/REPAIR_TIMEOUT/);
+    expect(result.status).toBe("limit_reached");
+    expect(events.find(e => e.type === "agent.limit_reached")?.limit).toBe("maxExecutionTimeMs");
   });
 });

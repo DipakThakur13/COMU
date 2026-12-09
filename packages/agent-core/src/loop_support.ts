@@ -1,0 +1,161 @@
+import type { FailureDiagnosis, PlanStep, PlanStepStatus, TaskPlan, VerificationResult } from "@comu/protocol";
+import type { ToolDefinition } from "@comu/model-core";
+
+/**
+ * The pieces of the agent loop that are decisions rather than plumbing: which tools the model is
+ * offered, the plan it keeps, how a failed check is handed back to it, and how a repeated call is
+ * noticed. See docs/decisions/0024-the-agent-loop-is-the-models.md.
+ */
+
+/**
+ * The tools offered on every task: read, search, change files, run commands. Seven, each distinct,
+ * against the twenty-three COMU used to send; the agents that code well offer about this many.
+ */
+export const CORE_TOOLS = ["read_file", "list_directory", "find_files", "search_text", "edit_file", "write_file", "execute_command"] as const;
+
+/** The governed git tools, offered when the request is about git. Reading git state is the shell's job. */
+const GIT_TOOLS = ["git_create_branch", "git_stage_files", "git_commit", "git_push"];
+const GIT_WORDS = /\b(git|commit|commits|push|branch|stage|staged|pull request|PR)\b/i;
+/** Workers, offered when the request asks for parallel or delegated work. */
+const WORKER_WORDS = /\b(parallel|in parallel|workers?|subagents?|delegate|concurrently)\b/i;
+
+/**
+ * The names of the tools offered for this request. A host may name its own set instead
+ * (`offeredTools`); MCP servers' tools are always offered, since a person connected them on purpose.
+ */
+export function offeredToolNames(prompt: string, override?: readonly string[]): Set<string> {
+  if (override && override.length > 0) return new Set(override);
+  const names = new Set<string>(CORE_TOOLS);
+  if (GIT_WORDS.test(prompt)) for (const n of GIT_TOOLS) names.add(n);
+  if (WORKER_WORDS.test(prompt)) names.add("delegate_subtask");
+  return names;
+}
+
+export const UPDATE_PLAN_TOOL: ToolDefinition = {
+  name: "update_plan",
+  description:
+    "Keep a short to-do list for a task with several steps, and update it as you go: mark one step in_progress at a time and mark steps completed as you finish them. The user sees it. Skip it for a task you can do in one or two steps.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      steps: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            step: { type: "string", description: "What the step does, in a few words" },
+            status: { type: "string", enum: ["pending", "in_progress", "completed"] }
+          },
+          required: ["step", "status"]
+        }
+      }
+    },
+    required: ["steps"]
+  }
+};
+
+const STATUS: Record<string, PlanStepStatus> = {
+  pending: "PENDING",
+  in_progress: "RUNNING",
+  completed: "COMPLETED"
+};
+
+/** The model's plan from an update_plan call, or why the call is not one. */
+export function planFromModel(taskId: string, goal: string, args: unknown, previous?: TaskPlan): TaskPlan | string {
+  const raw = (args as { steps?: unknown } | undefined)?.steps;
+  if (!Array.isArray(raw) || raw.length === 0) return "update_plan needs steps: a list of { step, status }.";
+  const steps: PlanStep[] = [];
+  for (const [i, item] of raw.slice(0, 30).entries()) {
+    const title = String((item as any)?.step ?? (item as any)?.title ?? "").trim();
+    if (!title) return `step ${i + 1} has no text.`;
+    const status = STATUS[String((item as any)?.status ?? "pending").toLowerCase()] ?? "PENDING";
+    steps.push({ id: `todo-${i + 1}`, type: "IMPLEMENT", title: title.slice(0, 200), description: "", dependencies: [], status, attempts: 0 });
+  }
+  const now = new Date().toISOString();
+  const allDone = steps.every(s => s.status === "COMPLETED");
+  return {
+    planId: previous?.planId ?? `plan-${taskId}`,
+    taskId,
+    version: (previous?.version ?? 0) + 1,
+    goal: goal.slice(0, 500),
+    steps,
+    status: allDone ? "COMPLETED" : "EXECUTING",
+    createdAt: previous?.createdAt ?? now,
+    updatedAt: now
+  };
+}
+
+/** Longest stretch of a failed check's output handed back to the model. */
+const MAX_CHECK_OUTPUT = 6000;
+
+/** What the model is told when the project's checks fail after it said it was done. */
+export function checksFailedMessage(
+  result: VerificationResult,
+  diagnosis: FailureDiagnosis | undefined,
+  round: number,
+  rounds: number,
+  changedNothing = false
+): string {
+  const failed = result.checks.filter(c => c.status === "FAILED");
+  const count = failed.length === 1 ? "one failed" : `${failed.length} failed`;
+  const lines = [
+    changedNothing
+      ? `You have not changed any files, and COMU ran the project's checks: ${count}. The task is not done yet:`
+      : `COMU ran the project's checks on your change and ${count}:`
+  ];
+  for (const check of failed) {
+    lines.push("", `${check.name}${check.command ? ` (\`${check.command}\`)` : ""}${typeof check.exitCode === "number" ? `, exit code ${check.exitCode}` : ""}:`);
+    const output = String(check.details ?? check.evidence?.stderr ?? check.evidence?.stdout ?? "").trim();
+    if (output) lines.push(output.length > MAX_CHECK_OUTPUT ? `…${output.slice(-MAX_CHECK_OUTPUT)}` : output);
+  }
+  if (diagnosis?.affectedFiles?.length) lines.push("", `Files involved: ${diagnosis.affectedFiles.slice(0, 10).join(", ")}`);
+  lines.push(
+    "",
+    `Find the cause and fix it, run the failing check yourself to confirm, then finish. (Round ${round} of ${rounds}.) If the failure is not caused by your change and cannot be fixed within this task, say so plainly in your final message.`
+  );
+  return lines.join("\n");
+}
+
+/** A call's identity for noticing repeats: the tool and its arguments. */
+export function callKey(name: string, args: unknown): string {
+  try {
+    return `${name}:${JSON.stringify(args)}`;
+  } catch {
+    return `${name}:?`;
+  }
+}
+
+/** How many times in a row the same call has been made, counting the latest. */
+export function repeatCount(recent: readonly string[]): number {
+  if (recent.length === 0) return 0;
+  const last = recent[recent.length - 1];
+  let n = 0;
+  for (let i = recent.length - 1; i >= 0 && recent[i] === last; i--) n++;
+  return n;
+}
+
+export const REPEAT_NOTE =
+  "Note: this is the third time in a row you made exactly this call. Repeating it will not change the result: read the error or output above, and try a different approach.";
+
+/** Tool names models trained on other harnesses use to say they are done. None is a COMU tool. */
+const FINISH_NAMES = new Set(["finish", "final_report", "final_answer", "done", "complete", "complete_task", "task_complete", "attempt_completion", "submit", "end_task"]);
+
+/**
+ * When every call in a response is one of those (and not a tool this registry has), the model is
+ * done: the text it put in the call, if any, is its final message. Otherwise undefined.
+ */
+export function finishCall(calls: Array<{ name: string; arguments?: any }> | undefined, isTool: (name: string) => boolean): string | undefined {
+  if (!calls || calls.length === 0) return undefined;
+  if (!calls.every(c => FINISH_NAMES.has(String(c.name).toLowerCase()) && !isTool(c.name))) return undefined;
+  const args = calls[0].arguments ?? {};
+  const said = [args.result, args.message, args.summary, args.answer, args.text, args.final_answer].find(v => typeof v === "string" && v.trim());
+  return typeof said === "string" ? said : " ";
+}
+
+/** Whether two plans list the same steps with the same statuses. */
+export function samePlan(a: TaskPlan, b: TaskPlan): boolean {
+  return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
+}
+
+export const PLAN_WITHDRAWN_NOTE =
+  "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";

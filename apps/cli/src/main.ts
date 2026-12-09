@@ -104,7 +104,30 @@ async function main(): Promise<number> {
   }
 }
 
-main().then(
+/**
+ * Node's fetch ignores HTTPS_PROXY unless NODE_USE_ENV_PROXY is set when the process starts, so
+ * behind a proxy every model request failed with "fetch failed". Where a proxy is configured and
+ * Node can honour one (22.21+, 24.5+), comu starts itself again once with the switch on.
+ */
+function needsProxyRestart(env: NodeJS.ProcessEnv, version = process.versions.node): boolean {
+  if (env.NODE_USE_ENV_PROXY || env.COMU_PROXY_REEXEC) return false;
+  if (!["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].some(n => !!env[n])) return false;
+  const [major, minor] = version.split(".").map(Number);
+  return (major === 22 && minor >= 21) || (major === 24 && minor >= 5) || major >= 25;
+}
+
+async function restartWithProxy(): Promise<number> {
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, process.argv.slice(1), {
+    stdio: "inherit",
+    env: { ...process.env, NODE_USE_ENV_PROXY: "1", COMU_PROXY_REEXEC: "1" }
+  });
+  // The terminal sends Ctrl+C to both processes; the child decides what it means.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
+  return new Promise(resolve => child.on("exit", (code, signal) => resolve(code ?? (signal ? EXIT.interrupted : EXIT.failed))));
+}
+
+(needsProxyRestart(process.env) ? restartWithProxy() : main()).then(
   code => process.exit(code),
   error => {
     process.stderr.write(`comu: ${error?.message || error}\n`);

@@ -10,7 +10,7 @@ export class ProjectDetector {
       }
       return "Node";
     }
-    if (fs.existsSync(path.join(cwd, 'pyproject.toml')) || fs.existsSync(path.join(cwd, 'requirements.txt'))) {
+    if (['pyproject.toml', 'requirements.txt', 'setup.py', 'setup.cfg', 'Pipfile'].some(f => fs.existsSync(path.join(cwd, f))) || ProjectDetector.hasPythonSources(cwd)) {
       return "Python";
     }
     if (fs.existsSync(path.join(cwd, 'go.mod'))) {
@@ -24,5 +24,18 @@ export class ProjectDetector {
     }
     
     return "Unknown";
+  }
+
+  /** Plain Python with no packaging file: .py files at the top, or a tests folder of test_*.py. */
+  private static hasPythonSources(cwd: string): boolean {
+    const list = (dir: string): string[] => {
+      try {
+        return fs.readdirSync(dir);
+      } catch {
+        return [];
+      }
+    };
+    if (list(cwd).some(f => f.endsWith('.py'))) return true;
+    return ['tests', 'test'].some(d => list(path.join(cwd, d)).some(f => /^test_.*\.py$|_test\.py$/.test(f)));
   }
 }

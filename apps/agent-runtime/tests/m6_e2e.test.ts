@@ -98,7 +98,6 @@ describe("Milestone 6: Autonomous Engineering Orchestration E2E Scenarios", () =
     // 2. Repair tool call response
     // 3. Post-repair response
     model.responses = [
-      { text: "Inspecting test failure in tests/auth.test.ts" },
       {
         text: "Fixing auth logic",
         toolCalls: [{ id: "c1", name: "write_file", arguments: { path: "src/auth.ts", content: "const auth = true;" } }]
@@ -131,11 +130,11 @@ describe("Milestone 6: Autonomous Engineering Orchestration E2E Scenarios", () =
 
     const result = await orchestrator.run(ctx);
 
+    // The checks failed before the change and pass after it: verified, and nothing to repair.
     expect(result.status).toBe("completed");
     expect(result.verificationResult?.status).toBe("PASSED");
-    expect(result.plan?.version).toBeGreaterThan(1);
-    expect(events.some(e => e.type === "diagnosis.created")).toBe(true);
-    expect(events.some(e => e.type === "plan.updated")).toBe(true);
+    expect(events.filter(e => e.type === "verification.completed")).toHaveLength(1);
+    expect(events.some(e => e.type === "diagnosis.created")).toBe(false);
     expect(events.some(e => e.type === "task.completed")).toBe(true);
   });
 
@@ -208,8 +207,18 @@ describe("Milestone 6: Autonomous Engineering Orchestration E2E Scenarios", () =
   // Scenario 4: Repair Limit Reached
   it("Scenario 4: Repair Limit Reached", async () => {
     const model = new TestScriptableModel();
+    // The model "fixes" it and says so each time; the suite keeps failing.
+    model.responses = [
+      { text: "", toolCalls: [{ id: "f1", name: "write_file", arguments: { path: "src/fatal.ts", content: "attempt 1" } }] },
+      { text: "Fixed." },
+      { text: "", toolCalls: [{ id: "f2", name: "write_file", arguments: { path: "src/fatal.ts", content: "attempt 2" } }] },
+      { text: "Fixed again." }
+    ];
 
     const registry = new ToolRegistry();
+    let fatal = "broken";
+    registry.register({ name: "write_file", description: "write", capabilities: ["write"], inputSchema: {}, execute: async (a: any) => { fatal = a.content; return { status: "ok" }; } });
+    registry.register({ name: "read_file", description: "read", capabilities: ["read"], inputSchema: {}, execute: async () => ({ content: fatal, hash: `h-${fatal}` }) });
     registry.register({
       name: "run_tests",
       description: "tests",
@@ -267,12 +276,14 @@ describe("Milestone 6: Autonomous Engineering Orchestration E2E Scenarios", () =
     };
 
     const res = await orchestrator.run(ctx);
+    // One failure handed back (maxRepairAttempts: 1), then the gate reports the failure it still sees.
     expect(res.status).toBe("failed");
-    expect(res.error).toContain("REPAIR_LIMIT_REACHED");
+    expect(res.error).toMatch(/did not pass/);
+    expect(res.diagnosis).toBeDefined();
   });
 
-  // Scenario 5: Required Verification Unavailable Blocks Completion
-  it("Scenario 5: Required Verification Unavailable Blocks Completion", async () => {
+  // Scenario 5: checks that cannot run leave the change unchecked, which is what is reported
+  it("Scenario 5: Required Verification Unavailable Completes Not Verified", async () => {
     const model = new TestScriptableModel();
     model.responses = [{ text: "Done without tests" }];
 
@@ -296,8 +307,9 @@ describe("Milestone 6: Autonomous Engineering Orchestration E2E Scenarios", () =
     };
 
     const res = await orchestrator.run(ctx);
-    expect(res.status).toBe("failed");
-    expect(res.verificationResult?.status).toBe("UNAVAILABLE");
+    expect(res.status).toBe("completed");
+    expect(res.verificationResult?.status).toBe("NOT_VERIFIED");
+    expect(res.verificationResult?.notVerifiedReason).toMatch(/could not run/i);
   });
 
   // Scenario 6: Optional Verification Skipped for Documentation

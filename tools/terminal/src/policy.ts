@@ -60,6 +60,86 @@ export class CommandPolicy {
    */
   private static readonly SHELL_INJECTION_CHARS = /([;&|><$`%^]|\$\()/;
 
+  /**
+   * A shell command line, as the model writes one (`npm test 2>&1 | tail -20`, `cd src && ls`).
+   *
+   * Not a security boundary: the task's sandbox (and, when asking is on, a person) is. This keeps
+   * the rules that do not depend on one: git changes go through the governed git tools, nothing
+   * escalates privileges, wipes a disk, deletes outside the workspace, reaches the network without
+   * a person's say-so, or publishes a package. Each simple command in the line (split on `;`, `&&`,
+   * `||`, `|`, newlines and command substitutions, outside quotes) is judged on its own.
+   */
+  public evaluateShell(command: string, options: { outsideSandbox?: boolean } = {}): CommandDecision {
+    const text = String(command ?? "").trim();
+    if (!text) return { decision: "DENY", category: "UNKNOWN", reason: "The command is empty." };
+    for (const words of CommandPolicy.simpleCommands(text)) {
+      // Skip variable assignments in front of the command (`CI=1 npm test`) and `env`/`exec`/`time`.
+      let i = 0;
+      while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || ['env', 'exec', 'time', 'nohup', 'command'].includes(words[i]))) i++;
+      const exe = (words[i] ?? '').split(/[/\\]/).pop()?.toLowerCase() ?? '';
+      const args = words.slice(i + 1);
+      if (!exe) continue;
+      if (['sudo', 'su', 'doas', 'pkexec', 'chown'].includes(exe)) {
+        return { decision: "DENY", category: "RESTRICTED", reason: `${exe} is not run: COMU never changes privileges or ownership.` };
+      }
+      if (['mkfs', 'dd', 'shutdown', 'reboot', 'halt', 'poweroff', 'format', 'diskpart'].includes(exe) || exe.startsWith('mkfs.')) {
+        return { decision: "DENY", category: "DESTRUCTIVE", reason: `Executable '${exe}' is categorized as destructive.` };
+      }
+      if (exe === 'rm' || exe === 'rmdir') {
+        const outside = args.find(a => !a.startsWith('-') && (/^(\/|~|\$HOME|\$\{HOME\}|\.\.)/.test(a) || a === '*' || a === '.' || a === './'));
+        if (outside) {
+          return { decision: "DENY", category: "DESTRUCTIVE", reason: `rm is allowed only on paths inside the workspace, given relative to it; '${outside}' is not one.` };
+        }
+      }
+      if (CommandPolicy.NETWORK_EXECUTABLES.has(exe) && !options.outsideSandbox) {
+        return { decision: "DENY", category: "NETWORK", reason: `'${exe}' reaches the network, which commands do not have. If the task really needs it, run it with outsideSandbox: true; the user is asked.` };
+      }
+      if ((exe === 'npm' || exe === 'pnpm' || exe === 'yarn') && args.includes('publish')) {
+        return { decision: "DENY", category: "NETWORK", reason: "Package publishing is restricted." };
+      }
+      if (exe === 'git') {
+        const git = this.evaluateGit({ executable: 'git', args, cwd: '.', source: "AGENT" });
+        if (git.decision !== "ALLOW") return git;
+      }
+    }
+    return { decision: "ALLOW", category: "SAFE_DEVELOPMENT", reason: "Shell command within the task's confinement." };
+  }
+
+  /** The simple commands in a shell line: words, split on operators outside quotes. Approximate by design. */
+  static simpleCommands(line: string): string[][] {
+    const out: string[][] = [];
+    let words: string[] = [];
+    let word = '';
+    let quote: '"' | "'" | undefined;
+    const endWord = () => {
+      if (word) words.push(word);
+      word = '';
+    };
+    const endCommand = () => {
+      endWord();
+      if (words.length) out.push(words);
+      words = [];
+    };
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === quote) quote = undefined;
+        else word += c;
+        continue;
+      }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === '\\' && i + 1 < line.length) word += line[++i];
+      else if (c === ' ' || c === '\t') endWord();
+      else if (c === ';' || c === '\n' || c === '|' || c === '&' || c === '`' || c === '(' || c === ')') endCommand();
+      else if (c === '$' && line[i + 1] === '(') {
+        endCommand();
+        i++;
+      } else word += c;
+    }
+    endCommand();
+    return out;
+  }
+
   public evaluate(plan: CommandPlan): CommandDecision {
     // 1. Defend against shell injection in executable or args
     if (this.hasShellInjection(plan.executable) || plan.args.some(arg => this.hasShellInjection(arg))) {

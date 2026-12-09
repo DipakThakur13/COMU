@@ -179,8 +179,9 @@ export function describeApproval(payload: ApprovalPayload | undefined, title: st
     if (diff.length > 60) lines.push(paint.dim(`  ... ${diff.length - 60} more lines`));
   } else if (payload.command) {
     const outside = payload.command.outsideSandbox === true;
-    lines.push(`${paint.blue("?")} ${paint.bold(outside ? "Run this command outside the sandbox?" : "Run this command?")} ${[payload.command.executable, ...payload.command.args].join(" ")}`);
-    lines.push(paint.dim(`  in ${payload.command.cwd}, with no shell${payload.command.sandbox ? ", in the sandbox (only the workspace is writable)" : ""}`));
+    const shell = payload.command.shell;
+    lines.push(`${paint.blue("?")} ${paint.bold(outside ? "Run this command outside the sandbox?" : "Run this command?")} ${shell ?? [payload.command.executable, ...payload.command.args].join(" ")}`);
+    lines.push(paint.dim(`  in ${payload.command.cwd}, ${shell !== undefined ? "in a shell" : "with no shell"}${payload.command.sandbox ? ", in the sandbox (only the workspace is writable)" : ""}`));
     if (outside) lines.push(`  ${paint.yellow("Outside the sandbox: it can read and change anything your account can, and reach the network.")}`);
   } else {
     lines.push(`${paint.blue("?")} ${paint.bold(payload.kind === "git_push" ? "Push these commits to the remote?" : `${payload.summary}?`)}`);

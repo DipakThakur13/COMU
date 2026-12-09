@@ -65,9 +65,9 @@ describe("Agent Orchestrator M6", () => {
 
     expect(res.status).toBe("completed");
     expect(res.finalText).toBe("Updated README.md content");
-    expect(res.plan).toBeDefined();
-
-    expect(events.find(e => e.type === "plan.created")).toBeDefined();
+    // The plan is the model's own: a model that keeps none leaves none, and no template is invented.
+    expect(res.plan).toBeUndefined();
+    expect(events.find(e => e.type === "plan.created")).toBeUndefined();
     expect(res.verificationResult?.status).toBe("NOT_VERIFIED");
     expect(events.find(e => e.type === "task.completed")?.verification).toBe("NOT_VERIFIED");
   });
@@ -209,7 +209,7 @@ describe("Agent Orchestrator M6", () => {
     expect(events.find(e => e.type === "task.completed")?.verification).toBe("NOT_VERIFIED");
   });
 
-  it("should fail task if required verification is unavailable", async () => {
+  it("completes, not verified, when the required checks cannot run, and says why", async () => {
     const model = new MockModel();
     model.responses = [{ text: "Done without test runner" }];
 
@@ -230,13 +230,41 @@ describe("Agent Orchestrator M6", () => {
     const events: any[] = [];
 
     const res = await orchestrator.run(ctx);
-    expect(res.status).toBe("failed");
-    expect(res.verificationResult?.status).toBe("UNAVAILABLE");
-    // "Could not run" reaches the outcome as itself, never as a failed check.
-    const failed = events.find(e => e.type === "task.failed");
-    expect(failed?.payload?.code).toBe("VERIFICATION_UNAVAILABLE");
-    expect(failed?.error).toMatch(/could not run/i);
-    expect(failed?.error).not.toMatch(/did not pass/i);
+    // Work nothing could check is reported as unchecked, never as a failure the person must chase.
+    expect(res.status).toBe("completed");
+    expect(res.verificationResult?.status).toBe("NOT_VERIFIED");
+    expect(res.verificationResult?.notVerifiedReason).toMatch(/could not run/i);
+    expect(events.find(e => e.type === "task.completed")?.verification).toBe("NOT_VERIFIED");
+    expect(events.find(e => e.type === "task.failed")).toBeUndefined();
+  });
+
+  it("shows the model's own plan, from update_plan, as the task's plan", async () => {
+    const model = new MockModel();
+    model.responses = [
+      { text: "", toolCalls: [{ id: "p1", name: "update_plan", arguments: { steps: [{ step: "Find the handler", status: "in_progress" }, { step: "Add the limiter", status: "pending" }] } }] },
+      { text: "", toolCalls: [{ id: "p2", name: "update_plan", arguments: { steps: [{ step: "Find the handler", status: "completed" }, { step: "Add the limiter", status: "completed" }] } }] },
+      { text: "Done." }
+    ];
+    const registry = new ToolRegistry();
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const events: any[] = [];
+    const res = await orchestrator.run({
+      taskId: "t-plan",
+      workspaceRoot: "/fake",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Explain the login flow",
+      mode: "ASK",
+      limits: { maxSteps: 5, maxToolCalls: 5, maxExecutionTimeMs: 5000 },
+      onEvent: e => events.push(e)
+    });
+    expect(res.status).toBe("completed");
+    expect(events.filter(e => e.type === "plan.created")).toHaveLength(1);
+    expect(events.filter(e => e.type === "plan.updated")).toHaveLength(1);
+    expect(res.plan?.steps.map(s => [s.title, s.status])).toEqual([["Find the handler", "COMPLETED"], ["Add the limiter", "COMPLETED"]]);
+    expect(res.plan?.version).toBe(2);
+    // The plan is not a tool: nothing about it appears as a tool call in the thread.
+    expect(events.some(e => e.type === "tool.started" && e.tool === "update_plan")).toBe(false);
   });
 
   it("should support InteractionManager pausing and resuming", async () => {
@@ -293,13 +321,78 @@ describe("Agent Orchestrator M6", () => {
     };
 
     const res = await orchestrator.run(ctx);
-    console.log("RESULT:", res);
     expect(res.status).toBe("completed");
-    expect(res.plan?.steps).toHaveLength(1);
     expect(res.finalText).toBe("Here is C++ sample code:\n```cpp\nint main() { return 0; }\n```");
 
     const completedEvt = events.find(e => e.type === "task.completed");
     expect(completedEvt).toBeDefined();
     expect(completedEvt.finalText).toBe("Here is C++ sample code:\n```cpp\nint main() { return 0; }\n```");
+  });
+
+  it("a failed edit to a file already changed in the task goes back to the model; the task carries on", async () => {
+    // B0 and the benchmark: the integrity check compared against the file as it was at the start of
+    // the task, so any failed edit after a successful one looked like corruption and ended the task.
+    let content = "v1";
+    const registry = new ToolRegistry();
+    registry.register({ name: "read_file", description: "r", capabilities: ["read"], inputSchema: {}, execute: async () => ({ content, hash: `h-${content}` }) });
+    registry.register({ name: "write_file", description: "w", capabilities: ["write"], inputSchema: {}, execute: async (a: any) => { content = a.content; return { success: true }; } });
+    registry.register({ name: "edit_file", description: "e", capabilities: ["write"], inputSchema: {}, execute: async () => { throw new Error("Edit failed: oldText not found in file"); } });
+    const model = new MockModel();
+    model.responses = [
+      { text: "", toolCalls: [{ id: "w1", name: "write_file", arguments: { path: "a.ts", content: "v2" } }] },
+      { text: "", toolCalls: [{ id: "e1", name: "edit_file", arguments: { path: "a.ts", oldText: "nope", newText: "x" } }] },
+      { text: "", toolCalls: [{ id: "w2", name: "write_file", arguments: { path: "a.ts", content: "v3" } }] },
+      { text: "Done." }
+    ];
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const events: any[] = [];
+    const res = await orchestrator.run({
+      taskId: "t-edit-fail",
+      workspaceRoot: "/fake",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Change a.ts",
+      mode: "AGENT",
+      limits: { maxSteps: 8, maxToolCalls: 8, maxExecutionTimeMs: 5000 },
+      onEvent: e => events.push(e)
+    });
+    expect(events.some(e => e.type === "task.failed")).toBe(false);
+    expect(res.status).toBe("completed");
+    expect(content).toBe("v3");
+    const failedEdit = events.find(e => e.type === "tool.completed" && e.tool === "edit_file");
+    expect(failedEdit.result.error).toMatch(/oldText not found/);
+  });
+});
+
+describe("a model that only rewrites its plan", () => {
+  it("is told an unchanged plan is not progress, and loses update_plan after three plan-only answers", async () => {
+    const plan = (status: string) => ({ text: "", toolCalls: [{ id: `p-${Math.random()}`, name: "update_plan", arguments: { steps: [{ step: "Make it fast", status }] } }] });
+    const model = new MockModel();
+    const seenTools: string[][] = [];
+    const generate = model.generate.bind(model);
+    model.generate = async (req: any) => {
+      seenTools.push((req.tools ?? []).map((t: any) => t.name));
+      return generate(req);
+    };
+    model.responses = [plan("in_progress"), plan("in_progress"), plan("completed"), plan("pending"), { text: "Done." }];
+    const registry = new ToolRegistry();
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const events: any[] = [];
+    const res = await orchestrator.run({
+      taskId: "t-plan-loop",
+      workspaceRoot: "/fake",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Explain the module",
+      mode: "ASK",
+      limits: { maxSteps: 10, maxToolCalls: 10, maxExecutionTimeMs: 5000 },
+      onEvent: e => events.push(e)
+    });
+    expect(res.status).toBe("completed");
+    // The second answer repeated the first: no new version for it.
+    expect(events.filter(e => e.type === "plan.created" || e.type === "plan.updated").map(e => e.plan.version)).toEqual([1, 2, 3]);
+    expect(seenTools[0]).toContain("update_plan");
+    // After three plan-only answers in a row, it is withdrawn.
+    expect(seenTools[3]).not.toContain("update_plan");
   });
 });

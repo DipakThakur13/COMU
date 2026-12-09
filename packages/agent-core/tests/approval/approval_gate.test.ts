@@ -152,6 +152,20 @@ describe("ApprovalGate: reviewable payloads", () => {
     expect(payload.scopes).toEqual([{ key: "cmd:npm run build", label: "Approve this exact command for this session" }]);
   });
 
+  it("a shell line is shown and granted as the line itself", () => {
+    const { g } = gate();
+    const payload = g.buildPayload({ name: "execute_command", capabilities: ["execute"] }, { command: "npm test  2>&1 | tail -20" });
+    expect(payload.kind).toBe("command");
+    expect(payload.summary).toBe("Run npm test  2>&1 | tail -20");
+    expect(payload.command?.shell).toBe("npm test  2>&1 | tail -20");
+    expect(["bash", "sh", "cmd.exe"]).toContain(payload.command?.executable);
+    // Whitespace aside, the grant is this exact line: `npm test` does not cover `npm test && rm x`.
+    expect(payload.scopes).toEqual([{ key: "cmd:npm test 2>&1 | tail -20", label: "Approve this exact command for this session" }]);
+    expect(ApprovalGate.describe(payload)).toBe(`Run the shell command "npm test  2>&1 | tail -20" in ${payload.command?.cwd}.`);
+    const other = g.buildPayload({ name: "execute_command", capabilities: ["execute"] }, { command: "npm test && rm notes.txt" });
+    expect(ApprovalGate.matchingKeys(other)).not.toEqual(ApprovalGate.matchingKeys(payload));
+  });
+
   it("truncates very large diffs and says so", () => {
     const { g } = gate();
     const big = Array.from({ length: 3000 }, (_, i) => `line ${i} ${"x".repeat(20)}`).join("\n");

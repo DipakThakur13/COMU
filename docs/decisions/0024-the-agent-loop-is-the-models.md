@@ -1,0 +1,77 @@
+# 0024. The agent loop is the model's: a shell, text results, and checks handed back
+
+Status: accepted
+Area: agent core, tools, verification
+
+## Problem
+
+COMU was measured against a minimal agent loop built the way OpenCode and Codex build theirs,
+on the same model (Nemotron 3.5 Lightning 30B-A3B), over thirteen graded coding tasks with hidden
+tests (`evals/`). The minimal loop passed 10 of 13; COMU passed 6, and used several times the
+tokens. Its transcripts showed why. Almost none of it was the model:
+
+- **A failed edit ended the task.** Before a write, COMU recorded the file to tell a partial write
+  from a clean failure, but for a file already edited in the task it compared against the start of
+  the task. Any failed edit after a successful one looked like corruption and the task failed
+  (`WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE`), with the work half done.
+- **A template drove the loop.** A plan was chosen before anything was read (investigate,
+  implement, validate; or a repair plan when the request said "broken"), and each time the model
+  stopped, the next step began with nothing new said.
+- **Results were JSON.** A file came back as one escaped string with `\n` for line breaks and no
+  line numbers, wrapped in a hash and a size; the model had to un-escape it to write an edit.
+- **No shell.** Commands were an executable and an argument list from an allowlist: no pipes, no
+  `&&`, no `python3 -c`, no `ls`, no `rm`. A model cannot try a function or trim test output.
+- **Twenty-three tools** on every request, several overlapping, for a model with 3B active
+  parameters to choose among.
+- **Unclear requests went read-only.** A bug report with a traceback matched no rule; the model
+  classifier's reply could not be parsed; a clarifying question nobody could answer led to ASK
+  mode, where nothing can be fixed.
+- **Checks that could not run failed the task**, so correct work was reported as failed (no
+  `pytest` installed; a plain Python package was not recognised as Python at all).
+- **`comu run` stopped at 30 steps and 5 minutes**, mid-work.
+
+## Decision
+
+The loop is the model's, as in the agents that code well, and COMU's safety and verification sit
+around it rather than in front of it:
+
+- **The model works until it stops calling tools.** No template plan. The model keeps its own
+  plan with `update_plan`, which the interface shows as the to-do list.
+- **Tool errors go back to the model as text and never end the task.** A failed call that changed
+  a file anyway is recorded as a change and the model is told to read the file again. The
+  integrity check compares against the file just before the call.
+- **When the model stops, COMU runs the project's checks.** If they fail, the failure, with the
+  check's output, is handed back to the model to fix, up to `maxRepairAttempts` rounds (3), within
+  the task's time budget. Then the completion gate judges what it sees. Checks that cannot run make
+  the task *completed, not verified*, with the reason, never *failed*.
+- **Results are text**: numbered lines from `read_file`, `path:line: text` matches, a command's
+  exit code and the end of its output, an edit's changed lines. `edit_file` accepts `oldText`
+  pasted with the line numbers still on.
+- **`execute_command` runs a shell line** (bash, sh, or cmd on Windows) inside the task's sandbox,
+  with a timeout the call can raise to ten minutes. A policy still refuses, wherever they sit in the
+  line: git changes (the governed git tools do those), privilege changes, disk tools, deletion
+  outside the workspace, network tools without the person's say-so, and publishing. In *Ask before
+  edits* every command is approved as the exact line.
+- **Seven tools by default**: read, list, find, search, edit, write, run. The governed git tools are
+  offered when the request is about git, workers when it asks for parallel work, MCP servers' tools
+  always. The rest stay registered for COMU's own use (verification runs the checks).
+- **Unclear requests are worked on with tools.** Rules recognise a change asked for in any
+  sentence and bug-report wording (crash, traceback, slow); when neither the rules nor the model can
+  place a request, COMU acts, within the autonomy setting, instead of asking. A message that points
+  at nothing ("take a look at this") is still asked about.
+- **Python is checked with what the machine has**: pytest when installed, `python -m unittest`
+  otherwise; plain packages and test folders are recognised.
+- **`comu run` has the panel's budget**: 100 steps, 30 minutes.
+
+## Consequences
+
+- On the benchmark, COMU went from 6 of 13 to the scores in `evals/README.md`; the gap to the
+  minimal loop is what to work on next, task by task.
+- The shell is broader than the allowlist was. Inside the sandbox that costs little; without one
+  (Windows today, or `sandbox.mode: off`), *Act without asking* runs model-written shell lines
+  unconfined, as Codex and Claude Code do in their equivalent modes. *Ask before edits* shows every
+  line first.
+- `web_docs`, `list_symbols`, `get_workspace_tree`, `create_file`, the `run_*` checks and the git
+  read tools are no longer offered by default; a host can offer its own set (`offeredTools`).
+- The repair engine's time budget and duplicate-strategy stop are no longer how repair ends;
+  rounds and the task budget are.

@@ -1,0 +1,8 @@
+{
+  "id": "py-write-tests",
+  "title": "Write a test suite that catches bugs",
+  "kind": "tests",
+  "language": "python",
+  "prompt": "Write a thorough unit test suite for inventory.py in tests/test_inventory.py using unittest (no third-party packages). Cover the normal behaviour of every method and the error cases. Do not change inventory.py. The suite must pass with `python3 -m unittest discover -s tests`.",
+  "check": "python3 eval_hidden/check.py"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "py-perf",
+  "title": "Make quadratic code fast",
+  "kind": "performance",
+  "language": "python",
+  "prompt": "dedupe.py is far too slow on real data (hundreds of thousands of records). Make `find_duplicates` and `merge_records` fast (roughly linear time) without changing their results in any way. Key values are always hashable.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

@@ -3,11 +3,9 @@ import { AgentOrchestrator } from "../src/orchestrator.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
-import { TaskPlanner } from "@comu/planning-engine";
-import type { TaskPlan } from "@comu/protocol";
 
 /**
- * One verification of one state of the workspace, reported once.
+ * One verification of one state of the workspace, reported once; and a failed one handed back.
  *
  * An agent task that changed a file reported `verification.completed` twice: once from the VALIDATE
  * step that ends its plan, and again from the completion gate a moment later, over the same files,
@@ -65,8 +63,8 @@ function workspace(opts: { initial: string; passesWhen?: (content: string) => bo
   return { registry, testRuns };
 }
 
-async function run(model: ModelProvider, registry: ToolRegistry, userPrompt: string, planner?: TaskPlanner) {
-  const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine(), planner ? { planner } : undefined);
+async function run(model: ModelProvider, registry: ToolRegistry, userPrompt: string) {
+  const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
   const events: any[] = [];
   const result = await orchestrator.run({
     taskId: "t-gate",
@@ -81,7 +79,7 @@ async function run(model: ModelProvider, registry: ToolRegistry, userPrompt: str
   return { result, events };
 }
 
-describe("the completion gate and the VALIDATE step", () => {
+describe("checking the work when the model stops", () => {
   it.each([
     {
       shape: "a README edit, which has nothing to check",
@@ -95,7 +93,7 @@ describe("the completion gate and the VALIDATE step", () => {
       path: "orders/validation.py",
       passesWhen: () => true
     }
-  ])("report one verification for $shape", async ({ prompt, path, passesWhen }) => {
+  ])("reports one verification for $shape", async ({ prompt, path, passesWhen }) => {
     const { registry, testRuns } = workspace({ initial: "before", passesWhen });
     const model = new ScriptedModel([write("w1", path, "after"), { text: "Changed it." }]);
 
@@ -106,62 +104,85 @@ describe("the completion gate and the VALIDATE step", () => {
 
     const verifications = events.filter(e => e.type === "verification.completed");
     expect(verifications).toHaveLength(1);
-    // It is the VALIDATE step's: it lands before that step completes, and the gate adds none.
-    const validated = events.findIndex(e => e.type === "plan.step.completed" && e.stepId === "step-3-validate");
-    expect(validated).toBeGreaterThan(-1);
-    expect(events.indexOf(verifications[0])).toBeLessThan(validated);
-    // The outcome is that verification's, not a second one's.
+    // The outcome is that verification's, not a second one's: the gate adds none.
     expect(result.verificationResult?.verificationId).toBe(verifications[0].verificationId);
     expect(events.find(e => e.type === "task.completed")?.verification).toBe("NOT_VERIFIED");
     // The suite ran once before the change and once after it, not twice after it.
     if (passesWhen) expect(testRuns).toEqual(["before", "after"]);
   });
 
-  it("verifies again at the gate when a tool ran after the VALIDATE step, and reports the failure it finds", async () => {
-    // A plan with work after its VALIDATE step. The step passes; the work after it breaks the suite.
-    // The gate used to take any earlier pass as final, so a change made after it was never checked.
-    class ValidateThenImplement extends TaskPlanner {
-      async createPlan(taskId: string, goal: string): Promise<TaskPlan> {
-        const now = new Date().toISOString();
-        const step = (id: string, type: "IMPLEMENT" | "VALIDATE", title: string, dependencies: string[]) => ({
-          id, type, title, description: title, dependencies, status: "PENDING" as const, attempts: 0
-        });
-        return {
-          planId: "plan-gate",
-          taskId,
-          version: 1,
-          goal,
-          steps: [
-            step("step-1-implement", "IMPLEMENT", "Implement", []),
-            step("step-2-validate", "VALIDATE", "Validate", ["step-1-implement"]),
-            step("step-3-polish", "IMPLEMENT", "Polish", ["step-2-validate"])
-          ],
-          status: "READY",
-          createdAt: now,
-          updatedAt: now
-        };
-      }
-    }
-
+  it("hands a failed check back to the model, which fixes it, and the task completes verified", async () => {
     const { registry, testRuns } = workspace({ initial: "missing", passesWhen: content => content === "right" });
+    const requests: any[] = [];
+    const model = new ScriptedModel([write("w1", "src/calc.ts", "wrong"), { text: "Implemented." }, write("w2", "src/calc.ts", "right"), { text: "Fixed it." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    const { result, events } = await run(model, registry, "Implement calculator in src/calc.ts");
+
+    expect(events.filter(e => e.type === "verification.completed").map(v => v.result.status)).toEqual(["FAILED", "PASSED"]);
+    expect(testRuns).toEqual(["missing", "wrong", "right"]);
+    // The model was told what failed, in the conversation, and worked on.
+    const handedBack = requests[2].messages.at(-1);
+    expect(handedBack.role).toBe("user");
+    expect(handedBack.content).toMatch(/COMU ran the project's checks on your change/);
+    expect(handedBack.content).toMatch(/1 failed/);
+    expect(events.some(e => e.type === "diagnosis.created")).toBe(true);
+    expect(result.status).toBe("completed");
+    expect(result.verificationResult?.status).toBe("PASSED");
+  });
+
+  it("hands failing checks back to a model that stopped without changing anything", async () => {
+    // The early stop: the model says it is done before doing the work. The gate would fail the task
+    // on these same checks, so the model hears it first, while there is still time to do the work.
+    const { registry, testRuns } = workspace({ initial: "missing", passesWhen: content => content === "right" });
+    const requests: any[] = [];
+    const model = new ScriptedModel([{ text: "That should already work." }, write("w1", "src/calc.ts", "right"), { text: "Implemented." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    const { result, events } = await run(model, registry, "Implement calculator in src/calc.ts");
+
+    const handedBack = requests[1].messages.at(-1);
+    expect(handedBack.role).toBe("user");
+    expect(handedBack.content).toMatch(/You have not changed any files/);
+    expect(testRuns).toEqual(["missing", "missing", "right"]);
+    expect(events.filter(e => e.type === "verification.completed").map(v => v.result.status)).toEqual(["FAILED", "PASSED"]);
+    expect(result.status).toBe("completed");
+  });
+
+  it("stops handing failures back once the rounds are spent, and reports the failure", async () => {
+    const { registry } = workspace({ initial: "missing", passesWhen: content => content === "right" });
     const model = new ScriptedModel([
-      write("w1", "src/calc.ts", "right"),
-      { text: "Implemented." },
-      write("w2", "src/calc.ts", "wrong"),
-      { text: "Polished." }
+      write("w1", "src/calc.ts", "wrong"),
+      { text: "Done." },
+      write("w2", "src/calc.ts", "still wrong"),
+      { text: "Done again." },
+      write("w3", "src/calc.ts", "wrong again"),
+      { text: "Really done." }
     ]);
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const events: any[] = [];
+    const result = await orchestrator.run({
+      taskId: "t-rounds",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Implement calculator in src/calc.ts",
+      limits: { maxSteps: 20, maxToolCalls: 20, maxExecutionTimeMs: 10000, maxRepairAttempts: 2 },
+      onEvent: e => events.push(e)
+    });
 
-    const { result, events } = await run(model, registry, "Implement calculator in src/calc.ts", new ValidateThenImplement());
-
-    const verifications = events.filter(e => e.type === "verification.completed");
-    expect(verifications.map(v => v.result.status)).toEqual(["PASSED", "FAILED"]);
-    expect(verifications[0].verificationId).not.toBe(verifications[1].verificationId);
-    expect(testRuns).toEqual(["missing", "right", "wrong"]);
-
+    expect(events.filter(e => e.type === "verification.completed").map(v => v.result.status)).toEqual(["FAILED", "FAILED", "FAILED"]);
     expect(result.status).toBe("failed");
-    expect(result.verificationResult?.verificationId).toBe(verifications[1].verificationId);
-    const failed = events.find(e => e.type === "task.failed");
-    expect(failed?.payload?.code).toBe("VERIFICATION_FAILED");
+    expect(events.find(e => e.type === "task.failed")?.payload?.code).toBe("VERIFICATION_FAILED");
     expect(events.some(e => e.type === "task.completed")).toBe(false);
   });
 });

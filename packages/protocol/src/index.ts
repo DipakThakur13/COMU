@@ -756,6 +756,8 @@ export interface ApprovalPayload {
   command?: {
     executable: string;
     args: string[];
+    /** The shell command line, when the command is one (run as `bash -c <shell>`): what a person reads. */
+    shell?: string;
     cwd: string;
     /** The sandbox the command will run in, when it will run in one. */
     sandbox?: "bubblewrap" | "seatbelt";
@@ -907,7 +909,7 @@ export interface ApprovalDecidedEvent extends AgentEventBase {
   decision: ApprovalDecisionReason;
   scopeKey?: string;
   path?: string;
-  command?: { executable: string; args: string[]; cwd: string };
+  command?: { executable: string; args: string[]; cwd: string; shell?: string };
 }
 
 export type AgentEvent =

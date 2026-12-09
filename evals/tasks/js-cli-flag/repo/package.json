@@ -1,0 +1,6 @@
+{
+  "name": "cleanup",
+  "version": "1.0.0",
+  "type": "module",
+  "bin": { "cleanup": "bin/cleanup.js" }
+}

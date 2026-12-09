@@ -1,0 +1,8 @@
+{
+  "id": "js-large-file",
+  "title": "Change one function in a 1,400-line file",
+  "kind": "feature",
+  "language": "javascript",
+  "prompt": "In src/legacy.js, invoice lines can now carry an optional `discountPercent` (0-100). Update `formatInvoiceLine` so that when it is present and non-zero, the total is `qty * price * (1 - discountPercent / 100)` and the text ends with ` (-<discountPercent>%)`, e.g. `2 x pen @ 1.50 = 2.70 (-10%)`. Lines without a discount must print exactly as before. Also add and export a new function `invoiceTotal(lines)` that returns the sum of the line totals (discounts applied) rounded to 2 decimals, as a number. Do not change anything else in the file.",
+  "check": "node --test eval_hidden/*.test.js"
+}

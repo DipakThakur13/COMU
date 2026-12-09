@@ -1,0 +1,108 @@
+import { describe, it, expect } from "vitest";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount } from "../src/loop_support.js";
+import type { VerificationResult } from "@comu/protocol";
+
+describe("the tools a task is offered", () => {
+  it("is the small core set for an ordinary request", () => {
+    expect([...offeredToolNames("Fix the pagination bug")].sort()).toEqual([...CORE_TOOLS].sort());
+  });
+
+  it("adds the governed git tools when the request is about git", () => {
+    const names = offeredToolNames("Fix it and commit the change");
+    for (const n of ["git_commit", "git_push", "git_stage_files", "git_create_branch"]) expect(names.has(n)).toBe(true);
+    expect(offeredToolNames("Fix the bug").has("git_commit")).toBe(false);
+  });
+
+  it("adds workers when the request asks for parallel work", () => {
+    expect(offeredToolNames("Use workers in parallel to update each module").has("delegate_subtask")).toBe(true);
+    expect(offeredToolNames("Update each module").has("delegate_subtask")).toBe(false);
+  });
+
+  it("takes a host's own list instead", () => {
+    expect([...offeredToolNames("anything", ["read_file", "web_docs"])]).toEqual(["read_file", "web_docs"]);
+  });
+});
+
+describe("the model's plan", () => {
+  it("becomes a plan the interface can show, versioned as it changes", () => {
+    const first = planFromModel("t1", "Add a limiter", { steps: [{ step: "Find the route", status: "in_progress" }, { step: "Add it", status: "pending" }] });
+    expect(typeof first).toBe("object");
+    if (typeof first === "string") return;
+    expect(first.steps.map(s => [s.title, s.status])).toEqual([["Find the route", "RUNNING"], ["Add it", "PENDING"]]);
+    expect(first.version).toBe(1);
+    const second = planFromModel("t1", "Add a limiter", { steps: [{ step: "Find the route", status: "completed" }, { step: "Add it", status: "completed" }] }, first);
+    if (typeof second === "string") throw new Error(second);
+    expect(second.version).toBe(2);
+    expect(second.planId).toBe(first.planId);
+    expect(second.status).toBe("COMPLETED");
+  });
+
+  it("refuses a call that is not a plan, saying why", () => {
+    expect(planFromModel("t", "g", {})).toMatch(/needs steps/);
+    expect(planFromModel("t", "g", { steps: [{ step: "", status: "pending" }] })).toMatch(/step 1 has no text/);
+  });
+});
+
+describe("handing a failed check back to the model", () => {
+  const result: VerificationResult = {
+    verificationId: "v",
+    taskId: "t",
+    status: "FAILED",
+    summary: "1 failed",
+    durationMs: 1,
+    timestamp: "",
+    checks: [
+      { id: "c1", name: "Test Suite", required: true, status: "FAILED", command: "npm test", exitCode: 1, details: "AssertionError: expected 3 to equal 2" },
+      { id: "c2", name: "Typecheck", required: false, status: "PASSED" }
+    ]
+  };
+
+  it("names the check, its command and its output, and says what to do", () => {
+    const text = checksFailedMessage(result, undefined, 1, 3);
+    expect(text).toMatch(/COMU ran the project's checks on your change and one failed/);
+    expect(text).toContain("Test Suite (`npm test`), exit code 1:");
+    expect(text).toContain("AssertionError: expected 3 to equal 2");
+    expect(text).toMatch(/Find the cause and fix it/);
+    expect(text).toContain("(Round 1 of 3.)");
+    expect(text).not.toContain("Typecheck");
+  });
+
+  it("says so when nothing was changed", () => {
+    const text = checksFailedMessage(result, undefined, 1, 3, true);
+    expect(text).toMatch(/^You have not changed any files, and COMU ran the project's checks: one failed\./);
+    expect(text).toContain("AssertionError: expected 3 to equal 2");
+  });
+
+  it("keeps the end of a long output", () => {
+    const long: VerificationResult = { ...result, checks: [{ ...result.checks[0], details: `${"x".repeat(9000)}THE END` }] };
+    const text = checksFailedMessage(long, undefined, 2, 3);
+    expect(text).toContain("THE END");
+    expect(text.length).toBeLessThan(7000);
+  });
+});
+
+describe("noticing a repeated call", () => {
+  it("counts the same call made in a row, and only in a row", () => {
+    const a = callKey("read_file", { path: "a" });
+    const b = callKey("read_file", { path: "b" });
+    expect(repeatCount([a, a, a])).toBe(3);
+    expect(repeatCount([a, b, a])).toBe(1);
+    expect(repeatCount([])).toBe(0);
+    expect(REPEAT_NOTE).toMatch(/try a different approach/);
+  });
+});
+
+describe("a model saying it is done the way another harness taught it", () => {
+  const none = () => false;
+  it("takes finish, attempt_completion and submit as done, with what was said in the call", () => {
+    expect(finishCall([{ name: "attempt_completion", arguments: { result: "Fixed the bug." } }], none)).toBe("Fixed the bug.");
+    expect(finishCall([{ name: "finish", arguments: {} }], none)).toBe(" ");
+  });
+
+  it("leaves real tool calls alone, and a registered tool of that name", () => {
+    expect(finishCall([{ name: "read_file" }], none)).toBeUndefined();
+    expect(finishCall([{ name: "finish" }, { name: "read_file" }], none)).toBeUndefined();
+    expect(finishCall([{ name: "submit" }], name => name === "submit")).toBeUndefined();
+    expect(finishCall([], none)).toBeUndefined();
+  });
+});

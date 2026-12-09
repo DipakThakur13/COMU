@@ -327,7 +327,7 @@ describe("ModelRequestManager", () => {
     let calls = 0;
     const provider = createMockProvider(async () => {
       calls++;
-      throw new ProviderRateLimitError("Rate limited");
+      throw new ProviderError("Transient");
     });
 
     const manager = new ModelRequestManager(provider, onEvent, {
@@ -338,8 +338,36 @@ describe("ModelRequestManager", () => {
       modelRequestTimeoutMs: 5000
     });
 
-    await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow(ProviderRateLimitError);
+    await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow(ProviderError);
     expect(calls).toBe(2);
+  });
+
+  it("waits out a rate limit: six attempts, as long as the provider asks", async () => {
+    let calls = 0;
+    const started = Date.now();
+    const provider = createMockProvider(async () => {
+      calls++;
+      if (calls < 6) throw new ProviderRateLimitError("NVIDIA refused the request (429): Too Many Requests.", 20);
+      return { text: "ok", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } };
+    });
+    const manager = new ModelRequestManager(provider, onEvent, { maxAttempts: 3, modelRequestTimeoutMs: 5000 });
+    const res = await manager.execute("task-1", "run-1", DEFAULT_REQUEST);
+    expect(res.text).toBe("ok");
+    expect(calls).toBe(6);
+    // Retry-After (20 ms here) is honoured instead of the default schedule's seconds.
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(events.filter(e => e.type === "model_request.retrying").map((e: any) => Math.round(e.delayMs / 10))).toEqual([2, 2, 2, 2, 2]);
+  });
+
+  it("gives up on a rate limit after six attempts", async () => {
+    let calls = 0;
+    const provider = createMockProvider(async () => {
+      calls++;
+      throw new ProviderRateLimitError("Too Many Requests", 0);
+    });
+    const manager = new ModelRequestManager(provider, onEvent, { maxAttempts: 3, modelRequestTimeoutMs: 5000 });
+    await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow(ProviderRateLimitError);
+    expect(calls).toBe(6);
   });
 
   // TEST R16 — Provider health does not equal task state

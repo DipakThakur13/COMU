@@ -1,0 +1,8 @@
+{
+  "id": "py-unicode",
+  "title": "Fix a Unicode crash from a bug report",
+  "kind": "bugfix",
+  "language": "python",
+  "prompt": "Exporting customers crashes for some names:\n\n```\nTraceback (most recent call last):\n  File \"crm/export.py\", line 12, in export_customers\n    writer.writerow([c[\"id\"], short_name(c[\"name\"]), c[\"email\"]])\nUnicodeEncodeError: 'ascii' codec can't encode character '\\xe9' in position 4: ordinal not in range(128)\n```\n\nSupport also says some long names in the export are cut off well before 20 characters. Fix both problems. The export must be UTF-8 with a byte order mark (Excel users open it), and names longer than 20 characters are shortened to their first 20 characters followed by \"\u2026\".",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

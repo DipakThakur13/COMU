@@ -1,0 +1,8 @@
+{
+  "id": "ts-endpoint",
+  "title": "Add an endpoint across three TypeScript files",
+  "kind": "feature",
+  "language": "typescript",
+  "prompt": "Add a `DELETE /todos/:id` endpoint to this small TypeScript API: it removes the todo and responds with status 204 and `body: null`; for an unknown id it responds 404 with `{ error: \"not found\" }` like the other routes. Add the store method it needs. Also make `GET /todos` accept an optional query string `?done=true` or `?done=false` that filters by completion (any other value for `done` responds 400 with `{ error: \"bad done filter\" }`). Add tests. Node runs the TypeScript directly: `node --test test/*.test.ts`.",
+  "check": "node --test eval_hidden/*.test.ts"
+}

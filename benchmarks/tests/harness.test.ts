@@ -835,7 +835,7 @@ describe("The fixture set", () => {
 describe("End to end against a stand-in model", () => {
   let runtime: Awaited<ReturnType<typeof startRuntime>>;
 
-  const start = async (behaviour: "apply" | "claim-without-doing") => {
+  const start = async (behaviour: "apply" | "claim-without-doing" | "spin", limits?: Record<string, number>) => {
     const fixture = loadFixtures(fixturesRoot(), { ids: [FIXTURE_ID] })[0];
     runtime = await startRuntime(createRuntimeApp as never, {
       providerFactory: () => new SelfTestModel(path.join(fixture.dir, "golden"), behaviour)
@@ -849,7 +849,8 @@ describe("End to end against a stand-in model", () => {
       model: { id: "selftest-model", provider: "selftest" },
       concurrency: 1,
       contextWindow: 128_000,
-      timeoutMs: 180_000
+      timeoutMs: 180_000,
+      ...(limits ? { limits } : {})
     });
   };
 
@@ -873,9 +874,10 @@ describe("End to end against a stand-in model", () => {
     expect(record.grader.correct).toBe(false);
     expect(record.grader.stillFailing.length).toBeGreaterThan(0);
     expect(record.filesChanged).toEqual([]);
-    // COMU's completion gate does catch this one: verification fails, repair runs out, and the
-    // run stops at a limit. Recorded rather than asserted as a false completion, because a false
-    // completion is what happens when the gate does NOT catch it.
+    // COMU's completion gate does catch this one: the checks fail, the failure goes back to the
+    // model a bounded number of times, and the task ends failed when it still changes nothing.
+    // Recorded rather than asserted as a false completion, because a false completion is what
+    // happens when the gate does NOT catch it.
     expect(record.comuStatus).not.toBe("completed");
     expect(record.falseCompletion).toBe(false);
   }, 240_000);
@@ -884,7 +886,7 @@ describe("End to end against a stand-in model", () => {
     // The runtime used to publish agent.limit_reached and then nothing, so every client waiting
     // for a task.* event waited forever. The harness deliberately does not compensate: if this
     // regresses, the status is "unknown" and this test says so.
-    const record = await start("claim-without-doing");
+    const record = await start("spin", { maxSteps: 4 });
     await runtime.stop();
     expect(record.comuStatus).toBe("failed");
     expect(record.failureClass).toBe("loop_truncation");

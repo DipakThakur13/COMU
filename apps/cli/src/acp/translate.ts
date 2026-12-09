@@ -237,7 +237,7 @@ export function approvalContent(
   if (payload.command) {
     const c = payload.command;
     const where = c.outsideSandbox ? "\nOutside the sandbox: it can read and change anything your account can, and reach the network." : c.sandbox ? "\nIn the sandbox: only the workspace is writable." : "";
-    return [{ type: "content", content: { type: "text", text: `\`\`\`\n${[c.executable, ...c.args].join(" ")}\n\`\`\`\nin ${c.cwd}${where}` } }];
+    return [{ type: "content", content: { type: "text", text: `\`\`\`\n${c.shell ?? [c.executable, ...c.args].join(" ")}\n\`\`\`\nin ${c.cwd}${where}` } }];
   }
   return [{ type: "content", content: { type: "text", text: payload.summary } }];
 }

@@ -1,0 +1,2 @@
+# Raw run output: logs, transcripts and diffs. Only each run's summary is kept.
+results/*/logs/

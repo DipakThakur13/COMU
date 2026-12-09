@@ -1,0 +1,8 @@
+{
+  "id": "js-async",
+  "title": "Fix an async bug and honour a concurrency limit",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "`fetchAll` in src/fetcher.js returns before its requests finish (callers get an empty array), and it ignores the `concurrency` option. Fix it: it must resolve with one result per URL in the same order as `urls`, never have more than `concurrency` calls to `get` in flight at once (while still running up to that many in parallel), and keep recording failures as `{ url, ok: false, error }` instead of rejecting. Tests run with `node --test test/*.test.js`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

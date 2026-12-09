@@ -102,10 +102,22 @@ describe("AgentKernel AUTO routing with model fallback and clarification", () =>
     expect((runSpy.mock.calls[0][1] as TaskContract).mode).toBe("AGENT");
   });
 
-  it("asks for clarification only when the model is uncertain, and honours the chosen option", async () => {
+  it("works on a request the model cannot place, with tools, rather than asking what was meant", async () => {
     const { model, kernel, runSpy, interactionManager } = setup(async () => ({ text: '{"mode":"ASK","confidence":0.4}' }));
     const events: any[] = [];
-    const pending = kernel.handle({ ...base, userPrompt: "the thing from yesterday", onEvent: e => events.push(e) });
+    const res = await kernel.handle({ ...base, userPrompt: "the thing from yesterday", onEvent: e => events.push(e) });
+    expect(res.status).toBe("completed");
+    expect(model.generate).toHaveBeenCalledTimes(1);
+    expect((runSpy.mock.calls[0][1] as TaskContract).mode).toBe("AGENT");
+    expect(events.find(e => e.type === "task.mode_resolved")).toMatchObject({ mode: "AGENT", source: "fallback" });
+    expect(interactionManager!.getPendingInteraction(base.taskId)).toBeUndefined();
+    expect(events.some(e => e.type === "interaction.requested")).toBe(false);
+  });
+
+  it("asks for clarification when the message points at nothing, and honours the chosen option", async () => {
+    const { model, kernel, runSpy, interactionManager } = setup(async () => ({ text: '{"mode":"ASK","confidence":0.4}' }));
+    const events: any[] = [];
+    const pending = kernel.handle({ ...base, userPrompt: "take a look at this", onEvent: e => events.push(e) });
 
     // wait for the clarification card
     let interaction: any;
@@ -127,13 +139,14 @@ describe("AgentKernel AUTO routing with model fallback and clarification", () =>
     expect(contract.goal).toContain("[User clarification]: Make changes");
     const resolved = events.filter(e => e.type === "task.mode_resolved");
     expect(resolved.map(e => e.mode)).toEqual(["AMBIGUOUS", "AGENT"]);
-    expect(model.generate).toHaveBeenCalledTimes(1);
+    // The rules decided "points at nothing" on their own; the chosen option decided the rest.
+    expect(model.generate).not.toHaveBeenCalled();
   });
 
-  it("re-routes a free-text clarification and defaults to read-only ASK if still unclear", async () => {
+  it("re-routes a free-text clarification, and works on it if it is still unclear", async () => {
     const replies = ['{"mode":"AMBIGUOUS","confidence":0.2}', '{"mode":"AMBIGUOUS","confidence":0.2}'];
     const { kernel, runSpy, interactionManager } = setup(async () => ({ text: replies.shift() }));
-    const pending = kernel.handle({ ...base, userPrompt: "the thing from yesterday", onEvent: () => {} });
+    const pending = kernel.handle({ ...base, userPrompt: "take a look at this", onEvent: () => {} });
     let interaction: any;
     for (let i = 0; i < 50 && !interaction; i++) {
       await new Promise(r => setTimeout(r, 10));
@@ -142,8 +155,7 @@ describe("AgentKernel AUTO routing with model fallback and clarification", () =>
     interactionManager!.resolveInteraction(base.taskId, interaction.interactionId, { type: "INPUT", value: "the one we talked about" });
     await pending;
     const contract = runSpy.mock.calls[0][1] as TaskContract;
-    expect(contract.mode).toBe("ASK");
-    expect(contract.allowedCapabilities).toEqual(["read", "network"]);
+    expect(contract.mode).toBe("AGENT");
   });
 
   it("fails honestly when the clarification expires", async () => {
@@ -153,7 +165,7 @@ describe("AgentKernel AUTO routing with model fallback and clarification", () =>
     const runSpy = vi.spyOn(orchestrator, "runWithContract");
     const kernel = new AgentKernel(orchestrator);
     const events: any[] = [];
-    const res = await kernel.handle({ ...base, userPrompt: "the thing from yesterday", onEvent: e => events.push(e) });
+    const res = await kernel.handle({ ...base, userPrompt: "take a look at this", onEvent: e => events.push(e) });
     expect(res.status).toBe("failed");
     expect(runSpy).not.toHaveBeenCalled();
     expect(events.find(e => e.type === "task.failed")?.payload?.code).toBe("CLARIFICATION_TIMEOUT");
@@ -161,9 +173,34 @@ describe("AgentKernel AUTO routing with model fallback and clarification", () =>
 
   it("keeps the legacy waiting_for_user return when no interaction manager is wired", async () => {
     const { kernel, runSpy } = setup(async () => ({ text: '{"mode":"AMBIGUOUS","confidence":0.1}' }), false);
-    const res = await kernel.handle({ ...base, userPrompt: "the thing from yesterday", onEvent: () => {} });
+    const res = await kernel.handle({ ...base, userPrompt: "take a look at this", onEvent: () => {} });
     expect(res.status).toBe("waiting_for_user");
     expect(res.finalText).toContain("What would you like me to do");
     expect(runSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("IntentRouter: requests written as bug reports and asks", () => {
+  const router = new IntentRouter();
+
+  it("acts on a change asked for in a later sentence, after a traceback", () => {
+    const report = "Exporting customers crashes for some names:\n\n```\nUnicodeEncodeError: 'ascii' codec can't encode character\n```\n\nSupport also says long names are cut off. Fix both problems.";
+    expect(router.route(report).mode).toBe("AGENT");
+  });
+
+  it("acts on performance and crash wording", () => {
+    expect(router.route("dedupe.py is far too slow on real data. Make find_duplicates fast.").mode).toBe("AGENT");
+    expect(router.route("The importer crashes on empty files").mode).toBe("AGENT");
+  });
+
+  it("still answers a plain question read-only", () => {
+    expect(router.route("explain how the importer works").mode).toBe("ASK");
+  });
+
+  it("works on a request the model cannot place, with tools, rather than asking", async () => {
+    const unsure = { classify: async () => ({ mode: "AMBIGUOUS" as const, confidence: 0, source: "fallback" as const, reasons: ["model classification reply was not parseable"], requiresClarification: true }) };
+    const result = await router.routeWithFallback("the thing from yesterday", undefined, unsure, { taskId: "t", runId: "t" });
+    expect(result).toMatchObject({ mode: "AGENT", source: "fallback", requiresClarification: false });
+    expect(result.reasons.join(" ")).toMatch(/working on it with tools rather than asking/);
   });
 });

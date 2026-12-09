@@ -167,14 +167,12 @@ describe("the full-screen session", () => {
   it("shows what a model that does not stream says between tool calls", async () => {
     model = new ScriptedModel([
       { text: "Let me add the line.", toolCalls: [{ id: "w1", name: "write_file", arguments: { path: "notes.txt", content: "original\nsecond\n" } }] },
-      { text: "Added a line." },
       { text: "All done." }
     ]);
     const { app, term, exit } = await open({ mode: "AGENT", autonomy: "auto" });
     term.type("add a line\r");
     const screen = await screenShows(app, /● Task complete/);
     expect(screen).toContain("● Let me add the line.");
-    expect(screen).toContain("● Added a line.");
     expect(screen.split("All done.").length - 1).toBe(1);
     term.type("/quit\r");
     await exit;

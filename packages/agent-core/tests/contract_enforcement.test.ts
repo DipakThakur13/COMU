@@ -83,8 +83,6 @@ describe("Task contract enforcement (Phase 1.1)", () => {
     expect(res.status).toBe("completed");
     const offered = (model.requests[0].tools || []).map(t => t.name);
     expect(offered).toContain("read_file");
-    expect(offered).toContain("web_docs");
-    expect(offered).toContain("delegate_subtask");
     expect(offered).not.toContain("write_file");
     expect(offered).not.toContain("execute_command");
     expect(offered).not.toContain("run_tests");
@@ -127,7 +125,10 @@ describe("Task contract enforcement (Phase 1.1)", () => {
     const res = await promise;
     expect(res.status, res.error).toBe("completed");
     const offered = (model.requests[0].tools || []).map(t => t.name);
-    expect(offered).toEqual(expect.arrayContaining(["read_file", "write_file", "execute_command", "web_docs", "delegate_subtask"]));
+    expect(offered).toEqual(expect.arrayContaining(["read_file", "write_file", "execute_command", "update_plan"]));
+    // A small, distinct set: tools that overlap the shell or each other are not offered by default.
+    expect(offered).not.toContain("web_docs");
+    expect(offered).not.toContain("run_tests");
     expect(calls.write_file).toHaveLength(1);
     expect(events.some(e => e.type === "change.created" && e.path === "src/util.ts")).toBe(true);
     expect(events.some(e => e.type === "agent.status" && e.status === "Executing tools...")).toBe(true);

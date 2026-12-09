@@ -190,12 +190,10 @@ describe("comu run", () => {
   it("prints what a model that does not stream says between tool calls, and its final answer once", async () => {
     model = new ScriptedModel([
       { text: "Let me add the line.", toolCalls: [{ id: "w1", name: "write_file", arguments: { path: "notes.txt", content: "original\nsecond\n" } }] },
-      { text: "Added a line." },
       { text: "All done." }
     ]);
     await runCommand(run({ mode: "AGENT", autonomy: "auto", prompt: "add a line" }), deps());
     expect(out).toContain("Let me add the line.");
-    expect(out).toContain("Added a line.");
     expect(out.split("All done.").length - 1).toBe(1);
     // Each reply is its own paragraph, before the rows that followed it.
     expect(out.indexOf("Let me add the line.")).toBeLessThan(out.indexOf("notes.txt"));

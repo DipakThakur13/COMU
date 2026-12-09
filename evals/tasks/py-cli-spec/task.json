@@ -1,0 +1,8 @@
+{
+  "id": "py-cli-spec",
+  "title": "Build a CLI from its spec",
+  "kind": "greenfield",
+  "language": "python",
+  "prompt": "Implement the `wordfreq.py` command-line tool exactly as specified in README.md (it is only a stub now). Use only the Python standard library, and add unit tests under tests/.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

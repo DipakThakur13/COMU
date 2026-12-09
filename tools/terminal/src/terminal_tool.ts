@@ -1,4 +1,4 @@
-import { AgentTool, ToolCapability, ToolContext, isInsideWorkspace, throwIfAborted } from '@comu/tool-core';
+import { AgentTool, ToolCapability, ToolContext, isInsideWorkspace, shellInvocation, throwIfAborted } from '@comu/tool-core';
 import { CommandPlan, CommandResult } from './command_plan';
 import { CommandPolicy } from './policy';
 import { ProcessManager } from './process_manager';
@@ -6,8 +6,16 @@ import { OutputSanitizer } from './output_sanitizer';
 import { resolve, isAbsolute } from 'path';
 
 export interface ExecuteCommandArgs {
-  executable: string;
-  args: string[];
+  /**
+   * A shell command line (`npm test 2>&1 | tail -30`, `cd pkg && python3 -m unittest`), run by bash
+   * (sh where there is no bash; cmd on Windows) inside the task's sandbox. What the model uses.
+   */
+  command?: string;
+  /** Seconds before the command is stopped. Default 120, at most 600. */
+  timeout?: number;
+  /** An executable and its argument vector, run with no shell. Kept for COMU's own callers. */
+  executable?: string;
+  args?: string[];
   cwd?: string;
   /**
    * Run unconfined, outside the task's sandbox. The orchestrator asks a person for every such call,
@@ -21,31 +29,31 @@ const SANDBOX_SYMPTOMS = /Read-only file system|EROFS|ENETUNREACH|EAI_AGAIN|ENOT
 
 export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult> {
   name = "execute_command";
-  description = "Executes a development command in the terminal. The command must be an approved safe development command (e.g. npm, tsc, python). Shell injection or arbitrary execution is prohibited. Do NOT use shell operators like && or >.";
+  description =
+    "Runs a shell command in the workspace and returns its exit code and output (the end of it when long). Use it to run tests, builds, linters and scripts, to try code (python3 -c, node -e), and for git status/diff/log. Pipes, && and redirection work. Each call starts in the workspace root (or cwd); `cd` does not carry over to the next call. Default timeout 120 seconds; pass timeout (up to 600) for slow commands. Prefer read_file, search_text and find_files for reading and searching, and edit_file/write_file for changing files.";
   capabilities: ToolCapability[] = ["execute"];
-  
+
   inputSchema = {
     type: "object",
     properties: {
-      executable: {
+      command: {
         type: "string",
-        description: "The executable to run (e.g., 'npm', 'tsc', 'pytest')"
-      },
-      args: {
-        type: "array",
-        items: { type: "string" },
-        description: "Arguments to pass to the executable"
+        description: "The command line to run, e.g. 'python3 -m unittest discover -s tests' or 'npm test 2>&1 | tail -40'"
       },
       cwd: {
         type: "string",
-        description: "Working directory relative to the workspace root. Defaults to the root if omitted."
+        description: "Folder to run it in, relative to the workspace root. Defaults to the root."
+      },
+      timeout: {
+        type: "number",
+        description: "Seconds before the command is stopped. Default 120, at most 600."
       },
       outsideSandbox: {
         type: "boolean",
         description: "Run outside COMU's sandbox. Only for a command that cannot work inside it (it needs the network, or to write outside the workspace). The user is asked every time, in every mode."
       }
     },
-    required: ["executable", "args"]
+    required: ["command"]
   };
 
   private policy = new CommandPolicy();
@@ -68,14 +76,15 @@ export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult
       throw new Error(`WORKSPACE_BOUNDARY_VIOLATION: Cannot execute command outside of workspace root: ${rootPath}`);
     }
 
-    const plan: CommandPlan = {
-      executable: args.executable,
-      args: args.args,
-      cwd: targetCwd,
-      source: "AGENT"
-    };
+    const shellLine = typeof args.command === "string" && args.command.trim() ? args.command : undefined;
+    if (!shellLine && !args.executable) {
+      throw new Error("INVALID_ARGUMENTS: give the command to run as `command`, e.g. { \"command\": \"npm test\" }.");
+    }
+    const plan: CommandPlan = shellLine
+      ? { ...shellInvocation(shellLine), cwd: targetCwd, source: "AGENT" }
+      : { executable: String(args.executable), args: Array.isArray(args.args) ? args.args.map(String) : [], cwd: targetCwd, source: "AGENT" };
 
-    const decision = this.policy.evaluate(plan);
+    const decision = shellLine ? this.policy.evaluateShell(shellLine, { outsideSandbox: args.outsideSandbox === true }) : this.policy.evaluate(plan);
     if (decision.decision !== "ALLOW") {
       throw new Error(`COMMAND_DENIED: ${decision.reason} (Category: ${decision.category})`);
     }
@@ -90,7 +99,7 @@ export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult
     const sandbox = !outside && confinement && (confinement.kind === "bubblewrap" || confinement.kind === "seatbelt") ? confinement : undefined;
 
     const result = await this.processManager.start(plan, {
-      timeoutMs: context.limits.maxCommandTimeoutMs || 30000, // 30 seconds default
+      timeoutMs: commandTimeoutMs(args.timeout, context.limits.maxCommandTimeoutMs),
       maxStdoutBytes: context.limits.maxStdoutBytes || 1024 * 1024,
       maxStderrBytes: context.limits.maxStderrBytes || 1024 * 1024,
       maxCombinedOutputBytes: context.limits.maxCombinedOutputBytes || 2 * 1024 * 1024,
@@ -99,7 +108,8 @@ export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult
     });
 
     if (result.timedOut) {
-      throw new Error(`COMMAND_TIMEOUT: Process timed out. stdout: ${result.stdout} stderr: ${result.stderr}`);
+      const seconds = Math.round(commandTimeoutMs(args.timeout, context.limits.maxCommandTimeoutMs) / 1000);
+      throw new Error(`COMMAND_TIMEOUT: stopped after ${seconds}s. If it needs longer, run it again with a larger timeout (at most 600). Output so far:\n${tailOf(`${result.stdout}${result.stderr}`, 4000)}`);
     }
 
     if (result.cancelled) {
@@ -115,4 +125,15 @@ export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult
     }
     return sanitized;
   }
+}
+
+/** The time a command may take: what the call asked for, within 1s..600s; else the context's, else 120s. */
+export function commandTimeoutMs(requestedSeconds: unknown, contextMs?: number): number {
+  const asked = Number(requestedSeconds);
+  if (Number.isFinite(asked) && asked > 0) return Math.min(600, Math.max(1, asked)) * 1000;
+  return contextMs && contextMs > 0 ? contextMs : 120_000;
+}
+
+function tailOf(text: string, max: number): string {
+  return text.length > max ? `…${text.slice(-max)}` : text;
 }

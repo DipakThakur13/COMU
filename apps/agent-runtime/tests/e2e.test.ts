@@ -226,11 +226,14 @@ describe("E2E Agent Workflows", () => {
       }
     });
 
-    expect(result.status).toBe("failed");
-    expect(result.error).toBe("WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE");
-    
-    const failedEvent = events.find(e => e.type === "task.failed");
-    expect(failedEvent.payload.code).toBe("WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE");
+    // A tool that fails after changing the file does not end the task (decision 0024). The model
+    // is told the file changed anyway and must read it again; the change itself is recorded, so
+    // the diff and undo still see it.
+    const failure = events.find(e => e.type === "tool.completed" && e.toolCallId === "call4");
+    expect(failure.result.error).toContain("I crashed halfway");
+    expect(failure.result.error).toContain("The file changed anyway: read partial.txt again");
+    expect(result.status).not.toBe("failed");
+    expect(result.changeSet?.changes.get("partial.txt")?.newContent).toBe("Oops, changed it!");
   });
 
   it("E2E Test E: SSE Late Connection (Store Replay)", async () => {

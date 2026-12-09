@@ -1,0 +1,8 @@
+{
+  "id": "py-rename",
+  "title": "Rename a function everywhere",
+  "kind": "refactor",
+  "language": "python",
+  "prompt": "Rename the function `calc_total` to `compute_order_total` everywhere in this repository: its definition, every caller and import (including aliased imports and module-qualified calls), the tests and the docs. Do not keep the old name as an alias. The tests must still pass (`python3 -m unittest discover -s tests`).",
+  "check": "python3 eval_hidden/check.py"
+}

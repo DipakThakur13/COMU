@@ -6,7 +6,7 @@ import { ModelProvider, ModelMessage, ToolDefinition, ModelRequestManager, Reque
 import { ModelUnavailableError, ProviderCancelledError } from "@comu/shared";
 import { ToolExecutor, ToolRegistry, ToolContext, ToolCapability, neverAborted } from "@comu/tool-core";
 import { DiffEngine, ChangeSet } from "@comu/diff-engine";
-import { TaskPlanner, PlanStateManager } from "@comu/planning-engine";
+import { TaskPlanner } from "@comu/planning-engine";
 import { VerificationEngine, WorkspaceIntegrityVerifier, VerificationRequirement } from "@comu/verification-engine";
 import { Diagnostician } from "@comu/diagnostics-engine";
 import { RepairEngine } from "@comu/repair-engine";
@@ -19,6 +19,8 @@ import { loadProjectRules } from "./project_rules.js";
 import { mapForTask, mapForWorker } from "./repo_map.js";
 import { APPLY_WORKER_CHANGES, delegateToolDefinition, planApplication, workerResultForModel } from "./workers.js";
 import type { SubagentResult } from "@comu/protocol";
+import { formatToolResult } from "./tool_output.js";
+import { PLAN_WITHDRAWN_NOTE, REPEAT_NOTE, UPDATE_PLAN_TOOL, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, samePlan } from "./loop_support.js";
 import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -81,7 +83,7 @@ export function describeToolTarget(tool: string, args: any): string | undefined 
 
   let raw: unknown;
   if (tool === "execute_command") {
-    raw = [args.executable, ...(Array.isArray(args.args) ? args.args : [])].filter(Boolean).join(" ");
+    raw = typeof args.command === "string" && args.command.trim() ? args.command : [args.executable, ...(Array.isArray(args.args) ? args.args : [])].filter(Boolean).join(" ");
   } else if (tool === "delegate_subtask") {
     raw = args.goal ?? args.type;
   } else if (tool === "search_text") {
@@ -264,7 +266,6 @@ export class AgentOrchestrator {
     const startTime = Date.now();
     let steps = 0;
     let toolCallsCount = 0;
-    let totalValidationRuns = 0;
 
     ctx.onEvent({
       type: "task.started",
@@ -317,16 +318,6 @@ export class AgentOrchestrator {
     const autonomy: TaskAutonomy = ctx.autonomy || "ask";
     let waitingMs = 0;
     const elapsedMs = () => Date.now() - startTime - waitingMs;
-    /*
-     * Where the repair budget starts, on the same clock as elapsedMs.
-     *
-     * The budget is maxRepairTimeMs of repairing. It used to be handed the task's start, so it
-     * measured the task's age instead: any task older than three minutes was refused every repair
-     * with REPAIR_TIMEOUT and no attempt made, which was the largest failure class in B0. It starts
-     * at the first failed verification considered for repair, and excludes time spent waiting on a
-     * human, as the execution budget does.
-     */
-    let repairStartedAtMs: number | undefined;
     const approvalGate = new ApprovalGate({
       taskId: ctx.taskId,
       autonomy,
@@ -395,45 +386,15 @@ export class AgentOrchestrator {
       }
     }
 
-    let currentPlan: TaskPlan;
-    try {
-      this.transition(ctx, "PLANNING", "Generating structured engineering plan");
-      currentPlan = await this.planner.createPlan(ctx.taskId, ctx.userPrompt, ctx.abortSignal, {
-        expectedMutation: contract.expectedMutation
-      });
-    } catch (planError: any) {
-      if (ctx.abortSignal?.aborted) {
-        this.transition(ctx, "CANCELLED", "Task was cancelled");
-        ctx.onEvent({
-          type: "task.cancelled",
-          eventId: newEventId(),
-          taskId: ctx.taskId,
-          timestamp: new Date().toISOString()
-        });
-        return { status: "cancelled", steps: 0, changeSet };
-      }
-      this.transition(ctx, "FAILED", `Planning error: ${planError.message}`);
-      ctx.onEvent({
-        type: "task.failed",
-        error: planError.message,
-        eventId: newEventId(),
-        taskId: ctx.taskId,
-        timestamp: new Date().toISOString()
-      });
-      return { status: "failed", error: planError.message, steps, changeSet };
-    }
-
-    ctx.onEvent({
-      type: "plan.created",
-      eventId: newEventId(),
-      taskId: ctx.taskId,
-      timestamp: new Date().toISOString(),
-      planId: currentPlan.planId,
-      planVersion: currentPlan.version,
-      plan: currentPlan
-    });
-
-    let planManager = new PlanStateManager(currentPlan);
+    /*
+     * The plan is the model's own, written with update_plan as it works, the way Codex, OpenCode and
+     * Claude Code keep one. COMU used to choose a template (investigate, implement, validate) before
+     * reading anything and drive the loop by it: each time the model stopped, the next step began
+     * with nothing new said, and a feature request worded like a bug report got a repair plan.
+     */
+    let modelPlan: TaskPlan | undefined;
+    const currentPlan = (): TaskPlan | undefined => (modelPlan ? JSON.parse(JSON.stringify(modelPlan)) : undefined);
+    this.transition(ctx, "PLANNING", "Reading the task");
 
     const initialPrompt = memoryContext
       ? `${ctx.userPrompt}\n\n[SUPPLEMENTARY PROJECT KNOWLEDGE - Active workspace files remain authoritative]:\n${memoryContext}`
@@ -446,22 +407,32 @@ export class AgentOrchestrator {
     // dropping earlier session turns in front of it.
     let requestIndex = messages.length - 1;
 
+    /*
+     * The tools the model is offered: a small, distinct set, as the agents that code well offer.
+     * Every definition is sent on every request, and a small model chooses worse among many
+     * overlapping tools (list_directory, get_workspace_tree and find_files; write_file and
+     * create_file; four run_* checks the shell already runs). The rest stay registered: the
+     * runtime's verification still runs the checks, and a host may still offer them (offeredTools).
+     */
+    const offered = offeredToolNames(ctx.userPrompt, ctx.offeredTools);
     // Defence in depth: a read-only task is never even offered a mutating tool. Enforcement below
     // catches the model naming one anyway.
     const tools: ToolDefinition[] = toolsEnabled
       ? this.registry
           .getAll()
           .filter(t => toolAllowedByContract(contract, t))
+          .filter(t => offered.has(t.name) || t.name.startsWith("mcp__"))
           .map(t => ({
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema
           }))
       : [];
+    if (toolsEnabled) tools.push(UPDATE_PLAN_TOOL);
 
-    // Workers the contract allows: research always, verification where commands may run, and
-    // implementation (in a private copy, applied by the lead agent) where files may change.
-    if (toolsEnabled && contract.allowedCapabilities.includes("read")) {
+    // Workers, when the request asks for them: research always, verification where commands may run,
+    // and implementation (in a private copy, applied by the lead agent) where files may change.
+    if (toolsEnabled && contract.allowedCapabilities.includes("read") && offered.has("delegate_subtask")) {
       const workerTypes: SubagentType[] = ["RESEARCH"];
       if (contract.allowedCapabilities.includes("execute")) workerTypes.push("VERIFICATION");
       if (contract.allowedCapabilities.includes("write")) workerTypes.push("IMPLEMENTATION");
@@ -474,15 +445,19 @@ export class AgentOrchestrator {
     let verifiedAtToolCall: number | undefined;
     /*
      * The last verification, while it still describes the workspace: no tool has run since it was
-     * taken. Any tool may have changed what it saw (a write, a command, a subagent, an MCP server's
-     * tool), so after one the answer is that there is no current verification. The completion gate
-     * asks this, not whether the last one passed: a VALIDATE step that ends the plan was verified a
-     * moment ago, and checking it again verified nothing new while reporting it twice.
+     * taken. Any tool may have changed what it saw, so after one the answer is that there is no
+     * current verification.
      */
     const currentVerification = () =>
       lastVerification && verifiedAtToolCall === toolCallsCount ? lastVerification : undefined;
     let lastDiagnosis: FailureDiagnosis | undefined;
     let lastAssistantText: string | undefined;
+    /** Rounds of "the checks failed, fix it" given back to the model. */
+    let checkRounds = 0;
+    /** The last few tool calls, to notice the model repeating one that is not working. */
+    const recentCalls: string[] = [];
+    /** Model answers in a row that only updated the plan. */
+    let planOnlyStreak = 0;
 
     // Where things are in the repository, ranked for this request, when the host asks for a map. A
     // task that only talks is not given one.
@@ -527,7 +502,7 @@ export class AgentOrchestrator {
     }
 
     // ==========================================
-    // Phase 2: Active Orchestration Loop
+    // Phase 2: the loop. The model works with its tools until it stops calling them.
     // ==========================================
     while (true) {
       if (ctx.abortSignal?.aborted) {
@@ -538,7 +513,7 @@ export class AgentOrchestrator {
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
-        return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+        return { status: "cancelled", steps, changeSet, plan: currentPlan() };
       }
 
       if (steps >= ctx.limits.maxSteps) {
@@ -550,7 +525,7 @@ export class AgentOrchestrator {
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
-        return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
+        return { status: "limit_reached", steps, changeSet, plan: currentPlan() };
       }
 
       if (elapsedMs() > ctx.limits.maxExecutionTimeMs) {
@@ -562,293 +537,7 @@ export class AgentOrchestrator {
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
-        return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
-      }
-
-      // Check current plan step eligibility:
-      // First check if there is an already RUNNING step (e.g., in a multi-turn step)
-      let currentStep = planManager.getActiveStep();
-      if (!currentStep) {
-        const eligibleSteps = planManager.getEligibleSteps();
-        currentStep = eligibleSteps[0];
-
-        if (currentStep) {
-          planManager.startStep(currentStep.id);
-          ctx.onEvent({
-            type: "plan.step.started",
-            eventId: newEventId(),
-            taskId: ctx.taskId,
-            timestamp: new Date().toISOString(),
-            planId: planManager.getPlan().planId,
-            planVersion: planManager.getPlan().version,
-            stepId: currentStep.id
-          });
-        }
-      }
-
-      // If no steps are eligible and none are running, check if all steps finished
-      if (!currentStep) {
-        const remainingSteps = planManager.getPlan().steps.filter(
-          s => s.status === "PENDING" || s.status === "RUNNING"
-        );
-        if (remainingSteps.length === 0) {
-          return await this.evaluateCompletionGate(
-            ctx,
-            planManager,
-            changeSet,
-            currentVerification(),
-            startTime + waitingMs,
-            steps,
-            runtimeToolCtx,
-            lastAssistantText,
-            verification
-          );
-        }
-      }
-
-      // If the current step is a VALIDATE step, trigger VerificationEngine directly
-      if (currentStep && currentStep.type === "VALIDATE") {
-        this.transition(ctx, "VERIFYING", "Executing verification checks");
-        totalValidationRuns++;
-
-        const changedFiles = Array.from(changeSet.changes.keys());
-        ctx.onEvent({
-          type: "verification.started",
-          eventId: newEventId(),
-          taskId: ctx.taskId,
-          timestamp: new Date().toISOString(),
-          verificationId: `vrun-${Date.now()}`
-        });
-
-        lastVerification = await this.verificationEngine.runVerification({
-          taskId: ctx.taskId,
-          workspaceRoot: ctx.workspaceRoot,
-          changedFiles,
-          changeSet,
-          requirement: verification.requirement,
-          baseline: verification.baseline,
-          toolExecutor: this.executor,
-          toolContext: runtimeToolCtx,
-          abortSignal: ctx.abortSignal
-        });
-        verifiedAtToolCall = toolCallsCount;
-
-        ctx.onEvent({
-          type: "verification.completed",
-          eventId: newEventId(),
-          taskId: ctx.taskId,
-          timestamp: new Date().toISOString(),
-          verificationId: lastVerification.verificationId,
-          result: lastVerification
-        });
-
-        if (lastVerification.checks && lastVerification.checks.length > 0) {
-          this.workingSetManager.updateDiagnostics(
-            lastVerification.checks.map((c: any) => ({
-              file: c.name || "verification",
-              line: 1,
-              message: c.message || c.status,
-              severity: (c.status === "FAILED" ? "error" : "warning") as "error" | "warning"
-            }))
-          );
-        }
-
-        // NOT_VERIFIED is not a failure: there is nothing to diagnose or repair. The completion gate
-        // carries it through to the result, where it is reported as unverified, never as passed.
-        if (lastVerification.status === "PASSED" || lastVerification.status === "NOT_VERIFIED") {
-          planManager.completeStep(currentStep.id, lastVerification.summary);
-          ctx.onEvent({
-            type: "plan.step.completed",
-            eventId: newEventId(),
-            taskId: ctx.taskId,
-            timestamp: new Date().toISOString(),
-            planId: planManager.getPlan().planId,
-            planVersion: planManager.getPlan().version,
-            stepId: currentStep.id,
-            resultSummary: lastVerification.summary
-          });
-
-          const remainingSteps = planManager.getPlan().steps.filter(
-            s => s.status === "PENDING" || s.status === "RUNNING"
-          );
-          if (remainingSteps.length === 0) {
-            return await this.evaluateCompletionGate(
-              ctx,
-              planManager,
-              changeSet,
-              currentVerification(),
-              startTime + waitingMs,
-              steps,
-              runtimeToolCtx,
-              lastAssistantText,
-              verification
-            );
-          }
-          // Proceed to next step
-          continue;
-        } else {
-          // Verification failed or unavailable
-          planManager.failStep(currentStep.id, lastVerification.summary);
-          ctx.onEvent({
-            type: "plan.step.failed",
-            eventId: newEventId(),
-            taskId: ctx.taskId,
-            timestamp: new Date().toISOString(),
-            planId: planManager.getPlan().planId,
-            planVersion: planManager.getPlan().version,
-            stepId: currentStep.id,
-            error: lastVerification.summary
-          });
-
-          // Phase: Diagnosis & Repair
-          const failedCheck =
-            lastVerification.checks.find(c => c.status === "FAILED" || c.status === "UNAVAILABLE") ||
-            lastVerification.checks[0];
-
-          if (failedCheck && failedCheck.status === "FAILED") {
-            this.transition(ctx, "DIAGNOSING", `Diagnosing failure in ${failedCheck.name}`);
-            lastDiagnosis = Diagnostician.diagnose(ctx.taskId, failedCheck);
-
-            ctx.onEvent({
-              type: "diagnosis.created",
-              eventId: newEventId(),
-              taskId: ctx.taskId,
-              timestamp: new Date().toISOString(),
-              diagnosisId: lastDiagnosis.diagnosisId,
-              diagnosis: lastDiagnosis
-            });
-
-            // Evaluate Repair Eligibility
-            repairStartedAtMs ??= elapsedMs();
-            const repairDecision = this.repairEngine.evaluateRepair({
-              taskId: ctx.taskId,
-              diagnosis: lastDiagnosis,
-              proposedTargetFiles: lastDiagnosis.affectedFiles,
-              existingChangedFiles: Array.from(changeSet.changes.keys()),
-              // The engine measures Date.now() - startTimeMs, so this is "now, minus time spent repairing".
-              startTimeMs: Date.now() - (elapsedMs() - repairStartedAtMs),
-              totalValidationRuns,
-              limits: {
-                maxRepairAttempts: ctx.limits.maxRepairAttempts,
-                maxValidationRuns: ctx.limits.maxValidationRuns,
-                maxRepairFiles: ctx.limits.maxRepairFiles,
-                maxRepairTimeMs: ctx.limits.maxRepairTimeMs
-              }
-            });
-
-            if (repairDecision.eligible) {
-              const attemptNumber = this.repairEngine.getAttempts(ctx.taskId).length + 1;
-              this.repairEngine.recordAttempt({
-                attemptId: `rep-${Date.now()}-${attemptNumber}`,
-                taskId: ctx.taskId,
-                attemptNumber,
-                failureFingerprint: lastDiagnosis.failureFingerprint,
-                repairStrategyFingerprint: repairDecision.repairStrategyFingerprint || "unknown-strategy",
-                repairAttemptFingerprint: `attempt-${attemptNumber}`,
-                targetFiles: repairDecision.targetFiles,
-                changeSummary: `Repair attempt ${attemptNumber} for ${lastDiagnosis.failureType}`,
-                validationStatus: "FAILED",
-                createdAt: new Date().toISOString()
-              });
-
-              this.transition(ctx, "REPAIRING", `Repairing failure in ${repairDecision.targetFiles.join(", ")}`);
-              
-              // Dynamically mutate plan
-              const mutatedPlan = this.planner.createRepairPlan(
-                planManager.getPlan(),
-                currentStep.id,
-                lastDiagnosis.summary,
-                repairDecision.targetFiles
-              );
-
-              planManager = new PlanStateManager(mutatedPlan);
-              ctx.onEvent({
-                type: "plan.updated",
-                eventId: newEventId(),
-                taskId: ctx.taskId,
-                timestamp: new Date().toISOString(),
-                planId: mutatedPlan.planId,
-                planVersion: mutatedPlan.version,
-                plan: mutatedPlan,
-                mutationReason: `Remediating failure: ${lastDiagnosis.summary}`
-              });
-
-              // Add repair guidance to model context
-              messages.push({
-                role: "user",
-                content: `[VERIFICATION FAILURE DIAGNOSIS]\n${lastDiagnosis.summary}\nAffected files: ${lastDiagnosis.affectedFiles.join(", ")}\nPlease implement targeted fixes to resolve this failure.`
-              });
-
-              // Continue loop to execute repair steps
-              continue;
-            } else {
-              // Repair ineligible (duplicate repair strategy or repair limits reached)
-              const reason = repairDecision.reason;
-              if (reason.includes("DUPLICATE_REPAIR_STRATEGY")) {
-                this.transition(ctx, "LIMIT_REACHED", reason);
-                ctx.onEvent({
-                  type: "agent.limit_reached",
-                  limit: "duplicateRepairStrategy",
-                  eventId: newEventId(),
-                  taskId: ctx.taskId,
-                  timestamp: new Date().toISOString()
-                });
-                return {
-                  status: "limit_reached",
-                  error: reason,
-                  steps,
-                  changeSet,
-                  plan: planManager.getPlan(),
-                  verificationResult: lastVerification,
-                  diagnosis: lastDiagnosis,
-                  repairAttempts: this.repairEngine.getAttempts(ctx.taskId)
-                };
-              } else {
-                this.transition(ctx, "FAILED", reason);
-                ctx.onEvent({
-                  type: "task.failed",
-                  error: reason,
-                  eventId: newEventId(),
-                  taskId: ctx.taskId,
-                  timestamp: new Date().toISOString()
-                });
-                return {
-                  status: "failed",
-                  error: reason,
-                  finalText: spokenText(lastAssistantText),
-                  steps,
-                  changeSet,
-                  plan: planManager.getPlan(),
-                  verificationResult: lastVerification,
-                  diagnosis: lastDiagnosis,
-                  repairAttempts: this.repairEngine.getAttempts(ctx.taskId)
-                };
-              }
-            }
-          } else {
-            // Unavailable required check or other non-recoverable error
-            const stop = describeVerificationStop(lastVerification);
-            const errSummary = stop.message;
-            this.transition(ctx, "FAILED", errSummary);
-            ctx.onEvent({
-              type: "task.failed",
-              error: errSummary,
-              payload: stop,
-              eventId: newEventId(),
-              taskId: ctx.taskId,
-              timestamp: new Date().toISOString()
-            });
-            return {
-              status: "failed",
-              error: errSummary,
-              finalText: spokenText(lastAssistantText),
-              steps,
-              changeSet,
-              plan: planManager.getPlan(),
-              verificationResult: lastVerification
-            };
-          }
-        }
+        return { status: "limit_reached", steps, changeSet, plan: currentPlan() };
       }
 
       // Step execution via Model (through ModelRequestManager reliability boundary)
@@ -912,7 +601,7 @@ export class AgentOrchestrator {
             taskId: ctx.taskId,
             timestamp: new Date().toISOString()
           });
-          return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+          return { status: "cancelled", steps, changeSet, plan: currentPlan() };
         }
         // Provider failure -> clean task failure (never DIAGNOSING/REPAIRING)
         this.transition(ctx, "FAILED", `Provider Error: ${err.message}`);
@@ -928,8 +617,13 @@ export class AgentOrchestrator {
           taskId: ctx.taskId,
           timestamp: new Date().toISOString()
         });
-        return { status: "failed", error: err.message, finalText: spokenText(lastAssistantText), steps, changeSet, plan: planManager.getPlan() };
+        return { status: "failed", error: err.message, finalText: spokenText(lastAssistantText), steps, changeSet, plan: currentPlan() };
       }
+
+      // "finish", "attempt_completion", "submit": the model saying it is done the way another harness
+      // taught it to. Taken as done, with what it said in the call as its final message.
+      const finishing = finishCall(response.toolCalls, name => this.registry.has(name));
+      if (finishing) response = { ...response, text: response.text?.trim() ? response.text : finishing, toolCalls: [] };
 
       if (response.text && response.text !== "Default completion") {
         lastAssistantText = response.text;
@@ -943,44 +637,82 @@ export class AgentOrchestrator {
         toolCalls: response.toolCalls
       });
 
-      // If no tool calls, check completion gate
+      /*
+       * The model stopped calling tools: it says it is done. A task that changed files is checked
+       * with the project's own checks before it is believed. When they fail, the failure goes back
+       * to the model to fix, as a person would hand it back, a bounded number of times; it is not
+       * the end of the task. Only then does the completion gate judge it.
+       */
       if (!response.toolCalls || response.toolCalls.length === 0) {
-        if (currentStep) {
-          const summary = formatStepSummary(response.text);
-          planManager.completeStep(currentStep.id, summary);
+        // Also when nothing changed: the gate would run the same checks and fail the task on them,
+        // and a model that stopped early should hear that before the task ends, not after.
+        const mustCheck = toolsEnabled && contract.expectedMutation && contract.verificationRequired;
+        if (mustCheck && !currentVerification()) {
+          this.transition(ctx, "VERIFYING", "Running the project's checks");
           ctx.onEvent({
-            type: "plan.step.completed",
+            type: "verification.started",
             eventId: newEventId(),
             taskId: ctx.taskId,
             timestamp: new Date().toISOString(),
-            planId: planManager.getPlan().planId,
-            planVersion: planManager.getPlan().version,
-            stepId: currentStep.id,
-            resultSummary: summary
+            verificationId: `vrun-${Date.now()}`
           });
-        }
+          lastVerification = await this.verificationEngine.runVerification({
+            taskId: ctx.taskId,
+            workspaceRoot: ctx.workspaceRoot,
+            changedFiles: Array.from(changeSet.changes.keys()),
+            changeSet,
+            requirement: verification.requirement,
+            baseline: verification.baseline,
+            toolExecutor: this.executor,
+            toolContext: runtimeToolCtx,
+            abortSignal: ctx.abortSignal
+          });
+          verifiedAtToolCall = toolCallsCount;
+          ctx.onEvent({
+            type: "verification.completed",
+            eventId: newEventId(),
+            taskId: ctx.taskId,
+            timestamp: new Date().toISOString(),
+            verificationId: lastVerification.verificationId,
+            result: lastVerification
+          });
 
-        // Only evaluate completion gate if all plan steps are finished
-        const remainingSteps = planManager.getPlan().steps.filter(
-          s => s.status === "PENDING" || s.status === "RUNNING"
-        );
-        if (remainingSteps.length > 0) {
-          continue;
+          const failed = lastVerification.checks.find(c => c.status === "FAILED");
+          const rounds = ctx.limits.maxRepairAttempts ?? 3;
+          if (lastVerification.status === "FAILED" && failed && checkRounds < rounds) {
+            checkRounds++;
+            this.transition(ctx, "DIAGNOSING", `Diagnosing failure in ${failed.name}`);
+            lastDiagnosis = Diagnostician.diagnose(ctx.taskId, failed);
+            ctx.onEvent({
+              type: "diagnosis.created",
+              eventId: newEventId(),
+              taskId: ctx.taskId,
+              timestamp: new Date().toISOString(),
+              diagnosisId: lastDiagnosis.diagnosisId,
+              diagnosis: lastDiagnosis
+            });
+            this.transition(ctx, "REPAIRING", `Fixing the failure in ${failed.name}`);
+            messages.push({
+              role: "user",
+              content: checksFailedMessage(lastVerification, lastDiagnosis, checkRounds, rounds, changeSet.changes.size === 0)
+            });
+            continue;
+          }
         }
 
         return await this.evaluateCompletionGate(
           ctx,
-          planManager,
+          currentPlan(),
           changeSet,
           currentVerification(),
           startTime + waitingMs,
           steps,
           runtimeToolCtx,
           lastAssistantText,
-          verification
+          verification,
+          lastDiagnosis
         );
       }
-
       // A mode without tools (PLAN, CHAT) never enters TOOL_CALLING. If the model produced tool
       // calls anyway, answer each with an error and let it continue in text.
       if (!toolsEnabled) {
@@ -1000,6 +732,17 @@ export class AgentOrchestrator {
         }
         this.transition(ctx, "OBSERVING", "Observing results");
         continue;
+      }
+
+      /*
+       * A model that answers with nothing but plan updates is not working. Some small models keep
+       * rewriting the to-do list instead of doing it (eighty updates in a row on the benchmark); after
+       * three such answers in a row the tool is withdrawn for the rest of the task.
+       */
+      planOnlyStreak = response.toolCalls.every(tc => tc.name === UPDATE_PLAN_TOOL.name) ? planOnlyStreak + 1 : 0;
+      if (planOnlyStreak >= 3) {
+        const at = tools.findIndex(t => t.name === UPDATE_PLAN_TOOL.name);
+        if (at >= 0) tools.splice(at, 1);
       }
 
       // Execute tool calls
@@ -1056,8 +799,34 @@ export class AgentOrchestrator {
             taskId: ctx.taskId,
             timestamp: new Date().toISOString()
           });
-          return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
+          return { status: "limit_reached", steps, changeSet, plan: currentPlan() };
         }
+
+        // The model's own plan: shown to the person as the to-do list, never run as a tool.
+        if (tc.name === UPDATE_PLAN_TOOL.name) {
+          const next = planFromModel(ctx.taskId, ctx.userPrompt, tc.arguments, modelPlan);
+          if (typeof next === "string") {
+            messages.push({ role: "tool", content: `ERROR: ${next}`, toolCallId: tc.id });
+            continue;
+          }
+          // A plan that says what the last one said is not progress: say so, and move nothing.
+          if (modelPlan && samePlan(modelPlan, next)) {
+            messages.push({ role: "tool", content: "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
+            continue;
+          }
+          const first = !modelPlan;
+          modelPlan = next;
+          ctx.onEvent(
+            first
+              ? { type: "plan.created", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next }
+              : { type: "plan.updated", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
+          );
+          messages.push({ role: "tool", content: planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
+          continue;
+        }
+
+        recentCalls.push(callKey(tc.name, tc.arguments));
+        if (recentCalls.length > 6) recentCalls.shift();
 
         // Where the tool comes from, when it is not COMU's own: the thread names an MCP server's tool as such.
         const origin = this.originOf(tc.name);
@@ -1086,28 +855,43 @@ export class AgentOrchestrator {
             toolResultStr = workerResultForModel(subResult);
           } else {
             const isMutating = tc.name === "create_file" || tc.name === "write_file" || tc.name === "edit_file";
+            // What the file was at the start of the turn: the change record and the undo checkpoint.
             let baselineContent: string | undefined;
             let baselineHash: string | undefined;
             let baselineExists = false;
+            /*
+             * What the file is right now, before this call. The approval card's diff is this call's
+             * change, so it is taken against this; and a call that fails is judged by whether it left
+             * this as it found it. Measuring either against the start of the turn made every failed
+             * edit to a file already edited in the turn look like corruption and end the task.
+             */
+            let currentContent: string | undefined;
+            let currentHash: string | undefined;
+            let currentExists = false;
             // Whether the file was there before this write: what makes it a creation or an edit.
             let existedBefore = true;
             // What the editor knew about the file before this write, to tell new problems from old.
             const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : undefined;
             let diagnosticsNote: string | undefined;
+            // The file after a write, for the answer to show the lines the write changed.
+            let writtenContent: string | undefined;
 
             if (isMutating) {
               const targetPath = tc.arguments.path as string;
               const existingRecord = changeSet.changes.get(targetPath);
+              try {
+                const readRes = (await this.executor.execute("read_file", { path: targetPath }, toolCtx)) as any;
+                currentContent = readRes.content;
+                currentHash = readRes.hash;
+                currentExists = true;
+              } catch {
+                currentExists = false;
+              }
 
               if (!existingRecord || existingRecord.originalContent === undefined) {
-                try {
-                  const readRes = (await this.executor.execute("read_file", { path: targetPath }, toolCtx)) as any;
-                  baselineContent = readRes.content;
-                  baselineHash = readRes.hash;
-                  baselineExists = true;
-                } catch (e) {
-                  baselineExists = false;
-                }
+                baselineContent = currentContent;
+                baselineHash = currentHash;
+                baselineExists = currentExists;
                 existedBefore = baselineExists || (typeof targetPath === "string" && existsSync(resolvePath(ctx.workspaceRoot, targetPath)));
                 // The turn's first change to this file: record what it was before the write happens.
                 // A failed read is not proof of absence (a file over the read limit fails too), so
@@ -1137,7 +921,7 @@ export class AgentOrchestrator {
                 taskId: ctx.taskId,
                 timestamp: new Date().toISOString()
               });
-              return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+              return { status: "cancelled", steps, changeSet, plan: currentPlan() };
             }
 
             let toolError: any = null;
@@ -1153,7 +937,7 @@ export class AgentOrchestrator {
               registeredTool = undefined; // unknown tool: processModelToolCall reports it
             }
             if (registeredTool && approvalGate.requiresApproval(registeredTool, tc.arguments)) {
-              const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: baselineExists, content: baselineContent });
+              const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: currentExists, content: currentContent });
               const covered = approvalGate.findGrant(payload);
               if (!covered) {
                 this.transition(ctx, "WAITING_FOR_USER", `Waiting for approval: ${payload.summary}`);
@@ -1172,7 +956,7 @@ export class AgentOrchestrator {
                     taskId: ctx.taskId,
                     timestamp: new Date().toISOString()
                   });
-                  return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+                  return { status: "cancelled", steps, changeSet, plan: currentPlan() };
                 }
                 decision = { approved: false, reason: "DENIED", message: e?.message || String(e) };
               }
@@ -1207,7 +991,7 @@ export class AgentOrchestrator {
                 taskId: ctx.taskId,
                 timestamp: new Date().toISOString()
               });
-              return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+              return { status: "cancelled", steps, changeSet, plan: currentPlan() };
             }
 
             if (isMutating) {
@@ -1215,44 +999,31 @@ export class AgentOrchestrator {
               let finalContent: string | undefined;
               let finalHash: string | undefined;
               let finalExists = false;
-              let readError: any = null;
 
               try {
                 const readRes = (await this.executor.execute("read_file", { path: targetPath }, toolCtx)) as any;
                 finalContent = readRes.content;
+                writtenContent = finalContent;
                 finalHash = readRes.hash;
                 finalExists = true;
-              } catch (e) {
-                readError = e;
+              } catch {
                 finalExists = false;
               }
 
               if (toolError) {
-                const changed = baselineExists !== finalExists || baselineHash !== finalHash;
+                /*
+                 * A failed call goes back to the model as an error, as every agent loop does; it never
+                 * ends the task. If the file changed all the same (a partial write), the change is
+                 * recorded like any other, so undo and the change list still cover it, and the model
+                 * is told to read the file before going on.
+                 */
+                const changed = currentExists !== finalExists || currentHash !== finalHash;
+                if (changed && finalExists && finalContent !== undefined) {
+                  this.diffEngine.recordChange(changeSet, targetPath, existedBefore ? "MODIFY" : "CREATE", finalContent, baselineContent, baselineHash, finalHash);
+                  throw new Error(`${toolError.message} The file changed anyway: read ${targetPath} again before changing it further.`);
+                }
                 if (changed) {
-                  if (readError && !baselineExists) {
-                    this.transition(ctx, "FAILED", "Mutation failed and workspace state cannot be verified.");
-                    ctx.onEvent({
-                      type: "task.failed",
-                      error: "Workspace state unknown",
-                      payload: { code: "WORKSPACE_STATE_UNKNOWN", message: "Failed to verify state after tool error" },
-                      eventId: newEventId(),
-                      taskId: ctx.taskId,
-                      timestamp: new Date().toISOString()
-                    });
-                    return { status: "failed", error: "WORKSPACE_STATE_UNKNOWN", finalText: spokenText(lastAssistantText), steps, changeSet, plan: planManager.getPlan() };
-                  } else {
-                    this.transition(ctx, "FAILED", "Integrity Error: Workspace mutated despite tool failure");
-                    ctx.onEvent({
-                      type: "task.failed",
-                      error: "Workspace state changed after failure",
-                      payload: { code: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", message: toolError.message },
-                      eventId: newEventId(),
-                      taskId: ctx.taskId,
-                      timestamp: new Date().toISOString()
-                    });
-                    return { status: "failed", error: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", finalText: spokenText(lastAssistantText), steps, changeSet, plan: planManager.getPlan() };
-                  }
+                  throw new Error(`${toolError.message} ${targetPath} may have been left part-written and could not be read back: check it before going on.`);
                 }
                 throw toolError;
               } else {
@@ -1319,7 +1090,7 @@ export class AgentOrchestrator {
               throw toolError;
             }
 
-            toolResultStr = typeof result === "string" ? result : JSON.stringify(result);
+            toolResultStr = formatToolResult(tc.name, tc.arguments, result, isMutating ? { ...(currentExists ? { before: currentContent } : {}), after: writtenContent } : {});
             if (diagnosticsNote) toolResultStr = `${toolResultStr}\n\n${diagnosticsNote}`;
           }
           ctx.onEvent({
@@ -1375,7 +1146,7 @@ export class AgentOrchestrator {
         } else {
           messages.push({
             role: "tool",
-            content: toolResultStr,
+            content: repeatCount(recentCalls) >= 3 ? `${toolResultStr}\n\n${REPEAT_NOTE}` : toolResultStr,
             toolCallId: tc.id
           });
         }
@@ -1426,14 +1197,15 @@ export class AgentOrchestrator {
 
   private async evaluateCompletionGate(
     ctx: OrchestratorContext,
-    planManager: PlanStateManager,
+    plan: TaskPlan | undefined,
     changeSet: ChangeSet,
     currentVerification: VerificationResult | undefined,
     startTime: number,
     steps: number,
     toolCtx: any,
     finalText: string | undefined,
-    verification: TaskVerificationContext
+    verification: TaskVerificationContext,
+    diagnosis?: FailureDiagnosis
   ): Promise<AgentResult> {
     this.transition(ctx, "VERIFYING", "Evaluating completion gate and workspace integrity");
 
@@ -1469,6 +1241,15 @@ export class AgentOrchestrator {
       });
     }
 
+    /*
+     * Checks that could not run (no test runner installed, no checks configured) leave the change
+     * unchecked, which is what the task reports: completed, not verified, with the reason. It used to
+     * end the task as failed, so work that was right was reported to the person as a failure.
+     */
+    if (lastVerification.status === "UNAVAILABLE") {
+      lastVerification = { ...lastVerification, status: "NOT_VERIFIED", notVerifiedReason: describeVerificationStop(lastVerification).message };
+    }
+
     // Verify Workspace Integrity
     const workspaceIntegrity: WorkspaceIntegrityResult =
       await WorkspaceIntegrityVerifier.verifyIntegrity(changeSet, this.executor, toolCtx);
@@ -1477,9 +1258,7 @@ export class AgentOrchestrator {
     // "Nothing was checked" may complete, but only as itself: the result and the task.completed
     // event carry NOT_VERIFIED, so no consumer can read it as verified.
     const requiredVerificationPassed = lastVerification.status === "PASSED" || lastVerification.status === "NOT_VERIFIED";
-    const noCriticalFailures = !lastVerification.checks.some(
-      c => c.required && (c.status === "FAILED" || c.status === "UNAVAILABLE")
-    );
+    const noCriticalFailures = !lastVerification.checks.some(c => c.required && c.status === "FAILED");
     const workspaceIntegrityVerified = workspaceIntegrity.status === "VERIFIED";
     const noPendingInteraction = !this.interactionManager?.getPendingInteraction(ctx.taskId);
     const withinLimits = steps <= ctx.limits.maxSteps && Date.now() - startTime <= ctx.limits.maxExecutionTimeMs;
@@ -1630,7 +1409,7 @@ export class AgentOrchestrator {
         finalText: cleanFinalText,
         steps,
         changeSet,
-        plan: planManager.getPlan(),
+        plan,
         verificationResult: lastVerification,
         workspaceIntegrity,
         gitCommitResult,
@@ -1681,8 +1460,9 @@ export class AgentOrchestrator {
         finalText: spokenText(finalText),
         steps,
         changeSet,
-        plan: planManager.getPlan(),
+        plan,
         verificationResult: lastVerification,
+        ...(diagnosis ? { diagnosis } : {}),
         workspaceIntegrity
       };
     }

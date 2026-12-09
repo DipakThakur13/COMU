@@ -236,18 +236,29 @@ export function ApprovalCard({ approval, onRespond, onOpenDiff }: ApprovalCardPr
             <Icon name="folder" size={12} />
             <span className={styles.pathText}>{payload.command.cwd}</span>
           </p>
-          <ol className={styles.argv} aria-label="Command and arguments">
-            <li className={styles.executable}>{payload.command.executable}</li>
-            {payload.command.args.map((arg, index) => (
-              <li key={`${index}-${arg}`} className={styles.arg}>
-                {arg}
-              </li>
-            ))}
-          </ol>
-          <p className={styles.hint}>
-            Run directly with no shell, so this is the exact argument list. Nothing is expanded or
-            re-parsed.
-          </p>
+          {payload.command.shell !== undefined ? (
+            <>
+              <pre className={styles.shellLine} aria-label="Command">
+                {payload.command.shell}
+              </pre>
+              <p className={styles.hint}>Runs in a shell in this folder, exactly as written.</p>
+            </>
+          ) : (
+            <>
+              <ol className={styles.argv} aria-label="Command and arguments">
+                <li className={styles.executable}>{payload.command.executable}</li>
+                {payload.command.args.map((arg, index) => (
+                  <li key={`${index}-${arg}`} className={styles.arg}>
+                    {arg}
+                  </li>
+                ))}
+              </ol>
+              <p className={styles.hint}>
+                Run directly with no shell, so this is the exact argument list. Nothing is expanded or
+                re-parsed.
+              </p>
+            </>
+          )}
           {payload.command.outsideSandbox ? (
             <p className={styles.warn}>
               Outside the sandbox: it can read and change anything your account can, and reach the

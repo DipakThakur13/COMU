@@ -404,12 +404,14 @@ export class AgentKernel {
     if (rerouted.mode !== "AMBIGUOUS") {
       return { classification: rerouted, userPrompt };
     }
+    // Asked once already: work on it with the answer, as the router does with any unclear request.
+    // What may be written still follows the autonomy setting.
     return {
       classification: {
-        mode: "ASK",
+        mode: "AGENT",
         confidence: 0.5,
         source: "fallback",
-        reasons: ["still ambiguous after clarification; proceeding read-only (ASK) rather than asking again"],
+        reasons: ["still unclear after clarification; working on it with tools rather than asking again"],
         requiresClarification: false
       },
       userPrompt

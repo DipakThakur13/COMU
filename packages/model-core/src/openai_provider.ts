@@ -347,7 +347,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
           status: response.status,
           body: errorText,
           modelId,
-          redact: text => this.redactKey(text)
+          redact: text => this.redactKey(text),
+          retryAfter: response.headers?.get?.("retry-after")
         });
       }
 

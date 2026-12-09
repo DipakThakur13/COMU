@@ -73,7 +73,15 @@ export const EditFileTool: AgentTool<EditFileInput, EditFileResult> = {
       let replacements = 0;
       for (const [index, edit] of edits.entries()) {
         try {
-          const applied = applyEdit(content, edit);
+          let applied;
+          try {
+            applied = applyEdit(content, edit);
+          } catch (first) {
+            // oldText copied from read_file with its "12: " line numbers still on: try it without them.
+            const stripped = withoutLineNumbers(edit.oldText);
+            if (!(first instanceof EditMatchError) || stripped === undefined) throw first;
+            applied = applyEdit(content, { ...edit, oldText: stripped, newText: withoutLineNumbers(edit.newText) ?? edit.newText });
+          }
           content = applied.content;
           matchedBy.push(applied.strategy);
           replacements += applied.replacements;
@@ -97,3 +105,15 @@ export const EditFileTool: AgentTool<EditFileInput, EditFileResult> = {
     }
   }
 };
+
+/**
+ * The text without read_file's "12: " line-number prefixes, when every line has one; otherwise
+ * undefined. Models copying from read_file's output sometimes keep them.
+ */
+export function withoutLineNumbers(text: string): string | undefined {
+  const lines = text.split("\n");
+  const prefix = /^\s*\d+: ?/;
+  if (lines.length === 0 || !lines.every(l => prefix.test(l) || l === "")) return undefined;
+  if (!lines.some(l => prefix.test(l))) return undefined;
+  return lines.map(l => l.replace(prefix, "")).join("\n");
+}

@@ -3,7 +3,7 @@ import { ReadFileTool } from "../src/read_file.js";
 import { ListDirectoryTool } from "../src/list_directory.js";
 import { GetWorkspaceTreeTool } from "../src/get_workspace_tree.js";
 import { CreateFileTool, WriteFileTool } from "../src/write_file.js";
-import { EditFileTool } from "../src/edit_file.js";
+import { EditFileTool, withoutLineNumbers } from "../src/edit_file.js";
 import { ToolContext } from "@comu/tool-core";
 import { ToolError } from "@comu/shared";
 import * as fs from "fs/promises";
@@ -139,5 +139,20 @@ describe("Filesystem Tools", () => {
       path: "src/multi.txt", 
       edits: [{ oldText: "foo", newText: "bar" }] 
     }, dummyContext)).rejects.toThrow(/multiple times/);
+  });
+
+  it("EditFileTool accepts oldText copied with read_file's line numbers still on", async () => {
+    await fs.writeFile(path.join(root, "src", "nums.ts"), "const a = 1;\nconst b = 2;\n");
+    const res = await EditFileTool.execute({ path: "src/nums.ts", edits: [{ oldText: "1: const a = 1;\n2: const b = 2;", newText: "1: const a = 10;\n2: const b = 2;" }] }, dummyContext);
+    expect(res.success).toBe(true);
+    expect(await fs.readFile(path.join(root, "src", "nums.ts"), "utf8")).toBe("const a = 10;\nconst b = 2;\n");
+  });
+});
+
+describe("withoutLineNumbers", () => {
+  it("strips read_file's prefixes only when every line has one", () => {
+    expect(withoutLineNumbers("12: a\n13:   b")).toBe("a\n  b");
+    expect(withoutLineNumbers("12: a\nb")).toBeUndefined();
+    expect(withoutLineNumbers("a\nb")).toBeUndefined();
   });
 });

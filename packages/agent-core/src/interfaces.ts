@@ -68,6 +68,11 @@ export interface OrchestratorContext {
    * machine offers). Absent: unconfined, as before.
    */
   sandbox?: CommandConfinement;
+  /**
+   * The tools the model is offered, by name, instead of COMU's default set (see loop_support.ts).
+   * MCP servers' tools are offered either way.
+   */
+  offeredTools?: string[];
   limits: AgentLimits;
   onEvent: (event: AgentEvent) => void;
   abortSignal?: AbortSignal;

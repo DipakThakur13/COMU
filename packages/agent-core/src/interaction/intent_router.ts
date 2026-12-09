@@ -18,7 +18,14 @@ export interface RouterContext {
 }
 
 /** Words about the workspace's own state: a message using them is about the repository. */
-const ENGINEERING_KEYWORDS = /\b(fail|failing|broken|bug|error|tests?|issue|repair|patch|changes?|edits?|mutation|refactor|benchmark|cancellation|e2e|prompt)\b/i;
+const ENGINEERING_KEYWORDS = /\b(fail|failing|fails|broken|bug|bugs|error|errors|tests?|issue|repair|patch|changes?|edits?|mutation|refactor|benchmark|cancellation|e2e|prompt|crash|crashes|crashed|crashing|exception|traceback|stack trace|too slow|slow|faster|performance|optimi[sz]e|regression|doesn't work|does not work|not working)\b/i;
+
+/**
+ * An action verb at the start of any sentence: "Exporting crashes for some names: ... Fix both
+ * problems." asks for a change in its last sentence, and matched nothing when only the first word
+ * was looked at.
+ */
+const SENTENCE_ACTION = /(?:^|[.!?:]\s+|\n\s*)(?:please\s+)?(fix|implement|make|add|update|refactor|create|delete|remove|rename|write|build|change|convert|migrate|optimi[sz]e|speed up|improve|support|handle|replace|move|extract)\b/i;
 
 /** A path or a file name with an extension: the message is pointing at the workspace. */
 const FILE_REFERENCE = /[\\/]|\b[\w-]+\.[a-z0-9]{1,5}\b/i;
@@ -126,7 +133,7 @@ export class IntentRouter {
     // "undo" and "revert" act on the workspace: "undo that" after an edit is a change request, and
     // without them it matched nothing and asked for clarification.
     const agentRegex = /^(fix|implement|refactor|add|update|create|delete|remove|run|test|build|check|modify|write|verify|investigate|repair|do|scenario|e2e|break|task|debug|undo|revert)\b/i;
-    if (agentRegex.test(text) || ENGINEERING_KEYWORDS.test(text)) {
+    if (agentRegex.test(text) || SENTENCE_ACTION.test(message) || ENGINEERING_KEYWORDS.test(text)) {
       return {
         mode: "AGENT",
         confidence: 0.8,
@@ -257,16 +264,23 @@ export class IntentRouter {
     const det = this.checkDeterministic(message);
     if (det) return det;
 
-    if (classifier) {
-      return classifier.classify(message, ids.taskId, ids.runId, signal);
-    }
-
-    return {
-      mode: "AMBIGUOUS",
-      confidence: 0.0,
+    /*
+     * When neither the rules nor the model can place a message, COMU works on it with its tools
+     * rather than asking what was meant: the agents that code well do not route at all, and a
+     * question nobody can answer (a terminal run, a busy person) left the task read-only. What may
+     * be written still follows the autonomy setting, so acting is never permission to change files.
+     */
+    const act = (why: string): IntentClassification => ({
+      mode: "AGENT",
+      confidence: 0.5,
       source: "fallback",
-      reasons: ["insufficient execution intent and no classifier available"],
-      requiresClarification: true,
-    };
+      reasons: [why, "unclear request: working on it with tools rather than asking"],
+      requiresClarification: false,
+    });
+    if (classifier) {
+      const result = await classifier.classify(message, ids.taskId, ids.runId, signal);
+      return result.mode === "AMBIGUOUS" ? act(result.reasons[0] ?? "the model could not classify it") : result;
+    }
+    return act("no classifier available");
   }
 }

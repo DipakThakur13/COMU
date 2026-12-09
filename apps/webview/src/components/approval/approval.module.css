@@ -357,3 +357,18 @@
   outline: 1px solid var(--comu-focus);
   outline-offset: -1px;
 }
+
+/* A shell command line, shown exactly as it will run. */
+.shellLine {
+  margin: 0;
+  padding: var(--comu-space-2);
+  overflow-x: auto;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-surface-code);
+  color: var(--comu-text);
+  font-family: var(--comu-font-mono);
+  font-size: var(--comu-text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

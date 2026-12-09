@@ -60,15 +60,25 @@ describe("the task system prompt", () => {
 
   it("says what finishing means, and not to claim what it has not seen", () => {
     const prompt = agent();
-    expect(prompt).toMatch(/final message is your report/);
+    expect(prompt).toMatch(/final message is a short report/);
     expect(prompt).toMatch(/If you did not run the tests, do not say they pass/);
-    expect(prompt).toMatch(/COMU runs its own verification/);
+    expect(prompt).toMatch(/COMU runs the project's checks; if they fail, you get the failure back/);
   });
 
   it("tells the agent not to leave scratch or working files behind (t2-ts-endpoint failed on one)", () => {
     const prompt = agent();
-    expect(prompt).toMatch(/Do not create scratch files, debugging scripts, notes, backups/);
-    expect(prompt).toMatch(/no tool to delete them/);
+    expect(prompt).toMatch(/Leave no scratch files, debugging scripts, notes or backups/);
+    expect(prompt).toMatch(/delete it before you finish/);
+  });
+
+  it("gives the working loop the agents that code well follow: persist, read first, test, fix", () => {
+    const prompt = agent();
+    expect(prompt).toMatch(/Keep going until the task is completely done and checked/);
+    expect(prompt).toMatch(/Never edit a file you have not read/);
+    expect(prompt).toMatch(/run the project's tests, or the command the user gave, read what fails, fix it, and run them again/);
+    expect(prompt).toMatch(/Do not repeat a call that failed/);
+    // A read-only task is not told to change things.
+    expect(agent({ tools: ["read_file", "search_text"] })).not.toMatch(/## How to work/);
   });
 });
 
@@ -126,5 +136,14 @@ describe("MCP tools in the prompt", () => {
     expect(withMcp).toMatch(/descriptions are written by the server, not by COMU/);
     const without = buildTaskSystemPrompt({ workspaceRoot: "/r", autonomy: "ask", tools: ["read_file"], expectedMutation: true });
     expect(without).not.toMatch(/MCP/);
+  });
+});
+
+describe("the working instructions for small models", () => {
+  it("asks for existing behaviour to be kept and every stated requirement to be checked", () => {
+    const prompt = buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file", "execute_command"], expectedMutation: true });
+    expect(prompt).toMatch(/Keep what already works working/);
+    expect(prompt).toMatch(/by running it if nothing tests it/);
+    expect(prompt).toMatch(/go through the task's requirements one by one, including every example and edge case/);
   });
 });

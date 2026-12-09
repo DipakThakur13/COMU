@@ -21,11 +21,15 @@ export class SelfTestModel implements ModelProvider {
 
   private queue: Array<{ path: string; content: string }> = [];
   private started = false;
+  private spins?: number;
 
-  /** Set to true to exercise the failure path: the model does nothing and reports success. */
+  /**
+   * "claim-without-doing" exercises the failure path: the model does nothing and reports success.
+   * "spin" never finishes: it keeps looking at the workspace until the run stops it at a limit.
+   */
   constructor(
     private readonly goldenDir: string,
-    private readonly behaviour: "apply" | "claim-without-doing" | "answer" = "apply",
+    private readonly behaviour: "apply" | "claim-without-doing" | "answer" | "spin" = "apply",
     private readonly answer = ""
   ) {}
 
@@ -72,6 +76,14 @@ export class SelfTestModel implements ModelProvider {
         context?.onDelta?.({ kind: "text", text: chunk });
       }
       return { text: this.answer };
+    }
+
+    if (this.behaviour === "spin") {
+      this.spins = (this.spins ?? 0) + 1;
+      return {
+        text: "Looking around.",
+        toolCalls: [{ id: `selftest-spin-${this.spins}`, name: "list_directory", arguments: { path: "." } }]
+      };
     }
 
     const next = this.queue.shift();

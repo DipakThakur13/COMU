@@ -29,7 +29,10 @@ export default defineConfig({
       // Benchmark fixtures are pinned sample repositories. Their tests belong to the fixture and
       // are run by the fixture's own runner inside a temporary workspace; several are meant to
       // fail, because that is the defect the fixture exists to contain.
-      "benchmarks/fixtures/**"
+      "benchmarks/fixtures/**",
+      // The coding benchmark's task repositories: same reason. evals/run.mjs copies each into a
+      // fresh workspace and runs its check there.
+      "evals/**"
     ]
   }
 });

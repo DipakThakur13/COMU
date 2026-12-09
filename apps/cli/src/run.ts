@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import { existsSync, statSync } from "node:fs";
 import type { AgentEvent, InteractionRequest, InteractionResponse, ProviderConfig } from "@comu/protocol";
+import { interactiveTaskLimits } from "@comu/protocol";
 import type { McpManager } from "@comu/tool-mcp";
 import { createRuntimeApp, generateRuntimeToken, startRuntimeServer } from "@comu/agent-runtime";
 import { defaultBaseDir } from "@comu/session-store";
@@ -171,7 +172,8 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
       autonomy,
       workspace: { rootPath: root },
       ...(cmd.sessionId ? { sessionId: cmd.sessionId } : {}),
-      ...(cmd.maxSteps ? { limits: { maxSteps: cmd.maxSteps } } : {}),
+      // The panel's budget, room to build something real; --max-steps narrows it.
+      limits: { ...interactiveTaskLimits(), ...(cmd.maxSteps ? { maxSteps: cmd.maxSteps } : {}) },
       ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {}),
       ...(cmd.sandbox || cmd.sandboxNetwork ? { sandbox: { ...(cmd.sandbox ? { mode: cmd.sandbox } : {}), ...(cmd.sandboxNetwork ? { network: true } : {}) } } : {})
     });

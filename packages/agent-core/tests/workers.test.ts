@@ -165,9 +165,17 @@ describe("parallel workers", () => {
     expect(ended[0].result.summary).toBe("Report after 2 steps.");
   }, 20000);
 
+  it("offers workers only when the request asks for parallel work", async () => {
+    const model = new RoleModel([{ text: "Nothing to do." }], () => ({ text: "" }));
+    await run(model, { mode: "ASK", autonomy: "readonly", prompt: "Explain the login flow." });
+    const offered = (model.leadRequests[0].tools ?? []).map(t => t.name);
+    // Two definitions on every request a small model rarely uses well: offered when asked for.
+    expect(offered).not.toContain("delegate_subtask");
+  });
+
   it("offers implementation workers only where files may change", async () => {
     const model = new RoleModel([{ text: "Nothing to do." }], () => ({ text: "" }));
-    await run(model, { mode: "ASK", autonomy: "readonly" });
+    await run(model, { mode: "ASK", autonomy: "readonly", prompt: "Use workers in parallel to map the modules." });
     const offered = (model.leadRequests[0].tools ?? []).map(t => t.name);
     expect(offered).toContain("delegate_subtask");
     expect(offered).not.toContain("apply_worker_changes");

@@ -61,7 +61,10 @@ export class ServerProcessManager {
                 ...process.env,
                 PORT: String(this.resolvePort()),
                 COMU_RUNTIME_TOKEN: this.runtimeToken,
-                ELECTRON_RUN_AS_NODE: '1'
+                ELECTRON_RUN_AS_NODE: '1',
+                // Node's fetch ignores HTTPS_PROXY unless told; behind a corporate proxy every model
+                // request then failed with "fetch failed".
+                ...(hasProxy(process.env) ? { NODE_USE_ENV_PROXY: '1' } : {})
             };
 
             this.childProcess = child_process.spawn(process.execPath, [serverScript], {
@@ -121,4 +124,9 @@ export class ServerProcessManager {
             this.childProcess = undefined;
         }
     }
+}
+
+/** Whether the environment names an HTTP(S) proxy for outgoing requests. */
+export function hasProxy(env: NodeJS.ProcessEnv): boolean {
+    return ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some(name => !!env[name]);
 }
