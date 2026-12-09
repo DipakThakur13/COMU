@@ -23109,7 +23109,8 @@ var require_dist = __commonJS({
       const writable = unique([
         workspace,
         ...(request.extraWritable ?? []).filter(import_node_fs22.existsSync).map(real),
-        ...request.tmpDir ? [real(request.tmpDir)] : [],
+        // Seatbelt writes the task's temporary folder where it is; bubblewrap mounts it at /tmp instead.
+        ...request.tmpDir && availability.kind === "seatbelt" ? [real(request.tmpDir)] : [],
         ...CACHE_DIRS.map((d) => import_node_path22.default.join(home, d)).filter(import_node_fs22.existsSync).map(real)
       ]);
       const agent = process.env.SSH_AUTH_SOCK;
@@ -23159,9 +23160,10 @@ var require_dist = __commonJS({
         "/dev",
         "--proc",
         "/proc",
-        // ...a temporary folder of its own, gone when the command ends...
-        "--tmpfs",
-        "/tmp"
+        // ...a /tmp of its own: the task's private folder when it has one, so a file one command leaves
+        // there is still there for the next (a model tests a CLI that way), or else an empty one that
+        // goes with the command. Never the machine's /tmp, which holds other programs' sockets...
+        ...sandbox.tmpDir ? ["--bind", sandbox.tmpDir, "/tmp"] : ["--tmpfs", "/tmp"]
       ];
       for (const dir of sandbox.writable) if ((0, import_node_fs3.existsSync)(dir)) argv.push("--bind", dir, dir);
       for (const secret of sandbox.hidden) {
@@ -23378,7 +23380,7 @@ var require_dist3 = __commonJS({
       isInsideWorkspace: () => isInsideWorkspace,
       neverAborted: () => neverAborted,
       raceAbort: () => raceAbort,
-      resolveAndVerifyPath: () => resolveAndVerifyPath2,
+      resolveAndVerifyPath: () => resolveAndVerifyPath3,
       shellInvocation: () => shellInvocation,
       throwIfAborted: () => throwIfAborted
     });
@@ -23420,13 +23422,13 @@ var require_dist3 = __commonJS({
       const relative2 = path.relative(resolvedRoot, resolvedTarget);
       return relative2 !== "" && !relative2.startsWith("..") && !path.isAbsolute(relative2);
     }
-    function resolveAndVerifyPath2(requestPath, workspaceRoot) {
+    function resolveAndVerifyPath3(requestPath, workspaceRoot) {
       const root = path.resolve(workspaceRoot);
       const targetPath = path.normalize(
         path.isAbsolute(requestPath) ? path.resolve(requestPath) : path.resolve(root, requestPath)
       );
       if (!isInsideWorkspace(targetPath, root)) {
-        throw new import_shared2.PermissionError(`Access denied: Path ${requestPath} resolves outside workspace boundary`);
+        throw new import_shared2.PermissionError(`Access denied: Path ${requestPath} resolves outside workspace boundary. ${pathHint(requestPath, root)}`);
       }
       try {
         if (fs.existsSync(targetPath)) {
@@ -23441,6 +23443,20 @@ var require_dist3 = __commonJS({
         throw new import_shared2.PermissionError(`Failed to verify path security: ${e.message}`);
       }
       return targetPath;
+    }
+    function pathHint(requestPath, root) {
+      const parts = requestPath.split(/[/\\]+/).filter((part) => part && part !== "." && part !== "..");
+      for (let start = 0; start < parts.length; start++) {
+        const candidate = parts.slice(start).join("/");
+        if (/^[A-Za-z]:$/.test(parts[start])) continue;
+        try {
+          if (fs.existsSync(path.join(root, candidate))) {
+            return `Paths are relative to the workspace root (${root}). Did you mean ${candidate}?`;
+          }
+        } catch {
+        }
+      }
+      return `Paths are relative to the workspace root (${root}).`;
     }
     var import_shared3 = require_dist2();
     var ToolRegistry2 = class {
@@ -26018,43 +26034,14 @@ var require_dist5 = __commonJS({
       ListDirectoryTool: () => ListDirectoryTool2,
       ReadFileTool: () => ReadFileTool2,
       WriteFileTool: () => WriteFileTool2,
-      resolveAndVerifyPath: () => resolveAndVerifyPath2,
+      resolveAndVerifyPath: () => import_tool_core2.resolveAndVerifyPath,
       withoutLineNumbers: () => withoutLineNumbers
     });
     module2.exports = __toCommonJS(index_exports);
-    var path = __toESM2(require("path"));
-    var fs = __toESM2(require("fs"));
-    var import_shared = require_dist2();
-    function resolveAndVerifyPath2(requestPath, workspaceRoot) {
-      const root = path.resolve(workspaceRoot);
-      let targetPath = requestPath;
-      if (!path.isAbsolute(requestPath)) {
-        targetPath = path.resolve(root, requestPath);
-      } else {
-        targetPath = path.resolve(requestPath);
-      }
-      targetPath = path.normalize(targetPath);
-      const relative2 = path.relative(root, targetPath);
-      if (relative2.startsWith("..") || path.isAbsolute(relative2)) {
-        throw new import_shared.PermissionError(`Access denied: Path ${requestPath} resolves outside workspace boundary`);
-      }
-      try {
-        if (fs.existsSync(targetPath)) {
-          const realPath = fs.realpathSync(targetPath);
-          const realRoot = fs.realpathSync(root);
-          const realRelative = path.relative(realRoot, realPath);
-          if (realRelative.startsWith("..") || path.isAbsolute(realRelative)) {
-            throw new import_shared.PermissionError(`Access denied: Symlink resolves outside workspace boundary`);
-          }
-        }
-      } catch (e) {
-        throw new import_shared.PermissionError(`Failed to verify path security: ${e.message}`);
-      }
-      return targetPath;
-    }
     var import_tool_core2 = require_dist3();
-    var import_shared2 = require_dist2();
-    var fs2 = __toESM2(require("fs/promises"));
+    var import_tool_core22 = require_dist3();
+    var import_shared = require_dist2();
+    var fs = __toESM2(require("fs/promises"));
     var ReadFileTool2 = {
       name: "read_file",
       description: "Reads the contents of a file within the workspace, optionally bounded by 1-indexed startLine and endLine",
@@ -26069,17 +26056,17 @@ var require_dist5 = __commonJS({
         required: ["path"]
       },
       execute: async (args, context) => {
-        (0, import_tool_core2.throwIfAborted)(context.abortSignal, "read_file");
+        (0, import_tool_core22.throwIfAborted)(context.abortSignal, "read_file");
         try {
-          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
-          const stats = await fs2.stat(targetPath);
+          const targetPath = (0, import_tool_core2.resolveAndVerifyPath)(args.path, context.workspace.rootPath);
+          const stats = await fs.stat(targetPath);
           if (!stats.isFile()) {
-            throw new import_shared2.ToolError(`${args.path} is not a file`);
+            throw new import_shared.ToolError(`${args.path} is not a file`);
           }
           if (context.limits.maxBytes && stats.size > context.limits.maxBytes) {
-            throw new import_shared2.ToolError(`File exceeds maximum allowed size of ${context.limits.maxBytes} bytes`);
+            throw new import_shared.ToolError(`File exceeds maximum allowed size of ${context.limits.maxBytes} bytes`);
           }
-          const rawContent = await fs2.readFile(targetPath, "utf-8");
+          const rawContent = await fs.readFile(targetPath, "utf-8");
           const crypto3 = await import("crypto");
           const hash = crypto3.createHash("sha256").update(rawContent).digest("hex");
           const lines = rawContent.split(/\r?\n/);
@@ -26108,13 +26095,13 @@ var require_dist5 = __commonJS({
           };
         } catch (e) {
           if (e instanceof Error) throw e;
-          throw new import_shared2.ToolError(`Failed to read file: ${e}`);
+          throw new import_shared.ToolError(`Failed to read file: ${e}`);
         }
       }
     };
-    var import_tool_core22 = require_dist3();
-    var import_shared3 = require_dist2();
-    var fs3 = __toESM2(require("fs/promises"));
+    var import_tool_core3 = require_dist3();
+    var import_shared2 = require_dist2();
+    var fs2 = __toESM2(require("fs/promises"));
     var ListDirectoryTool2 = {
       name: "list_directory",
       description: "Lists the contents of a directory within the workspace",
@@ -26127,10 +26114,10 @@ var require_dist5 = __commonJS({
         required: ["path"]
       },
       execute: async (args, context) => {
-        (0, import_tool_core22.throwIfAborted)(context.abortSignal, "list_directory");
+        (0, import_tool_core3.throwIfAborted)(context.abortSignal, "list_directory");
         try {
-          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
-          const entries = await fs3.readdir(targetPath, { withFileTypes: true });
+          const targetPath = (0, import_tool_core2.resolveAndVerifyPath)(args.path, context.workspace.rootPath);
+          const entries = await fs2.readdir(targetPath, { withFileTypes: true });
           let results = entries.map((e) => ({
             name: e.name,
             isDirectory: e.isDirectory(),
@@ -26143,14 +26130,14 @@ var require_dist5 = __commonJS({
           return results;
         } catch (e) {
           if (e instanceof Error) throw e;
-          throw new import_shared3.ToolError(`Failed to list directory: ${e}`);
+          throw new import_shared2.ToolError(`Failed to list directory: ${e}`);
         }
       }
     };
-    var import_tool_core3 = require_dist3();
-    var import_shared4 = require_dist2();
-    var fs4 = __toESM2(require("fs/promises"));
-    var path2 = __toESM2(require("path"));
+    var import_tool_core4 = require_dist3();
+    var import_shared3 = require_dist2();
+    var fs3 = __toESM2(require("fs/promises"));
+    var path = __toESM2(require("path"));
     var GetWorkspaceTreeTool2 = {
       name: "get_workspace_tree",
       description: "Gets a visual tree representation of the workspace or a subdirectory",
@@ -26164,15 +26151,15 @@ var require_dist5 = __commonJS({
         }
       },
       execute: async (args, context) => {
-        (0, import_tool_core3.throwIfAborted)(context.abortSignal, "get_workspace_tree");
-        const rootPath = args.dir ? resolveAndVerifyPath2(args.dir, context.workspace.rootPath) : context.workspace.rootPath;
+        (0, import_tool_core4.throwIfAborted)(context.abortSignal, "get_workspace_tree");
+        const rootPath = args.dir ? (0, import_tool_core2.resolveAndVerifyPath)(args.dir, context.workspace.rootPath) : context.workspace.rootPath;
         const maxDepth = args.maxDepth ?? 3;
         const maxEntries = args.maxEntries ?? context.limits.maxResults ?? 1e3;
         let entriesCount = 0;
         let isTruncated = false;
         const ignoreList = /* @__PURE__ */ new Set([".git", "node_modules", "dist", "build", ".next", "out", "coverage"]);
         async function walk(currentPath, depth, prefix) {
-          (0, import_tool_core3.throwIfAborted)(context.abortSignal, "get_workspace_tree");
+          (0, import_tool_core4.throwIfAborted)(context.abortSignal, "get_workspace_tree");
           if (depth > maxDepth) return "";
           if (entriesCount >= maxEntries) {
             isTruncated = true;
@@ -26180,7 +26167,7 @@ var require_dist5 = __commonJS({
           }
           let entries;
           try {
-            entries = await fs4.readdir(currentPath, { withFileTypes: true });
+            entries = await fs3.readdir(currentPath, { withFileTypes: true });
           } catch (e) {
             return `${prefix}[Error reading dir]
 `;
@@ -26205,13 +26192,13 @@ var require_dist5 = __commonJS({
 `;
             if (entry.isDirectory()) {
               const newPrefix = prefix + (isLast ? "    " : "\u2502   ");
-              output += await walk(path2.join(currentPath, entry.name), depth + 1, newPrefix);
+              output += await walk(path.join(currentPath, entry.name), depth + 1, newPrefix);
             }
           }
           return output;
         }
         try {
-          let tree = path2.basename(rootPath) + "/\n";
+          let tree = path.basename(rootPath) + "/\n";
           tree += await walk(rootPath, 1, "");
           if (isTruncated) {
             tree += `
@@ -26220,15 +26207,24 @@ var require_dist5 = __commonJS({
           return { tree, truncated: isTruncated };
         } catch (e) {
           if (e instanceof Error) throw e;
-          throw new import_shared4.ToolError(`Failed to generate tree: ${e}`);
+          throw new import_shared3.ToolError(`Failed to generate tree: ${e}`);
         }
       }
     };
-    var import_tool_core4 = require_dist3();
+    var import_tool_core5 = require_dist3();
     var import_shared5 = require_dist2();
-    var fs5 = __toESM2(require("fs/promises"));
+    var fs4 = __toESM2(require("fs/promises"));
     var crypto = __toESM2(require("crypto"));
-    var path3 = __toESM2(require("path"));
+    var path2 = __toESM2(require("path"));
+    var import_shared4 = require_dist2();
+    var ELIDED_MARK = "[COMU: elided";
+    function refuseElisionNote(text, what) {
+      if (typeof text === "string" && text.includes(ELIDED_MARK)) {
+        throw new import_shared4.ToolError(
+          `${what} contains "${ELIDED_MARK} \u2026]", a note COMU put in your history in place of text it had already shown you. It is not file content. Write the actual text; read the file first if you need it.`
+        );
+      }
+    }
     var CreateFileTool2 = {
       name: "create_file",
       description: "Creates a new file. Fails if the file already exists.",
@@ -26242,17 +26238,18 @@ var require_dist5 = __commonJS({
         required: ["path", "content"]
       },
       execute: async (args, context) => {
-        (0, import_tool_core4.throwIfAborted)(context.abortSignal, "create_file");
+        (0, import_tool_core5.throwIfAborted)(context.abortSignal, "create_file");
+        refuseElisionNote(args.content, "content");
         try {
-          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
+          const targetPath = (0, import_tool_core2.resolveAndVerifyPath)(args.path, context.workspace.rootPath);
           try {
-            await fs5.access(targetPath);
+            await fs4.access(targetPath);
             throw new import_shared5.ToolError(`File already exists at ${args.path}. Use write_file to overwrite or edit_file to modify.`);
           } catch (e) {
             if (e instanceof import_shared5.ToolError) throw e;
           }
-          await fs5.mkdir(path3.dirname(targetPath), { recursive: true });
-          await fs5.writeFile(targetPath, args.content, "utf-8");
+          await fs4.mkdir(path2.dirname(targetPath), { recursive: true });
+          await fs4.writeFile(targetPath, args.content, "utf-8");
           const hash = crypto.createHash("sha256").update(args.content).digest("hex");
           return { success: true, hash };
         } catch (e) {
@@ -26275,12 +26272,13 @@ var require_dist5 = __commonJS({
         required: ["path", "content"]
       },
       execute: async (args, context) => {
-        (0, import_tool_core4.throwIfAborted)(context.abortSignal, "write_file");
+        (0, import_tool_core5.throwIfAborted)(context.abortSignal, "write_file");
+        refuseElisionNote(args.content, "content");
         try {
-          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
+          const targetPath = (0, import_tool_core2.resolveAndVerifyPath)(args.path, context.workspace.rootPath);
           if (args.expectedHash) {
             try {
-              const existingContent = await fs5.readFile(targetPath, "utf-8");
+              const existingContent = await fs4.readFile(targetPath, "utf-8");
               const existingHash = crypto.createHash("sha256").update(existingContent).digest("hex");
               if (existingHash !== args.expectedHash) {
                 throw new import_shared5.ToolError(`CONFLICT: The file at ${args.path} has been modified since it was last read. Expected hash: ${args.expectedHash}, Current hash: ${existingHash}`);
@@ -26293,8 +26291,8 @@ var require_dist5 = __commonJS({
               }
             }
           }
-          await fs5.mkdir(path3.dirname(targetPath), { recursive: true });
-          await fs5.writeFile(targetPath, args.content, "utf-8");
+          await fs4.mkdir(path2.dirname(targetPath), { recursive: true });
+          await fs4.writeFile(targetPath, args.content, "utf-8");
           const hash = crypto.createHash("sha256").update(args.content).digest("hex");
           return { success: true, hash };
         } catch (e) {
@@ -26303,9 +26301,9 @@ var require_dist5 = __commonJS({
         }
       }
     };
-    var import_tool_core5 = require_dist3();
+    var import_tool_core6 = require_dist3();
     var import_shared6 = require_dist2();
-    var fs6 = __toESM2(require("fs/promises"));
+    var fs5 = __toESM2(require("fs/promises"));
     var crypto2 = __toESM2(require("crypto"));
     var import_diff_engine3 = require_dist4();
     var EditFileTool2 = {
@@ -26333,12 +26331,12 @@ var require_dist5 = __commonJS({
         required: ["path", "edits"]
       },
       execute: async (args, context) => {
-        (0, import_tool_core5.throwIfAborted)(context.abortSignal, "edit_file");
+        (0, import_tool_core6.throwIfAborted)(context.abortSignal, "edit_file");
         try {
-          const targetPath = resolveAndVerifyPath2(args.path, context.workspace.rootPath);
+          const targetPath = (0, import_tool_core2.resolveAndVerifyPath)(args.path, context.workspace.rootPath);
           let content = "";
           try {
-            content = await fs6.readFile(targetPath, "utf-8");
+            content = await fs5.readFile(targetPath, "utf-8");
           } catch (e) {
             throw new import_shared6.ToolError(`Failed to read file for editing: ${e.message}`);
           }
@@ -26349,6 +26347,7 @@ var require_dist5 = __commonJS({
           const read = (0, import_diff_engine3.readEditArgs)(args);
           if (!read.ok) throw new import_shared6.ToolError(read.problem);
           const edits = read.edits;
+          for (const edit of edits) refuseElisionNote(edit.newText, "newText");
           const matchedBy = [];
           let replacements = 0;
           for (const [index, edit] of edits.entries()) {
@@ -26372,8 +26371,8 @@ var require_dist5 = __commonJS({
               throw e;
             }
           }
-          (0, import_tool_core5.throwIfAborted)(context.abortSignal, "edit_file");
-          await fs6.writeFile(targetPath, content, "utf-8");
+          (0, import_tool_core6.throwIfAborted)(context.abortSignal, "edit_file");
+          await fs5.writeFile(targetPath, content, "utf-8");
           const newHash = crypto2.createHash("sha256").update(content).digest("hex");
           return { success: true, hash: newHash, matchedBy, replacements };
         } catch (e) {
@@ -26416,12 +26415,16 @@ var require_dist6 = __commonJS({
     var index_exports = {};
     __export(index_exports, {
       ContextEngine: () => ContextEngine,
+      PROTECTED_TOOL_OUTPUT_TOKENS: () => PROTECTED_TOOL_OUTPUT_TOKENS,
+      WORKING_CONVERSATION_TOKENS: () => WORKING_CONVERSATION_TOKENS,
       WorkingSetManager: () => WorkingSetManager,
       compactMessages: () => compactMessages,
       conversationBudget: () => conversationBudget,
       estimateConversationTokens: () => estimateConversationTokens,
       estimateMessageTokens: () => estimateMessageTokens,
-      estimateTokens: () => estimateTokens
+      estimateTokens: () => estimateTokens,
+      pruneSuperseded: () => pruneSuperseded,
+      pruneToWorkingSize: () => pruneToWorkingSize
     });
     module2.exports = __toCommonJS(index_exports);
     var import_tool_core2 = require_dist3();
@@ -26631,6 +26634,7 @@ ${text.slice(text.length - tail)}`;
     }
     function compactMessages(input, options) {
       const keepRecent = Math.max(0, options.keepRecent ?? 6);
+      const reason = options.reason ?? "to fit the context window";
       const protectIndex = options.protectIndex ?? -1;
       const messages = input.map((m) => ({ ...m }));
       const tokensBefore = estimateConversationTokens(messages);
@@ -26664,7 +26668,7 @@ ${text.slice(text.length - tail)}`;
         const call = m.toolCallId ? calls.get(m.toolCallId) : void 0;
         replace(i, {
           ...m,
-          content: `${ELIDED_MARK} the result of ${describeCall(call)} (${text.length} characters) to fit the context window. Run the tool again if you need it.]`
+          content: `${ELIDED_MARK} the result of ${describeCall(call)} (${text.length} characters) ${reason}. Run the tool again if you need it.]`
         });
       }
       for (let i = 0; i < messages.length && total > options.budgetTokens; i++) {
@@ -26685,6 +26689,7 @@ ${text.slice(text.length - tail)}`;
         });
         if (changed) replace(i, { ...m, toolCalls });
       }
+      if (options.recoverableOnly) return result(total > options.budgetTokens);
       for (let i = 0; i < messages.length && total > options.budgetTokens; i++) {
         const m = messages[i];
         if (m.role !== "user" && m.role !== "assistant" || !mayShorten(i) || typeof m.content !== "string") continue;
@@ -26701,6 +26706,94 @@ ${text.slice(text.length - tail)}`;
         dropped += 2;
       }
       return result(total > options.budgetTokens);
+    }
+    var WORKING_CONVERSATION_TOKENS = 32e3;
+    var PROTECTED_TOOL_OUTPUT_TOKENS = 16e3;
+    function pruneToWorkingSize(messages, options = {}) {
+      const workingTokens = options.workingTokens ?? WORKING_CONVERSATION_TOKENS;
+      const protectTokens = options.protectTokens ?? PROTECTED_TOOL_OUTPUT_TOKENS;
+      let keepRecent = Math.min(messages.length, 6);
+      let toolTokens = 0;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i];
+        if (m.role === "tool") toolTokens += estimateMessageTokens(m);
+        if (toolTokens > protectTokens) break;
+        keepRecent = Math.max(keepRecent, messages.length - i);
+      }
+      return compactMessages(messages, {
+        budgetTokens: workingTokens,
+        protectIndex: options.protectIndex,
+        keepRecent,
+        recoverableOnly: true,
+        reason: "to keep each request small"
+      });
+    }
+    var RESTATED_BY_REPEATING = /* @__PURE__ */ new Set(["read_file", "list_directory", "find_files", "search_text", "list_symbols", "get_workspace_tree", "git_diff", "execute_command"]);
+    function pruneSuperseded(messages) {
+      const calls = /* @__PURE__ */ new Map();
+      for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, c);
+      const keyOf = (call) => `${call.name}\0${stableJson(call.arguments)}`;
+      const pathOf = (call) => call.arguments && typeof call.arguments === "object" && typeof call.arguments.path === "string" ? samePath(call.arguments.path) : void 0;
+      const wholeRead = (call) => call.name === "read_file" && call.arguments?.startLine == null && call.arguments?.endLine == null ? pathOf(call) : void 0;
+      const laterKeys = /* @__PURE__ */ new Set();
+      const laterWhole = /* @__PURE__ */ new Set();
+      const out = messages.slice();
+      let pruned = 0;
+      for (let i = out.length - 1; i >= 0; i--) {
+        const m = out[i];
+        if (m.role === "assistant" && m.toolCalls?.length) {
+          let changed = false;
+          const toolCalls = m.toolCalls.slice().reverse().map((call2) => {
+            const path2 = pathOf(call2);
+            if (path2 === void 0 || !WRITES.has(call2.name)) return call2;
+            const next = laterWhole.has(path2) ? withoutContent(call2) : call2;
+            if (next !== call2) changed = true;
+            if (call2.name !== "edit_file") laterWhole.add(path2);
+            return next;
+          }).reverse();
+          if (changed) {
+            out[i] = { ...m, toolCalls };
+            pruned++;
+          }
+          continue;
+        }
+        if (m.role !== "tool" || !m.toolCallId) continue;
+        const call = calls.get(m.toolCallId);
+        if (!call) continue;
+        const key = keyOf(call);
+        const path = call.name === "read_file" ? pathOf(call) : void 0;
+        const text = typeof m.content === "string" ? m.content : void 0;
+        const stale = RESTATED_BY_REPEATING.has(call.name) && laterKeys.has(key) || path !== void 0 && laterWhole.has(path);
+        if (stale && text !== void 0 && text.length >= 200 && !text.startsWith(ELIDED_MARK)) {
+          out[i] = { ...m, content: `${ELIDED_MARK} the result of ${describeCall(call)}: the same call was made again later, or the file was read or written whole since, and that is below.]` };
+          pruned++;
+        }
+        laterKeys.add(key);
+        const whole = wholeRead(call);
+        if (whole !== void 0) laterWhole.add(whole);
+      }
+      return { messages: out, pruned };
+    }
+    var WRITES = /* @__PURE__ */ new Set(["write_file", "create_file", "edit_file"]);
+    function withoutContent(call) {
+      const args = call.arguments;
+      if (call.name === "edit_file") {
+        if (!Array.isArray(args.edits) || JSON.stringify(args.edits).length < 400) return call;
+        const note = (text) => typeof text === "string" && text.length >= 200 && !text.startsWith(ELIDED_MARK) ? `${ELIDED_MARK} ${text.length} characters: the file was read or written whole since, below]` : text;
+        const edits = args.edits.map((e) => e && typeof e === "object" ? { ...e, oldText: note(e.oldText), newText: note(e.newText) } : e);
+        return { ...call, arguments: { ...args, edits } };
+      }
+      const content = args.content;
+      if (typeof content !== "string" || content.length < 400 || content.startsWith(ELIDED_MARK)) return call;
+      return { ...call, arguments: { ...args, content: `${ELIDED_MARK} ${content.length} characters: the file was read or written whole since, below]` } };
+    }
+    function samePath(path) {
+      return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^(\.\/)+/, "");
+    }
+    function stableJson(value) {
+      if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+      if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+      return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(",")}}`;
     }
   }
 });
@@ -28261,6 +28354,7 @@ var require_policy = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CommandPolicy = void 0;
+    var path_1 = require("path");
     var CommandPolicy = class _CommandPolicy {
       /**
        * `npx` is `npm exec`, which `npm` already allows; refusing the short form only cost turns.
@@ -28411,9 +28505,10 @@ var require_policy = __commonJS({
             return { decision: "DENY", category: "DESTRUCTIVE", reason: `Executable '${exe}' is categorized as destructive.` };
           }
           if (exe === "rm" || exe === "rmdir") {
-            const outside = args.find((a) => !a.startsWith("-") && (/^(\/|~|\$HOME|\$\{HOME\}|\.\.)/.test(a) || a === "*" || a === "." || a === "./"));
+            const outside = args.find((a) => !a.startsWith("-") && !_CommandPolicy.removable(a, options));
             if (outside) {
-              return { decision: "DENY", category: "DESTRUCTIVE", reason: `rm is allowed only on paths inside the workspace, given relative to it; '${outside}' is not one.` };
+              const where = options.privateTmp ? "inside the workspace or the task's own /tmp" : "inside the workspace";
+              return { decision: "DENY", category: "DESTRUCTIVE", reason: `rm is allowed only on paths ${where} (never the workspace itself); '${outside}' is not one.` };
             }
           }
           if (_CommandPolicy.NETWORK_EXECUTABLES.has(exe) && !options.outsideSandbox) {
@@ -28429,6 +28524,24 @@ var require_policy = __commonJS({
           }
         }
         return { decision: "ALLOW", category: "SAFE_DEVELOPMENT", reason: "Shell command within the task's confinement." };
+      }
+      /**
+       * Whether rm may be given this path: one relative to the workspace that stays in it, an absolute
+       * one inside it (models often write the full path they were shown), or, when the sandbox gives
+       * the task a /tmp of its own, a path in that. Never the workspace or /tmp themselves, a glob of
+       * either, the home folder, or a path that climbs out with `..`.
+       */
+      static removable(arg, options) {
+        if (/^(~|\$HOME|\$\{HOME\})/.test(arg) || arg === "*" || arg === "./*")
+          return false;
+        if (options.privateTmp && arg.startsWith("/tmp/"))
+          return path_1.posix.normalize(arg).startsWith("/tmp/");
+        if (!options.workspaceRoot) {
+          return !/^([/\\]|[A-Za-z]:)/.test(arg) && !arg.split(/[/\\]/).includes("..") && arg !== "." && arg !== "./";
+        }
+        const root = (0, path_1.resolve)(options.workspaceRoot);
+        const rel = (0, path_1.relative)(root, (0, path_1.resolve)(root, arg));
+        return rel !== "" && !rel.startsWith("..") && !(0, path_1.isAbsolute)(rel);
       }
       /** The simple commands in a shell line: words, split on operators outside quotes. Approximate by design. */
       static simpleCommands(line) {
@@ -28922,7 +29035,8 @@ var require_terminal_tool = __commonJS({
           throw new Error('INVALID_ARGUMENTS: give the command to run as `command`, e.g. { "command": "npm test" }.');
         }
         const plan = shellLine ? { ...(0, tool_core_1.shellInvocation)(shellLine), cwd: targetCwd, source: "AGENT" } : { executable: String(args.executable), args: Array.isArray(args.args) ? args.args.map(String) : [], cwd: targetCwd, source: "AGENT" };
-        const decision = shellLine ? this.policy.evaluateShell(shellLine, { outsideSandbox: args.outsideSandbox === true }) : this.policy.evaluate(plan);
+        const privateTmp = args.outsideSandbox !== true && context.sandbox?.kind === "bubblewrap";
+        const decision = shellLine ? this.policy.evaluateShell(shellLine, { outsideSandbox: args.outsideSandbox === true, workspaceRoot: rootPath, privateTmp }) : this.policy.evaluate(plan);
         if (decision.decision !== "ALLOW") {
           throw new Error(`COMMAND_DENIED: ${decision.reason} (Category: ${decision.category})`);
         }
@@ -33318,7 +33432,7 @@ var require_dist19 = __commonJS({
             "- Keep going until the task is completely done and checked. Do not stop at an analysis or a partial fix, and do not ask the user to confirm something you can find out with your tools.",
             "- First find your way: locate the relevant code and its tests, and read them, before you change anything. Never edit a file you have not read in this task.",
             "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
-            '- Use the names, file paths, signatures and exports exactly as the request states them ("export a class X" means a named export X); other code and tests will rely on them as written. Write your own tests against that same interface.',
+            '- Use the names, file paths, signatures and exports exactly as the request states them ("export a class X" means a named export X; an argument written `{ maxLength }` is an options object, called f(x, { maxLength: 10 }), not a bare number); other code and tests will rely on them as written. Write your own tests against that same interface.',
             canRun ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it." : "- Then re-read what you changed and make sure it does what was asked.",
             "- Keep what already works working: when you change existing code, check that its existing behaviour is unchanged unless the task asks to change it" + (canRun ? ", by running it if nothing tests it." : "."),
             "- Before you finish, go through the task's requirements one by one, including every example and edge case it names, and make sure your change meets each" + (canRun ? "; test the ones you can." : "."),
@@ -35436,9 +35550,10 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       lines.push(
         "",
         "Check, one at a time:",
-        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? Are the names, file paths, function signatures and exports exactly as the request gives them ("exports a class X" is a named export X), since other code will use them as written?',
+        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? For each one, name the code that makes it hold, in your diff or in code you left as it was (follow the calls you rely on into the functions they reach): if you cannot point to it, it is not met. Are the names, file paths, function signatures, argument shapes and exports exactly as the request gives them ("exports a class X" is a named export X; an argument written `{ maxLength }` is an options object), since other code will use them as written? Call your code the way the request describes it, and check it works called that way.',
         "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
-        "3. Leftovers: debugging output, scratch files, commented-out code, the old form still used somewhere after a rename or a changed signature.",
+        "3. Leftovers: debugging output, scratch files and folders your commands created (git status lists them), commented-out code, the old form still used somewhere after a rename or a changed signature.",
+        "4. Anything a command showed you that you did not expect (a file that was gone, a count of 0, output in another order): find out why before you call the work done; it is often the bug.",
         "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."
       );
       return lines.join("\n");
@@ -35893,6 +36008,25 @@ ${memoryContext}` : ctx.userPrompt;
             this.requestManager = new import_model_core3.ModelRequestManager(this.model, ctx.onEvent, {
               modelRequestTimeoutMs: ctx.limits.modelRequestTimeoutMs
             });
+          }
+          const superseded = (0, import_context_engine.pruneSuperseded)(messages);
+          if (superseded.pruned > 0) messages.splice(0, messages.length, ...superseded.messages);
+          if (ctx.limits.workingContextTokens !== 0) {
+            const working = (0, import_context_engine.pruneToWorkingSize)(messages, { protectIndex: requestIndex, workingTokens: ctx.limits.workingContextTokens });
+            if (working.compacted) {
+              messages.splice(0, messages.length, ...working.messages);
+              ctx.onEvent({
+                type: "context.compacted",
+                eventId: (0, import_protocol3.newEventId)("ctx"),
+                taskId: ctx.taskId,
+                timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+                tokensBefore: working.tokensBefore,
+                tokensAfter: working.tokensAfter,
+                budgetTokens: ctx.limits.workingContextTokens ?? import_context_engine.WORKING_CONVERSATION_TOKENS,
+                elided: working.elided,
+                reason: "working"
+              });
+            }
           }
           const contextWindow = this.model.getCapabilities?.().maxContextTokens;
           if (contextWindow && contextWindow > 0) {
@@ -73324,13 +73458,11 @@ async function confinementFor(workspaceRoot, mode, network, hide) {
   if (!availability.available) {
     return { confinement: mode === "required" ? { kind: "refuse", reason: availability.reason } : { kind: "none", reason: availability.reason }, cleanup: none };
   }
-  const tmpDir = availability.kind === "seatbelt" ? (0, import_fs.mkdtempSync)((0, import_path.join)((0, import_os.tmpdir)(), "comu-task-")) : void 0;
+  const tmpDir = (0, import_fs.mkdtempSync)((0, import_path.join)((0, import_os.tmpdir)(), "comu-task-"));
   const [dataDir, ...extraHidden] = hide;
   return {
-    confinement: (0, import_sandbox.buildConfinement)(availability, { workspaceRoot, network, dataDir, extraHidden, ...tmpDir ? { tmpDir } : {} }),
-    cleanup: () => {
-      if (tmpDir) (0, import_fs.rmSync)(tmpDir, { recursive: true, force: true });
-    }
+    confinement: (0, import_sandbox.buildConfinement)(availability, { workspaceRoot, network, dataDir, extraHidden, tmpDir }),
+    cleanup: () => (0, import_fs.rmSync)(tmpDir, { recursive: true, force: true })
   };
 }
 var DEFAULT_REPO_MAP_TOKENS = 2048;
