@@ -264,7 +264,87 @@ export function interfaceFindings(request: string, files: ReadonlyArray<{ path: 
         `${path} exports \`${name}\` only as its default, but the request names \`${name}\`, so other code will import it by name: \`import { ${name} } from "./${path.replace(/^\.\//, "")}"\`, which gets undefined from a default export. Export it by name (\`export class ${name}\` / \`export function ${name}\`); keep \`export default ${name}\` as well if you like, and import it by name in your own tests.`
       );
     }
+    findings.push(...optionsFindings(request, path, content));
   }
   return findings;
+}
+
+/**
+ * A request that writes an argument as an options object, `{ maxLength }` or `new X({ max, ttlMs })`,
+ * against a function it names that takes one of those keys as a plain parameter. js-slugify failed in
+ * every run of every agent on `slugify(title, maxLength)` for "an optional second argument
+ * `{ maxLength }`": the caller's object arrives as maxLength, and the model's own tests passed a bare
+ * number, so they passed.
+ */
+function optionsFindings(request: string, path: string, content: string): string[] {
+  const keys = new Set<string>();
+  for (const span of request.match(/`[^`]*`/g) ?? []) {
+    for (const m of span.matchAll(/\{\s*([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*\}/g)) {
+      for (const key of m[1].split(",")) keys.add(key.trim());
+    }
+  }
+  if (keys.size === 0) return [];
+  const mentioned = (name: string) => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, "\\$")}([^\\w$]|$)`).test(request);
+  const constructed = new Set(Array.from(request.matchAll(/new\s+([A-Za-z_$][\w$]*)\s*\(/g), m => m[1]));
+  const findings: string[] = [];
+  const seen = new Set<string>();
+  // function f(…), const f = (…) =>, const f = function (…), and methods f(…) { (constructor included).
+  const heads = /(?:function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*)?\(|^[ \t]*(?:static\s+|async\s+)*([A-Za-z_$][\w$]*)\s*\()/gm;
+  for (const m of content.matchAll(heads)) {
+    const name = m[1] ?? m[2] ?? m[3];
+    if (!name || ["if", "for", "while", "switch", "catch", "return"].includes(name)) continue;
+    const owner = name === "constructor" ? classAround(content, m.index ?? 0) : undefined;
+    if (name === "constructor" ? !(owner && constructed.has(owner)) : !mentioned(name)) continue;
+    const params = paramsAt(content, (m.index ?? 0) + m[0].length);
+    if (params === undefined) continue;
+    for (const param of splitTopLevel(params)) {
+      const bare = /^\s*(?:\.\.\.)?([A-Za-z_$][\w$]*)\s*\??\s*(?::[^=]*)?(?:=.*)?$/s.exec(param);
+      if (!bare || !keys.has(bare[1])) continue;
+      const shown = name === "constructor" ? `new ${owner}(…)` : `${name}(…)`;
+      const key = `${path}:${shown}:${bare[1]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push(
+        `${path}: ${shown} takes \`${bare[1]}\` as a plain parameter, but the request writes it inside an options object (\`{ ${bare[1]} }\`), so callers pass an object: \`${name === "constructor" ? `new ${owner}` : name}(…, { ${bare[1]}: … })\`, and \`${bare[1]}\` would be that whole object. Take the object and read the key from it (e.g. \`{ ${bare[1]} } = {}\` in the parameter list), and call it that way in your tests.`
+      );
+    }
+  }
+  return findings;
+}
+
+/** The text between the parenthesis just opened at `from` and the one that closes it. */
+function paramsAt(content: string, from: number): string | undefined {
+  let depth = 1;
+  for (let i = from; i < content.length && i < from + 2000; i++) {
+    const c = content[i];
+    if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return content.slice(from, i);
+  }
+  return undefined;
+}
+
+/** Splits a parameter list on its top-level commas. */
+function splitTopLevel(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) {
+      out.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (list.slice(start).trim()) out.push(list.slice(start));
+  return out;
+}
+
+/** The name of the class whose body contains `index`, by the nearest `class X` before it. */
+function classAround(content: string, index: number): string | undefined {
+  const before = content.slice(0, index);
+  const all = Array.from(before.matchAll(/class\s+([A-Za-z_$][\w$]*)/g));
+  return all.length > 0 ? all[all.length - 1][1] : undefined;
 }
 

@@ -158,3 +158,32 @@ describe("interface findings in the review", () => {
     expect(text).toMatch(/COMU checked the change against the request and found:\n- src\/lru\.js exports `LRUCache` only as its default\nFix these first\./);
   });
 });
+
+describe("options-object findings in the review", () => {
+  const slug = "Make `slugify` (src/text.js) better: an optional second argument `{ maxLength }` cuts the slug.";
+
+  it("names a plain parameter the request gives inside an options object", () => {
+    const findings = interfaceFindings(slug, [{ path: "src/text.js", content: "export function slugify(title, maxLength) {\n  return title;\n}\n" }]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatch(/src\/text\.js: slugify\(…\) takes `maxLength` as a plain parameter/);
+    expect(findings[0]).toMatch(/slugify\(…, \{ maxLength: … \}\)/);
+    // Arrow functions and TypeScript annotations too.
+    expect(interfaceFindings(slug, [{ path: "src/text.ts", content: "export const slugify = (title: string, maxLength?: number) => title;\n" }])).toHaveLength(1);
+  });
+
+  it("checks a constructor the request calls with new", () => {
+    const lru = "Implement `src/lru.js` exporting a class `LRUCache`: `new LRUCache({ max, ttlMs, now })`; `set(key, value, { ttlMs } = {})`.";
+    const content = "export class LRUCache {\n  constructor(max, ttlMs, now = Date.now) {}\n  set(key, value, { ttlMs } = {}) { return this; }\n}\n";
+    const findings = interfaceFindings(lru, [{ path: "src/lru.js", content }]);
+    expect(findings.map(f => f.match(/takes `(\w+)`/)?.[1])).toEqual(["max", "ttlMs", "now"]);
+    expect(findings[0]).toMatch(/new LRUCache\(…\) takes `max`/);
+  });
+
+  it("is quiet for an options object taken as one, and for helpers the request does not name", () => {
+    const quiet = (content: string) => expect(interfaceFindings(slug, [{ path: "src/text.js", content }])).toEqual([]);
+    quiet("export function slugify(title, { maxLength } = {}) {}\n");
+    quiet("export function slugify(title, options = {}) { const { maxLength } = options; }\n");
+    quiet("function cut(slug, maxLength) {}\nexport function slugify(title, { maxLength } = {}) { return cut(title, maxLength); }\n");
+    expect(interfaceFindings("Add a `slugify(title, maxLength)` function.", [{ path: "src/text.js", content: "export function slugify(title, maxLength) {}\n" }])).toEqual([]);
+  });
+});
