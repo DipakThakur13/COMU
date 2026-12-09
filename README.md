@@ -476,7 +476,7 @@ pnpm vitest run
 # Run it from a normal terminal, not from an extension host's shell.
 pnpm test
 
-# The panel's visual baselines: 189 screenshots, zero changed pixels allowed. Baselines are per
+# The panel's visual baselines: 198 screenshots, zero changed pixels allowed. Baselines are per
 # platform and only Linux ones are committed; on another platform, create them first with
 # `pnpm --filter @comu/webview test:visual:update`.
 pnpm --filter @comu/webview test:visual

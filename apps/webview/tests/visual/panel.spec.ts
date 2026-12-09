@@ -27,6 +27,7 @@ const FIXTURES = [
   "settings-workspace",
   "long",
   "thread",
+  "history",
   "drawer-overview",
   "drawer-verification",
   "drawer-workers",
@@ -44,8 +45,9 @@ const DRAWER: Partial<Record<(typeof FIXTURES)[number], string>> = {
   "drawer-memory": "memory"
 };
 
-/** The Changes fixture is only meaningful with that surface selected. */
-const SURFACE: Partial<Record<(typeof FIXTURES)[number], string>> = { changes: "changes" };
+/** The Changes fixture is only meaningful with that surface selected; History is a finished one, listed. */
+const SURFACE: Partial<Record<(typeof FIXTURES)[number], string>> = { changes: "changes", history: "history" };
+const BASE: Partial<Record<(typeof FIXTURES)[number], string>> = { history: "completed" };
 
 /**
  * Settings is a full-panel view rather than an event fixture: its home, a page of rows, the page
@@ -78,7 +80,7 @@ async function openPanel(page: Page, fixture: string, theme: string, width: numb
   const settingsPage = SETTINGS[fixture as (typeof FIXTURES)[number]];
   const settings = settingsPage === undefined ? "" : `&settings=1${settingsPage}`;
   const drawer = DRAWER[fixture as (typeof FIXTURES)[number]];
-  const fixtureId = settingsPage !== undefined ? "idle" : drawer ? "drawer" : fixture;
+  const fixtureId = settingsPage !== undefined ? "idle" : drawer ? "drawer" : (BASE[fixture as (typeof FIXTURES)[number]] ?? fixture);
   await page.goto(`/?fixture=${fixtureId}&theme=${theme}&width=${width}&speed=${speed}${surface ? `&surface=${surface}` : ""}${drawer ? `&drawer=${drawer}` : ""}${settings}`);
   await page.waitForSelector("body[data-comu-harness-settled='1']");
   await page.waitForFunction(() => document.fonts.status === "loaded");
