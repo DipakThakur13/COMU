@@ -115,6 +115,7 @@ describe("the review message", () => {
     expect(text).toContain("<request>\nAdd a --dry-run flag\n</request>");
     expect(text).toContain("+console.log(p)");
     expect(text).toMatch(/Everything the request did not ask to change: is it still exactly as before/);
+    expect(text).toMatch(/names, file paths, function signatures and exports exactly as the request gives them/);
     expect(text).toMatch(/reply with your final report .* and no tool calls/);
   });
 

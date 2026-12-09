@@ -147,6 +147,11 @@ describe("the working instructions for small models", () => {
     expect(prompt).toMatch(/go through the task's requirements one by one, including every example and edge case/);
   });
 
+  it("asks for the request's names and exports exactly (js-lru exported a default instead of a named class)", () => {
+    const prompt = buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file", "execute_command"], expectedMutation: true });
+    expect(prompt).toMatch(/names, file paths, signatures and exports exactly as the request states them/);
+  });
+
   it("asks for a search for the old form after a change across files (py-rename missed a test name)", () => {
     const prompt = buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file", "execute_command"], expectedMutation: true });
     expect(prompt).toMatch(/search the whole workspace for the old form, in code, tests and docs/);

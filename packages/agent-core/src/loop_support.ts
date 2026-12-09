@@ -156,7 +156,7 @@ export function reviewMessage(request: string, diffs: ReadonlyArray<{ path: stri
   lines.push(
     "",
     "Check, one at a time:",
-    "1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately?",
+    "1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? Are the names, file paths, function signatures and exports exactly as the request gives them (\"exports a class X\" is a named export X), since other code will use them as written?",
     "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
     "3. Leftovers: debugging output, scratch files, commented-out code, the old form still used somewhere after a rename or a changed signature.",
     "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."

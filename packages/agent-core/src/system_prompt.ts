@@ -162,6 +162,7 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
         "- Keep going until the task is completely done and checked. Do not stop at an analysis or a partial fix, and do not ask the user to confirm something you can find out with your tools.",
         "- First find your way: locate the relevant code and its tests, and read them, before you change anything. Never edit a file you have not read in this task.",
         "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
+        "- Use the names, file paths, signatures and exports exactly as the request states them (\"export a class X\" means a named export X); other code and tests will rely on them as written. Write your own tests against that same interface.",
         canRun
           ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it."
           : "- Then re-read what you changed and make sure it does what was asked.",
