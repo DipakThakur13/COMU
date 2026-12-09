@@ -4,10 +4,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SETTING_KEYS, SETTING_SPECS, isSettingKey, settingValueProblem } from "../src/settings.js";
 
+type Declared = Record<string, { type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number }>;
 const manifest = JSON.parse(
   readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/vscode-extension/package.json"), "utf8")
-) as { contributes: { configuration: { properties: Record<string, { type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number }> } } };
-const declared = manifest.contributes.configuration.properties;
+) as { contributes: { configuration: { properties: Declared } | Array<{ properties: Declared }> } };
+// One section or several (VS Code shows each section as a level of COMU's settings): all of them.
+const sections = [manifest.contributes.configuration].flat();
+const declared: Declared = Object.assign({}, ...sections.map(section => section.properties));
 
 describe("settings table", () => {
   it("covers exactly the settings the extension declares", () => {
