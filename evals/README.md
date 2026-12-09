@@ -78,13 +78,14 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round6-reference` | reference | The bar a third time | 11 / 13 | 1.7M² |
 | `round7-comu` | COMU | The review names default-only exports and options objects taken as plain parameters, and compares old with new for "same results" requests | 9 / 13 | 2.8M |
 | `round8-comu` | COMU | A test run that finds no tests no longer reads as a failure; rename leftovers searched for; speed requests timed; temperature 0.6 | **12 / 13** | 3.8M |
+| `round9-comu` | COMU | Findings about a file said when it is written, not only in the review | 10 / 13 | 3.4M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
 
 The reference loop scored 10, then 7, then 11 on the same tasks: provider throttling and the
 model's own variance move a single run by several tasks. Round 8 is the best run by either agent,
-12 of 13; over each agent's three most recent runs COMU passed 31 of 39 and the reference 28 of 39.
+12 of 13; over each agent's three most recent runs COMU passed 31 of 39 (9, 12 and 10) and the reference 28 of 39.
 The reference has not passed `py-perf` in any run. Until round 8, COMU read pytest's "no tests ran"
 (the task's project has none) as a failed suite, so the review that compares old results with new
 never came; in round 8 it did, and the model compared the two from `git show HEAD:dedupe.py`.
