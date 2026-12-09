@@ -45,6 +45,30 @@ replies with its final report.
 - The diff is capped at 16,000 characters. Files that do not fit are named, for the model to read.
 - A host can turn it off with `review: false` on the task's context. It is on by default.
 
+### Findings COMU can see for itself
+
+Guidance alone did not stop two mistakes on the benchmark. In both, the model chose the interface in
+its first edit and its own tests used the same wrong interface, so they passed:
+
+- `js-lru`: `export default class LRUCache` for "a module exporting a class `LRUCache`". Three of five
+  runs.
+- `js-slugify`: `slugify(title, maxLength)` for "an optional second argument `{ maxLength }`".
+
+So the review message also carries findings that COMU works out from the request and the changed
+files without running anything (`interfaceFindings`):
+
+- a class or function the request names that a JavaScript or TypeScript file exports only as its
+  default (quiet when the request asks for a default export);
+- a parameter of a function the request names (or of the constructor of a class it calls with `new`)
+  that the request writes inside an options object, taken as a plain parameter.
+
+Each finding names the file, the call or import that will break, and the fix. Each check is narrow
+on purpose: a finding that is wrong costs the model a turn spent defending correct code.
+
+The review also asks the model to name, for each requirement, the code that makes it hold, followed
+into the functions it calls. In round 5, `js-cli-flag`'s `--dry-run` printed the right lines while
+`cleanup()` still deleted the files.
+
 ## Consequences
 
 - A task that changes files costs one more model call, plus whatever the review fixes. On a small
@@ -55,6 +79,6 @@ replies with its final report.
 
 ## See also
 
-- `packages/agent-core/src/loop_support.ts`: `reviewMessage`
+- `packages/agent-core/src/loop_support.ts`: `reviewMessage`, `interfaceFindings`
 - `packages/agent-core/src/orchestrator.ts`: the stop branch of the loop
 - [0024](0024-the-agent-loop-is-the-models.md): the loop this sits in
