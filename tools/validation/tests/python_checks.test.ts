@@ -69,3 +69,26 @@ describe("the test command for a Python project", () => {
     expect(plan?.executable).toBe("pytest");
   });
 });
+
+describe("a test run that found no tests", () => {
+  it("is told apart from a failed one", async () => {
+    const { foundNoTests } = await import("../src/validation_tools");
+    // py-perf: a project with no tests, pytest exit 5. Handed back as a failed suite, three runs
+    // spent their repair rounds looking for tests that do not exist.
+    expect(foundNoTests(5, "\nno tests ran in 0.00s\n")).toBe(true);
+    expect(foundNoTests(5, "collected 0 items\n")).toBe(true);
+    expect(foundNoTests(5, "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nNO TESTS RAN\n")).toBe(true);
+    expect(foundNoTests(1, "No tests found, exiting with code 1\n")).toBe(true);
+    expect(foundNoTests(1, "No test files found, exiting with code 1\n")).toBe(true);
+    expect(foundNoTests(1, "# tests 0\n# suites 0\n# pass 0\n# fail 0\n")).toBe(true);
+  });
+
+  it("is not said of a run with failures", async () => {
+    const { foundNoTests } = await import("../src/validation_tools");
+    expect(foundNoTests(1, "1 failed, 3 passed in 0.12s")).toBe(false);
+    expect(foundNoTests(1, "# tests 7\n# pass 6\n# fail 1\n")).toBe(false);
+    expect(foundNoTests(1, "FAILED (failures=2)\nRan 3 tests in 0.4s")).toBe(false);
+    expect(foundNoTests(2, "ERROR collecting test_x.py\n1 error in 0.1s")).toBe(false);
+    expect(foundNoTests(5, "something else entirely")).toBe(false);
+  });
+});

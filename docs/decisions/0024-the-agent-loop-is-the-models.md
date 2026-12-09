@@ -65,7 +65,10 @@ around it rather than in front of it:
   place a request, COMU acts, within the autonomy setting, instead of asking. A message that points
   at nothing ("take a look at this") is still asked about.
 - **Python is checked with what the machine has**: pytest when installed, `python -m unittest`
-  otherwise; plain packages and test folders are recognised.
+  otherwise; plain packages and test folders are recognised. A test run that finds no tests
+  (pytest's exit code 5, "NO TESTS RAN", "No tests found", `# tests 0`) could not run; it is not a
+  failure. Handed back as one, `py-perf` spent its repair rounds, in three runs, looking for tests
+  the project does not have, and the review never came.
 - **`comu run` has the panel's budget**: 100 steps, 30 minutes.
 
 ## Consequences

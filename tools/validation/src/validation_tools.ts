@@ -75,6 +75,22 @@ class BaseValidationTool implements AgentTool<any, ValidationResult> {
     else if (sanitized.timedOut) status = "TIMEOUT";
     else if (sanitized.exitCode !== 0) status = "FAIL";
 
+    // A test runner that found no tests ran nothing: that is a check that could not run, not a
+    // failed one. Pytest exits 5 for it; handed back as a failure, the model spent its repair
+    // rounds trying to make tests appear in a project that has none (py-perf, three runs).
+    if (status === "FAIL" && this.target === "test" && foundNoTests(sanitized.exitCode, `${sanitized.stdout}\n${sanitized.stderr}`)) {
+      return {
+        validatorId: this.name,
+        name: this.target,
+        status: "UNAVAILABLE",
+        exitCode: sanitized.exitCode,
+        stdout: sanitized.stdout,
+        stderr: "The test command ran but found no tests in this project.",
+        durationMs: sanitized.durationMs,
+        outputTruncated: false
+      };
+    }
+
     return {
       validatorId: this.name,
       name: this.target,
@@ -99,6 +115,17 @@ class BaseValidationTool implements AgentTool<any, ValidationResult> {
       outputTruncated
     };
   }
+}
+
+/**
+ * Whether a test command's failure was finding no tests at all: pytest's exit code 5, unittest's
+ * "NO TESTS RAN", Jest's "No tests found", Vitest's "No test files found", and node --test's zero
+ * count. A run that found tests and failed some is never this.
+ */
+export function foundNoTests(exitCode: number | null, output: string): boolean {
+  if (/^\s*#\s*fail\s+[1-9]/m.test(output) || /\b[1-9]\d*\s+(failed|errors?)\b/i.test(output)) return false;
+  if (exitCode === 5 && /\bno tests ran\b|\bcollected 0 items\b/i.test(output)) return true;
+  return /\bNO TESTS RAN\b|^Ran 0 tests\b|\bNo tests found\b|\bNo test files found\b|^\s*#\s*tests\s+0\s*$/m.test(output);
 }
 
 export class RunTestsTool extends BaseValidationTool {

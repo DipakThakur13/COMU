@@ -61,7 +61,10 @@ export class VerificationEngine {
             validatorId: rule.validatorId,
             startTime: checkStart,
             completionTime: new Date().toISOString(),
-            details: `Could not run: no ${rule.name.toLowerCase()} command is configured for this project.`
+            details:
+              typeof result.stderr === "string" && result.stderr.trim()
+                ? `Could not run: ${result.stderr.trim()}`
+                : `Could not run: no ${rule.name.toLowerCase()} command is configured for this project.`
           });
           continue;
         }
