@@ -28,7 +28,9 @@ with the system); both start in milliseconds and run the project's real toolchai
 
 - Every command a task runs, the model's and the project's checks (workers' included), runs in the
   task's sandbox: the whole file system readable, writable only at the workspace, a private
-  temporary folder and existing build caches; credentials and agent and container sockets hidden; no
+  temporary folder (the task's own, kept across its commands as `/tmp` and removed when the task
+  ends: a file one command leaves there is there for the next, as it would be unconfined) and
+  existing build caches; credentials and agent and container sockets hidden; no
   network unless the task allows it, loopback kept; its own PID, IPC and UTS namespaces.
 - A failure the sandbox explains (read-only file system, no network) comes back with a note saying
   so. The way out is `outsideSandbox: true` on `execute_command`, which the approval gate always puts
