@@ -178,7 +178,7 @@ function extraChecks(request: string): string[] {
   const checks: string[] = [];
   if (asksForSameResults(request)) {
     checks.push(
-      "The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, \"1\"). Every result must be identical, order included. Then delete the scratch copy."
+      "The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, \"1\"). Every result must be identical, order included. For a command-line program, run the original copy and the new code with the same arguments and files, leaving out any option the request adds, and compare their output line for line. Then delete the scratch copy."
     );
   }
   if (asksForSpeed(request)) {
@@ -260,7 +260,7 @@ export const PLAN_WITHDRAWN_NOTE =
  * against new on inputs the tests never had would have shown it.
  */
 export function asksForSameResults(request: string): boolean {
-  return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without)\b/i.test(request);
+  return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be|is|are) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without|(keep|leave) \S+( \S+)? (working|behaving) (as|the way) (it|they) (does|do) now)\b/i.test(request);
 }
 
 /**

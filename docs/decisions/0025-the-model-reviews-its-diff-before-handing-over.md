@@ -84,8 +84,12 @@ on purpose: a finding that is wrong costs the model a turn spent defending corre
 
 Some requests get a check of their own, numbered after the four every review has:
 
-- "without changing results", "same output" and the like: compare the old code (from git) with the
-  new on many generated inputs, order and values that compare equal across types included;
+- "without changing results", "same output", "behaviour is unchanged", "keep X working as it does
+  now" and the like: compare the old code (from git) with the new on many generated inputs, order
+  and values that compare equal across types included, and for a command-line program run both
+  with the same arguments, without any option the request adds, and compare their output line by
+  line. In rounds 11 and 12, `js-cli-flag`'s normal run lost its `deleted ` prefix, or doubled
+  `would delete`, and nothing compared it with the original;
 - "too slow", "faster", "linear time" and the like: time the new code at the size the request names
   and at twice that size. Linear code takes about twice as long.
 

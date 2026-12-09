@@ -195,6 +195,9 @@ describe("a request for the same results", () => {
     expect(asksForSameResults("Speed it up; the output must stay the same.")).toBe(true);
     expect(asksForSameResults("Clean this up, behaviour should remain unchanged.")).toBe(true);
     expect(asksForSameResults("Add a --dry-run flag.")).toBe(false);
+    // Rounds 11 and 12's js-cli-flag: the normal run lost its `deleted ` prefix, and nothing compared it with the original.
+    expect(asksForSameResults("Add a `--dry-run` option. Without the flag, behaviour is unchanged.")).toBe(true);
+    expect(asksForSameResults("Keep `excerpt` working as it does now, and add tests.")).toBe(true);
     expect(asksForSameResults("Fix the bug where results are wrong.")).toBe(false);
     const text = reviewMessage(perf, [{ path: "dedupe.py", diff: "-a\n+b" }]);
     expect(text).toMatch(/5\. The request asks for the same results as before/);
