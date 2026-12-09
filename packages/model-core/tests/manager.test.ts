@@ -342,7 +342,7 @@ describe("ModelRequestManager", () => {
     expect(calls).toBe(2);
   });
 
-  it("waits out a rate limit: six attempts, as long as the provider asks", async () => {
+  it("waits out a rate limit, as long as the provider asks", async () => {
     let calls = 0;
     const started = Date.now();
     const provider = createMockProvider(async () => {
@@ -359,7 +359,7 @@ describe("ModelRequestManager", () => {
     expect(events.filter(e => e.type === "model_request.retrying").map((e: any) => Math.round(e.delayMs / 10))).toEqual([2, 2, 2, 2, 2]);
   });
 
-  it("gives up on a rate limit after six attempts", async () => {
+  it("gives up on a rate limit after ten attempts", async () => {
     let calls = 0;
     const provider = createMockProvider(async () => {
       calls++;
@@ -367,7 +367,33 @@ describe("ModelRequestManager", () => {
     });
     const manager = new ModelRequestManager(provider, onEvent, { maxAttempts: 3, modelRequestTimeoutMs: 5000 });
     await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow(ProviderRateLimitError);
-    expect(calls).toBe(6);
+    expect(calls).toBe(10);
+  });
+
+  it("stops waiting on a rate limit once the time budget is spent, whatever the count", async () => {
+    // Without a Retry-After the schedule is 2s, 4s, 8s, 16s, then 30s: the 150s budget ends it
+    // before the tenth attempt. Simulated time, so the test does not wait.
+    let calls = 0;
+    const provider = createMockProvider(async () => {
+      calls++;
+      throw new ProviderRateLimitError("Too Many Requests");
+    });
+    const manager = new ModelRequestManager(provider, onEvent, { maxAttempts: 3, modelRequestTimeoutMs: 5000 });
+    const slept: number[] = [];
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    (manager as any).sleep = async (ms: number) => {
+      slept.push(ms);
+      now += ms;
+    };
+    try {
+      await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow(ProviderRateLimitError);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(calls).toBeLessThan(10);
+    expect(slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(150_000);
+    expect(slept.reduce((a, b) => a + b, 0)).toBeGreaterThan(100_000);
   });
 
   // TEST R16 — Provider health does not equal task state

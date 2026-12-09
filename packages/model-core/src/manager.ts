@@ -39,8 +39,12 @@ export interface RequestManagerConfig {
   pricePerMillionTokens?: { input: number; output: number };
 }
 
-/** Attempts a 429 earns, and how it backs off: the provider's Retry-After, else 2s doubling to 30s. */
-export const RATE_LIMIT_ATTEMPTS = 6;
+/**
+ * Attempts a 429 earns, and how it backs off: the provider's Retry-After, else 2s doubling to 30s.
+ * In practice the time budget below is the stop, not the count: six attempts gave up after under a
+ * minute, while a free tier that counts requests per minute was still inside the same window.
+ */
+export const RATE_LIMIT_ATTEMPTS = 10;
 const RATE_LIMIT_BASE_DELAY_MS = 2_000;
 const RATE_LIMIT_MAX_DELAY_MS = 30_000;
 /** How long a request may spend waiting out rate limits in all. */

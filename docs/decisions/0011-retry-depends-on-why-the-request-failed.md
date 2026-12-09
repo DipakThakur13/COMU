@@ -56,6 +56,7 @@ invalid request and cancellation are no; an aborted request is no. Everything el
 |---|---|---|
 | `ProviderTimeoutError` | 1 | It already failed to finish in a full window |
 | `ProviderUnavailableError` (502, 503, 504) | 2 | Often transient, but correlated with request size |
+| `ProviderRateLimitError` (429) | up to 10, within 150s of waiting | The provider is asking for time, not refusing |
 | anything else retryable | `maxAttempts` | No reason to treat it specially |
 
 Providers map 502, 503 and 504 onto `ProviderUnavailableError` so the classification happens once, at
@@ -63,6 +64,16 @@ the edge, rather than by matching status codes in the retry loop.
 
 A timeout is emitted as `model_request.timed_out` and everything else as `model_request.failed`,
 which keeps the distinction visible to anything watching the stream.
+
+A rate limit backs off differently from the rest: it waits as long as the provider's `Retry-After`
+asks, or else 2s doubling to 30s, and stops when the waiting would pass 150s. The count only caps the
+pathological case of a provider asking for no wait at all; the time is the real stop.
+
+*Added after the coding benchmark (decision 0024).* Rate limits first got `maxAttempts`, three, at
+half a second then one second, which gave up inside the same minute a free tier counts requests in.
+Six attempts at the longer schedule still gave up after under a minute, and two of the first three
+tasks of a benchmark round failed on the provider's quota with the work half done. A 429 is the one
+failure where waiting is the fix.
 
 ## Reasoning
 

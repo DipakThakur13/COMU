@@ -126,7 +126,10 @@ const run = {
   }
 };
 
+// The same patience COMU has (decision 0011): up to ten attempts, 2s doubling to 30s, and no more
+// than 150s of waiting in all, so a run is compared on its coding, not on the provider's quota.
 async function complete(messages) {
+  let waited = 0;
   for (let attempt = 1; ; attempt++) {
     let res;
     try {
@@ -140,8 +143,12 @@ async function complete(messages) {
     }
     if (res.ok) return res.json();
     const body = await res.text();
-    if (attempt >= 6 || ![0, 408, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(`model error ${res.status}: ${body.slice(0, 300)}`);
-    await new Promise(r => setTimeout(r, Math.min(30000, 2000 * 2 ** (attempt - 1))));
+    const delay = Math.min(30000, 2000 * 2 ** (attempt - 1));
+    if (attempt >= 10 || waited + delay > 150000 || ![0, 408, 429, 500, 502, 503, 504].includes(res.status)) {
+      throw new Error(`model error ${res.status}: ${body.slice(0, 300)}`);
+    }
+    waited += delay;
+    await new Promise(r => setTimeout(r, delay));
   }
 }
 
