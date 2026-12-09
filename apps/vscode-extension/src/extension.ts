@@ -111,10 +111,13 @@ export function activate(context: vscode.ExtensionContext) {
       })
   );
 
-  // A changed default (autonomy, model) reaches every open surface.
+  // A changed default (autonomy, model) reaches every open surface, and every setting the settings view shows.
   context.subscriptions.push(
       vscode.workspace.onDidChangeConfiguration(event => {
           if (event.affectsConfiguration('comu.defaultAutonomy') || event.affectsConfiguration('comu.defaultModel')) hub.sendSettings();
+          if (event.affectsConfiguration('comu')) hub.sendConfig();
+          // The local daemon's address or context window changes what the providers list says.
+          if (event.affectsConfiguration('comu.ollama')) void hub.sendProviders(true);
       })
   );
 

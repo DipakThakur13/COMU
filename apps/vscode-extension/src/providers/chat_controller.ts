@@ -17,6 +17,7 @@ import { ProviderManager } from './provider_manager';
 import { ReplicaPublisher } from '../sessions/replica_publisher';
 import type { DiagnosticsPublisher } from '../workspace/diagnostics_publisher';
 import { searchWorkspaceFiles } from '../workspace/file_search';
+import { checkSettingUpdate, readSettings } from './settings_bridge';
 
 export interface ChatControllerDeps {
     runtimeClient: RuntimeClient;
@@ -166,6 +167,15 @@ export class ChatController {
             case 'open_approval_diff':
                 await this.openApprovalDiff(data.interactionId);
                 break;
+            case 'request_config':
+                this.sendConfigToWebview();
+                break;
+            case 'update_setting':
+                await this.updateSetting(data);
+                break;
+            case 'open_settings_file':
+                await vscode.commands.executeCommand(data.scope === 'workspace' ? 'workbench.action.openWorkspaceSettingsFile' : 'workbench.action.openSettingsJson');
+                break;
             case 'cancel_task':
                 await this.handleCancelTask();
                 break;
@@ -280,6 +290,37 @@ export class ChatController {
     private getDefaultAutonomy(): TaskAutonomy {
         const configured = String(vscode.workspace.getConfiguration('comu').get<string>('defaultAutonomy') || 'ask').toLowerCase();
         return (TASK_AUTONOMY_LEVELS as readonly string[]).includes(configured) ? (configured as TaskAutonomy) : 'ask';
+    }
+
+    /** Every COMU setting, with what the user and the workspace each set, for the settings view. */
+    public sendConfigToWebview() {
+        this.post({
+            type: 'config_update',
+            settings: readSettings(vscode.workspace.getConfiguration('comu')),
+            hasWorkspace: !!vscode.workspace.workspaceFolders?.length || !!vscode.workspace.workspaceFile
+        });
+    }
+
+    /**
+     * Writes one setting the panel changed, after checking it. The configuration change that follows
+     * sends the new state to every surface, so nothing here answers the panel directly unless the
+     * change is refused.
+     */
+    private async updateSetting(message: { key?: unknown; scope?: unknown; value?: unknown }) {
+        const hasWorkspace = !!vscode.workspace.workspaceFolders?.length || !!vscode.workspace.workspaceFile;
+        const update = checkSettingUpdate(message, hasWorkspace);
+        if ('error' in update) {
+            this.post({ type: 'error', message: update.error });
+            this.sendConfigToWebview();
+            return;
+        }
+        const target = update.scope === 'workspace' ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+        try {
+            await vscode.workspace.getConfiguration('comu').update(update.key, update.value, target);
+        } catch (e: any) {
+            this.post({ type: 'error', message: `Could not save comu.${update.key}: ${e?.message ?? e}` });
+            this.sendConfigToWebview();
+        }
     }
 
     public sendSettingsToWebview() {

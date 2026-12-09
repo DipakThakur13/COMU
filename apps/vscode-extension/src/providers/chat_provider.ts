@@ -93,6 +93,11 @@ export class ChatHub implements vscode.Disposable {
         for (const s of this.surfaces) s.controller.sendSettingsToWebview();
     }
 
+    /** Every setting's state, to every open settings view, after any change to COMU's configuration. */
+    public sendConfig() {
+        for (const s of this.surfaces) s.controller.sendConfigToWebview();
+    }
+
     public async newConversation() {
         await this.current()?.newConversation();
     }

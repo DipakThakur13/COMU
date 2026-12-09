@@ -1,5 +1,6 @@
 import { InteractionResponse, ProviderConfig, ProviderTestResult, TaskAutonomy, TaskMode, WorkspaceMemoryEntry } from "@comu/protocol";
 import { SequencedEvent, SessionState } from "./types.js";
+import type { SettingKey, SettingScope, SettingState, SettingValue } from "./settings.js";
 
 /**
  * The typed message protocol between the extension host and the webview.
@@ -94,7 +95,19 @@ export interface HostFileMatchesMessage {
   files: string[];
 }
 
+/**
+ * Every COMU setting the settings view shows, with what applies and what each scope sets. Sent
+ * when asked for and whenever the configuration changes, from the panel or anywhere else.
+ */
+export interface HostConfigMessage {
+  type: "config_update";
+  settings: SettingState[];
+  /** Whether a folder or workspace is open, so there is a workspace scope to write to. */
+  hasWorkspace: boolean;
+}
+
 export type HostToWebviewMessage =
+  | HostConfigMessage
   | HostCommandsMessage
   | HostConversationsMessage
   | HostEditorContextMessage
@@ -229,6 +242,28 @@ export interface WebviewSearchFilesMessage {
   query: string;
 }
 
+/** Asks for every setting's state, as the settings view opens. */
+export interface WebviewRequestConfigMessage {
+  type: "request_config";
+}
+
+/**
+ * Sets one setting at one scope, or, with no value, removes that scope's value so the next one
+ * down applies. The host checks the key and the value against SETTING_SPECS before writing.
+ */
+export interface WebviewUpdateSettingMessage {
+  type: "update_setting";
+  key: SettingKey;
+  scope: SettingScope;
+  value?: SettingValue;
+}
+
+/** Opens VS Code's own settings file for a scope, for what the panel does not edit itself. */
+export interface WebviewOpenSettingsFileMessage {
+  type: "open_settings_file";
+  scope: SettingScope;
+}
+
 /** The panel's own menu, running one of the extension's commands. Only these are accepted. */
 export const PANEL_HOST_COMMANDS = ["comu.mcp.showServers", "comu.mcp.forgetApprovals", "comu.openInNewTab", "comu.undoLastTurn"] as const;
 export type PanelHostCommand = (typeof PANEL_HOST_COMMANDS)[number];
@@ -274,4 +309,7 @@ export type WebviewToHostMessage =
   | WebviewSearchFilesMessage
   | WebviewRunCommandMessage
   | WebviewOpenApprovalDiffMessage
+  | WebviewRequestConfigMessage
+  | WebviewUpdateSettingMessage
+  | WebviewOpenSettingsFileMessage
   | WebviewTelemetryMessage;
