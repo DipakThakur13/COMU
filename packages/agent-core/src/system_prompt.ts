@@ -164,7 +164,7 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
         "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
         "- Use the names, file paths, signatures and exports exactly as the request states them (\"export a class X\" means a named export X; an argument written `{ maxLength }` is an options object, called f(x, { maxLength: 10 }), not a bare number); other code and tests will rely on them as written. Write your own tests against that same interface.",
         canRun
-          ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it."
+          ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it. Work out each expected value from the request by hand, not from what your code returns: a test written to agree with the code cannot find a bug in it."
           : "- Then re-read what you changed and make sure it does what was asked.",
         "- Keep what already works working: when you change existing code, check that its existing behaviour is unchanged unless the task asks to change it" + (canRun ? ", by running it if nothing tests it." : "."),
         "- Before you finish, go through the task's requirements one by one, including every example and edge case it names, and make sure your change meets each" + (canRun ? "; test the ones you can." : "."),
