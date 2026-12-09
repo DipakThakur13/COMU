@@ -76,15 +76,16 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round5-comu` | COMU | A task's `/tmp` kept across its commands; repeated results not resent | 11 / 13 | 3.0M |
 | `round6-comu` | COMU | Each request kept to a working size (0027); `rm` of the task's own `/tmp` | 10 / 13 | 3.1M |
 | `round6-reference` | reference | The bar a third time | 11 / 13 | 1.7M² |
+| `round7-comu` | COMU | The review names default-only exports and options objects taken as plain parameters, and compares old with new for "same results" requests | 9 / 13 | 2.8M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
 
 The reference loop scored 10, then 7, then 11 on the same tasks: provider throttling and the
 model's own variance move a single run by several tasks. Over each agent's three most recent runs,
-COMU passed 32 of 39 and the reference 28 of 39. The reference has not passed `py-perf` in any
-run; COMU passed it in rounds 3 and 5 and failed it in round 6 the way the reference does, with a
-`find_duplicates` that lists a value when it is seen the second time, not in order of first
-appearance, and keeps the list scan that makes it quadratic. `js-slugify` was first passed by the
-reference in round 6; COMU wrote `slugify(title, maxLength)` there for a request that passes
-`{ maxLength }`. Each run's table is in `results/<label>/summary.md`.
+COMU passed 30 of 39 and the reference 28 of 39. The reference has not passed `py-perf` in any
+run; COMU passed it in rounds 3 and 5. Its project has no tests, and until round 8 COMU read
+pytest's "no tests ran" as a failed suite, so the review that compares old results with new never
+came; rounds 6 and 7 listed duplicates in order of second appearance, not first. `js-slugify` was
+first passed by the reference in round 6. COMU took `{ maxLength }` as a bare number there, and in
+round 7 took the object but cut at `maxLength` instead of at the last hyphen that fits. Each run's table is in `results/<label>/summary.md`.
