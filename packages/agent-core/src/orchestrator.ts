@@ -35,6 +35,7 @@ import {
   repeatCount,
   reviewMessage,
   interfaceFindings,
+  speedFindings,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -793,7 +794,7 @@ export class AgentOrchestrator {
               path: isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
               content: change.newContent as string
             }));
-          messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs, interfaceFindings(ctx.userPrompt, files)) });
+          messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files)]) });
           // The review may need to run something; a model that had its tools withdrawn gets a few
           // calls back for it, not a fresh budget.
           if (stallWithdrawn) {

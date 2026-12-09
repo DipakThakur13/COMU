@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -200,5 +200,68 @@ describe("a request for the same results", () => {
     expect(text).toMatch(/5\. The request asks for the same results as before/);
     expect(text).toMatch(/git show HEAD:<path>/);
     expect(reviewMessage("Add a --dry-run flag.", [{ path: "a.js", diff: "+x" }])).not.toMatch(/5\. The request asks/);
+  });
+});
+
+describe("a request for speed", () => {
+  const perf = "dedupe.py is far too slow on real data (hundreds of thousands of records). Make `find_duplicates` and `merge_records` fast (roughly linear time) without changing their results in any way.";
+
+  it("is recognised, and the review asks for the code to be timed at two sizes", () => {
+    expect(asksForSpeed(perf)).toBe(true);
+    expect(asksForSpeed("Optimize the parser.")).toBe(true);
+    expect(asksForSpeed("Make the import faster.")).toBe(true);
+    expect(asksForSpeed("It must run in O(n) time.")).toBe(true);
+    expect(asksForSpeed("Add a --fail-fast flag that makes it fail fast.")).toBe(false);
+    expect(asksForSpeed("Add a --dry-run flag.")).toBe(false);
+    const text = reviewMessage(perf, [{ path: "dedupe.py", diff: "-a\n+b" }]);
+    expect(text).toMatch(/5\. The request asks for the same results as before/);
+    expect(text).toMatch(/6\. The request asks for speed\. Time it/);
+    expect(reviewMessage("Make the import faster.", [{ path: "a.js", diff: "+x" }])).toMatch(/5\. The request asks for speed/);
+  });
+
+  it("finds a lookup in a list the code builds, inside a loop, in Python", () => {
+    // Round 6's py-perf rewrite: linear but for the list scan, 31 seconds where 3 were allowed.
+    const content = [
+      "def find_duplicates(records, key):",
+      "    seen = set()",
+      "    dups = []",
+      "    for r in records:",
+      "        v = r[key]",
+      "        if v in seen:",
+      "            if v not in dups:",
+      "                dups.append(v)",
+      "        else:",
+      "            seen.add(v)",
+      "    return dups",
+      "",
+      "def merge_records(records, key):",
+      "    merged = []",
+      "    for m in merged:",
+      "        pass",
+      "    return merged",
+      ""
+    ].join("\n");
+    const findings = speedFindings(perf, [{ path: "dedupe.py", content }]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatch(/^dedupe\.py:7: `if v not in dups:` looks a value up in the list `dups` inside a loop/);
+    expect(findings[0]).toMatch(/a set \(or dict\)/);
+  });
+
+  it("finds one in a comprehension, and in JavaScript", () => {
+    const py = "def f(xs):\n    out = []\n    return [x for x in xs if x not in out]\n";
+    expect(speedFindings(perf, [{ path: "f.py", content: py }])).toHaveLength(1);
+    const js = "export function uniq(xs) {\n  const out = [];\n  for (const x of xs) {\n    if (!out.includes(x)) out.push(x);\n  }\n  return out;\n}\n";
+    const found = speedFindings("Make uniq fast.", [{ path: "src/uniq.js", content: js }]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/src\/uniq\.js:4: .*`out`.*a Set \(or Map\)/);
+  });
+
+  it("is quiet without a loop, for sets, for iterating a list, and when speed was not asked for", () => {
+    const quiet = (content: string, path = "a.py", request = perf) => expect(speedFindings(request, [{ path, content }])).toEqual([]);
+    quiet("def f(v):\n    out = []\n    return v in out\n");
+    quiet("def f(xs):\n    seen = set()\n    for x in xs:\n        if x in seen:\n            pass\n");
+    quiet("def f(xs):\n    out = []\n    for x in out:\n        print(x)\n");
+    quiet("def f(xs):\n    out = []\n    for x in xs:\n        if x not in out:\n            out.append(x)\n", "a.py", "Add a --dry-run flag.");
+    quiet("export function f(xs) {\n  const out = [];\n  return out.includes(1);\n}\n", "a.js");
   });
 });

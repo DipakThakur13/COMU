@@ -167,14 +167,26 @@ export function reviewMessage(
     "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
     "3. Leftovers: debugging output, scratch files and folders your commands created (git status lists them), commented-out code, the old form still used somewhere after a rename or a changed signature.",
     "4. Anything a command showed you that you did not expect (a file that was gone, a count of 0, output in another order): find out why before you call the work done; it is often the bug.",
-    ...(asksForSameResults(request)
-      ? [
-          "5. The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, \"1\"). Every result must be identical, order included. Then delete the scratch copy."
-        ]
-      : []),
+    ...extraChecks(request).map((check, i) => `${5 + i}. ${check}`),
     "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."
   );
   return lines.join("\n");
+}
+
+/** Checks the review adds for some kinds of request, numbered after the four every review has. */
+function extraChecks(request: string): string[] {
+  const checks: string[] = [];
+  if (asksForSameResults(request)) {
+    checks.push(
+      "The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, \"1\"). Every result must be identical, order included. Then delete the scratch copy."
+    );
+  }
+  if (asksForSpeed(request)) {
+    checks.push(
+      "The request asks for speed. Time it rather than reason about it: build input at the size the request names (100,000 items if it names none), with many repeated values, time the new code on it, then on twice that size. Linear code takes about twice as long; four times as long means something in it is still quadratic. Look inside every loop for a lookup that scans a list (`x in a_list`, `.index(`, `.includes(`, `indexOf`, a slice, an inner loop over what you are building) and keep a set or dict beside the list for it."
+    );
+  }
+  return checks;
 }
 
 /**
@@ -249,6 +261,79 @@ export const PLAN_WITHDRAWN_NOTE =
  */
 export function asksForSameResults(request: string): boolean {
   return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without)\b/i.test(request);
+}
+
+/**
+ * Whether the request asks for faster code. py-perf ("far too slow on real data … roughly linear
+ * time") failed in round 6 with a rewrite that kept `if v not in dups` on a list inside its loop:
+ * 31 seconds where 3 were allowed, and the model never timed it.
+ */
+export function asksForSpeed(request: string): boolean {
+  return /\b(too slow|slow on|faster|speed (it |this |them )?up|speed-?up|linear time|quadratic|performance|optimi[sz]e)\b|\bO\(n( log n)?\)|(?<!fail[ -])\bfast\b/i.test(request);
+}
+
+/**
+ * In a request for speed: a value looked up in a list the code builds, inside a loop. Each lookup
+ * scans the list, so the loop is quadratic however the rest is written. Found by indentation: the
+ * nearest enclosing line that opens a loop, before the function the lookup is in.
+ */
+export function speedFindings(request: string, files: ReadonlyArray<{ path: string; content: string }>): string[] {
+  if (!asksForSpeed(request)) return [];
+  const findings: string[] = [];
+  for (const { path, content } of files) {
+    const python = /\.py$/.test(path);
+    const script = /\.(m|c)?(j|t)sx?$/.test(path);
+    if (!python && !script) continue;
+    const lines = content.split("\n");
+    const lists = new Set<string>();
+    for (const line of lines) {
+      const m = python ? /^\s*([A-Za-z_]\w*)\s*(?::[^=]*)?=\s*(?:\[\s*\]|list\(\s*\))\s*(#.*)?$/.exec(line) : /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*\[\s*\]\s*;?\s*(\/\/.*)?$/.exec(line);
+      if (m) lists.add(m[1]);
+    }
+    if (lists.size === 0) continue;
+    const reported = new Set<string>();
+    lines.forEach((line, i) => {
+      for (const name of lists) {
+        if (reported.has(name)) continue;
+        const escaped = name.replace(/\$/g, "\\$");
+        let hit = false;
+        if (python) {
+          for (const m of line.matchAll(new RegExp(`\\bin\\s+${escaped}(?![\\w.\\[(])`, "g"))) {
+            const iterating = /\bfor\s+([\w\s,()]*)$/.exec(line.slice(0, m.index ?? 0));
+            if (iterating && !/\bin\b/.test(iterating[1])) continue;
+            hit = true;
+          }
+          hit ||= new RegExp(`(^|[^\\w.])${escaped}\\.(index|count|remove)\\(`).test(line);
+        } else {
+          hit = new RegExp(`(^|[^\\w$.])${escaped}\\.(includes|indexOf|lastIndexOf|find|findIndex|some)\\(`).test(line);
+        }
+        if (!hit || !insideLoop(lines, i, python)) continue;
+        reported.add(name);
+        const set = python ? "a set (or dict)" : "a Set (or Map)";
+        findings.push(
+          `${path}:${i + 1}: \`${line.trim()}\` looks a value up in the list \`${name}\` inside a loop. Each lookup scans the whole list, so the loop is quadratic. Keep ${set} beside the list for the lookups, and the list only for order.`
+        );
+      }
+    });
+  }
+  return findings;
+}
+
+/** Whether line `at` is inside a loop, by the lines above it that are indented less. */
+function insideLoop(lines: readonly string[], at: number, python: boolean): boolean {
+  const indent = (s: string) => /^[ \t]*/.exec(s)![0].replace(/\t/g, "    ").length;
+  const loopOnLine = python ? /\bfor\b.*\bin\b/ : /(^|[^\w$])(for|while)\s*\(|\.(forEach|map|filter|reduce|flatMap)\s*\(/;
+  if (loopOnLine.test(lines[at]) && !(python && /^\s*for\b/.test(lines[at]))) return true;
+  let level = indent(lines[at]);
+  for (let i = at - 1; i >= 0 && level > 0; i--) {
+    const line = lines[i];
+    if (!line.trim() || indent(line) >= level) continue;
+    level = indent(line);
+    const head = line.trim();
+    if (python ? /^(async\s+)?(for|while)\b/.test(head) : /^(for|while|do)\b|\.(forEach|map|filter|reduce|flatMap)\s*\(/.test(head)) return true;
+    if (python ? /^(async\s+)?(def|class)\b/.test(head) : /\bfunction\b|=>\s*\{?\s*$|^(async\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{\s*$|^class\b/.test(head)) return false;
+  }
+  return false;
 }
 
 /**

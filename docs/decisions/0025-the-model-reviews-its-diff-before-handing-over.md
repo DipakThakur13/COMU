@@ -62,8 +62,19 @@ files without running anything (`interfaceFindings`):
 - a parameter of a function the request names (or of the constructor of a class it calls with `new`)
   that the request writes inside an options object, taken as a plain parameter.
 
+- in a request for speed (`speedFindings`), a value looked up inside a loop in a list the code
+  builds (`x in a_list`, `.index`, `.includes`, `indexOf`). In round 6, `py-perf` kept
+  `if v not in dups` on a list inside its loop: 31 seconds where 3 were allowed.
+
 Each finding names the file, the call or import that will break, and the fix. Each check is narrow
 on purpose: a finding that is wrong costs the model a turn spent defending correct code.
+
+Some requests get a check of their own, numbered after the four every review has:
+
+- "without changing results", "same output" and the like: compare the old code (from git) with the
+  new on many generated inputs, order and values that compare equal across types included;
+- "too slow", "faster", "linear time" and the like: time the new code at the size the request names
+  and at twice that size. Linear code takes about twice as long.
 
 The review also asks the model to name, for each requirement, the code that makes it hold, followed
 into the functions it calls. In round 5, `js-cli-flag`'s `--dry-run` printed the right lines while
