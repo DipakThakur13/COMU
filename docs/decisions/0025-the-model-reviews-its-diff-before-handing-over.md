@@ -70,6 +70,11 @@ files without running anything (`interfaceFindings`):
   workspace, found with the search tool just before the review. In round 7, `py-rename` renamed
   every call and import of `calc_total` and left `def test_calc_total` in the tests.
 
+The findings about a file's own content (the export, the options object, the list lookup) are also
+said in the result of the write that produced it, each at most twice, since the review only comes
+when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes
+on its own failing tests; it never stopped, and never heard about the export.
+
 Each finding names the file, the call or import that will break, and the fix. Each check is narrow
 on purpose: a finding that is wrong costs the model a turn spent defending correct code.
 

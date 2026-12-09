@@ -267,6 +267,29 @@ describe("reviewing the change before it is handed over (decision 0025)", () => 
   });
 });
 
+describe("findings said as the file is written", () => {
+  it("names a default-only export in the write's result, at most twice", async () => {
+    // Round 8's js-lru: a default export, fifteen minutes on its own failing tests, no review.
+    const { registry } = workspace({ initial: "", passesWhen: () => true });
+    const requests: any[] = [];
+    const bad = "export default class LRUCache {}\n";
+    const script: ModelResponse[] = [write("w1", "src/lru.js", bad), write("w2", "src/lru.js", bad + "// again\n"), write("w3", "src/lru.js", bad + "// and again\n"), { text: "Done." }, { text: "Done." }];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Implement `src/lru.js` exporting a class `LRUCache` (ES module).");
+
+    const results = requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    const noticed = results.filter(c => c.includes("COMU checked this file against the request and found:"));
+    expect(noticed).toHaveLength(2);
+    expect(noticed[0]).toMatch(/src\/lru\.js exports `LRUCache` only as its default/);
+  });
+});
+
 describe("a model that cannot stop inspecting its finished work", () => {
   it("is told after twelve calls that change nothing, and loses its tools after twenty-four", async () => {
     // js-async on the benchmark: the fix was in by the thirteenth call, then the model ran the

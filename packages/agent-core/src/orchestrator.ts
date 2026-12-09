@@ -477,6 +477,8 @@ export class AgentOrchestrator {
     /** Rounds of "the checks failed, fix it" given back to the model. */
     let checkRounds = 0;
     let reviewed = false;
+    // Findings already said in a write's result, and how often: each at most twice before the review.
+    const noticedAtWrite = new Map<string, number>();
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
     let changeMark = "";
@@ -983,6 +985,7 @@ export class AgentOrchestrator {
             // What the editor knew about the file before this write, to tell new problems from old.
             const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : undefined;
             let diagnosticsNote: string | undefined;
+            let noticedNote: string | undefined;
             // The file after a write, for the answer to show the lines the write changed.
             let writtenContent: string | undefined;
 
@@ -1169,6 +1172,20 @@ export class AgentOrchestrator {
                 });
 
                 /*
+                 * What COMU can see is wrong with the file against the request, said as it is
+                 * written rather than only in the review. Round 8's js-lru wrote a default-only
+                 * export, then spent fifteen minutes on its own failing tests and never stopped, so
+                 * the review that would have named the export never came.
+                 */
+                {
+                  const rel = isAbsolute(targetPath) ? relativePath(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
+                  const file = [{ path: rel, content: newContent }];
+                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file)].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
+                  for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
+                  if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:\n${fresh.map(f => `- ${f}`).join("\n")}`;
+                }
+
+                /*
                  * What the editor's language services say about the file now. The model hears it
                  * in this tool result, while it can still act on it, instead of from verification
                  * at the end of the task. A host that cannot supply diagnostics supplies no source,
@@ -1202,6 +1219,7 @@ export class AgentOrchestrator {
 
             toolResultStr = formatToolResult(tc.name, tc.arguments, result, isMutating ? { ...(currentExists ? { before: currentContent } : {}), after: writtenContent } : {});
             if (diagnosticsNote) toolResultStr = `${toolResultStr}\n\n${diagnosticsNote}`;
+            if (noticedNote) toolResultStr = `${toolResultStr}\n\n${noticedNote}`;
           }
           ctx.onEvent({
             type: "tool.completed",
