@@ -146,6 +146,20 @@ describe("ProcessManager", () => {
     expect(result.cancelled).toBe(false);
   });
 
+  it("asks Python not to leave __pycache__ in the workspace, unless the user said otherwise", async () => {
+    const print = plan("node", ["-e", "process.stdout.write(String(process.env.PYTHONDONTWRITEBYTECODE))"]);
+    const result = await new ProcessManager().start(print, { timeoutMs: 15_000 });
+    expect(result.stdout).toBe("1");
+    const before = process.env.PYTHONDONTWRITEBYTECODE;
+    process.env.PYTHONDONTWRITEBYTECODE = "";
+    try {
+      expect((await new ProcessManager().start(print, { timeoutMs: 15_000 })).stdout).toBe("");
+    } finally {
+      if (before === undefined) delete process.env.PYTHONDONTWRITEBYTECODE;
+      else process.env.PYTHONDONTWRITEBYTECODE = before;
+    }
+  });
+
   it("reports cancellation when the signal is already aborted", async () => {
     const controller = new AbortController();
     controller.abort();

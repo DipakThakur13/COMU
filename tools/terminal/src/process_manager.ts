@@ -42,7 +42,9 @@ export class ProcessManager {
 
       const startTime = Date.now();
 
-      let env = EnvSanitizer.sanitize(process.env);
+      // Python writes __pycache__ beside every module it imports; in a task's workspace that is a
+      // folder of binaries in the diff (a benchmark run left one). Off unless the user set it.
+      let env: Record<string, string> = { PYTHONDONTWRITEBYTECODE: "1", ...EnvSanitizer.sanitize(process.env) };
 
       // Never `shell: true`. The executable is resolved on PATH ourselves, so a real executable is
       // spawned directly with no interpreter. A Windows batch shim (npm, pnpm, tsc, …) cannot be
