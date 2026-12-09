@@ -185,3 +185,7 @@ provider-side kill.
    model selection reaches the provider: Ultra at its 0.1 default against something higher (the
    original question, still untested), and Lightning with a reasoning budget or `max_tokens` well
    below 16,384 so a collapse ends early rather than at 8+ minutes.
+   *Since:* Lightning's default is now 0.6, the vendor's tool-calling setting, after benchmark
+   round 7. A probe showed `reasoning_budget` does not end thinking early on this API (past it, the
+   model reasons on in its answer), and that thinking off answers a multi-step question wrongly, so
+   thinking stays on and `maxTokens` stays at 16,384.

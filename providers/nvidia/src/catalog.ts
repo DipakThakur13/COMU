@@ -45,8 +45,14 @@ export const NVIDIA_MODELS: ModelProfile[] = [
       coding: true
     },
     performanceTier: "fast",
+    // 0.6, the vendor's setting for tool calling on this family (1.0 is for single-answer
+    // reasoning). At 1.0 on the benchmark, replies of 7,000 to 14,600 tokens took up to three and a
+    // half minutes and js-lru ran out of time; B0 recorded repetition collapse at 1.0 too. Thinking
+    // stays on: with it off the model answers a multi-step question in a third of a second, wrongly.
+    // The reasoning budget does not cut thinking short on this API: past it, the model goes on
+    // reasoning in its answer.
     defaults: {
-      temperature: 1,
+      temperature: 0.6,
       topP: 0.95,
       maxTokens: 16384,
       stream: true
