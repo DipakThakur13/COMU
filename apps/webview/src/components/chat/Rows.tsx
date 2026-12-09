@@ -217,6 +217,8 @@ function ToolCall({ entry, expanded, onToggle, onOpenFile, onRequestDiff }: RowP
       </div>
 
       {failed && !group && entry.shortDescription && !expanded ? <p className={styles.toolError}>{entry.shortDescription}</p> : null}
+      {/* A diagnosis is the why of a failure: said inline, not behind the chevron. */}
+      {!group && entry.category === "DIAGNOSIS" && entry.shortDescription && !expanded ? <p className={styles.toolNote}>{entry.shortDescription}</p> : null}
 
       {expanded ? (
         <div className={styles.toolDetail}>

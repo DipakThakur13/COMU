@@ -406,7 +406,7 @@ export const FIXTURES: Fixture[] = [
         diagnosis: { diagnosisId: "d1", failureType: "TYPE_ERROR", summary: "rateLimit expects one argument, two given", affectedFiles: ["src/auth/login.ts"], confidence: 0.9 }
       }),
       e("repair.started", { repairAttemptId: "rep-1", attemptNumber: 1, targetFiles: ["src/auth/login.ts"] }),
-      e("repair.failed", { repairAttemptId: "rep-1", attemptNumber: 1, reason: "Same failure fingerprint after repair" }),
+      e("repair.failed", { repairAttemptId: "rep-1", attemptNumber: 1, reason: "The typecheck failed the same way after the fix" }),
       e("agent.limit_reached", { limit: "duplicateRepairStrategy" }),
       e("task.failed", { error: "Repair limit reached", payload: { code: "DUPLICATE_REPAIR_STRATEGY", message: "The same repair was attempted twice with the same result." } })
     ]

@@ -174,7 +174,8 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
         level: "substance",
         status: passed ? "completed" : "failed",
         title: passed ? "Verification passed" : "Verification failed",
-        shortDescription: result.summary || undefined,
+        // Which check failed, and its first line, says more than the counts the metric already gives.
+        shortDescription: failed.length > 0 ? failed.map(failedCheckLine).join("; ") : result.summary || undefined,
         metric: passed
           ? checks.length > 0
             ? `${checks.length} ${checks.length === 1 ? "check" : "checks"}`
@@ -817,4 +818,12 @@ function describeDecision(decision: string, scopeKey?: string): string {
     default:
       return decision;
   }
+}
+
+/** A failed check as one line: its name, and the first line of what it reported. */
+function failedCheckLine(check: { name?: string; details?: unknown; summary?: unknown }): string {
+  const name = String(check.name || "A check");
+  const said = typeof check.details === "string" ? check.details : typeof check.summary === "string" ? check.summary : "";
+  const first = said.split("\n").map(line => line.trim()).find(Boolean);
+  return first ? `${name}: ${first.length > 160 ? `${first.slice(0, 159)}…` : first}` : `${name} failed`;
 }

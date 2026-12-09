@@ -675,6 +675,13 @@
   overflow-wrap: anywhere;
 }
 
+.toolNote {
+  margin: 0 0 4px calc(var(--comu-node) + 8px);
+  color: var(--comu-status-warn);
+  font-size: var(--comu-text-xs);
+  overflow-wrap: anywhere;
+}
+
 .toolDetail {
   position: relative;
   z-index: 1;
