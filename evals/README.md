@@ -79,17 +79,26 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round7-comu` | COMU | The review names default-only exports and options objects taken as plain parameters, and compares old with new for "same results" requests | 9 / 13 | 2.8M |
 | `round8-comu` | COMU | A test run that finds no tests no longer reads as a failure; rename leftovers searched for; speed requests timed; temperature 0.6 | **12 / 13** | 3.8M |
 | `round9-comu` | COMU | Findings about a file said when it is written, not only in the review | 10 / 13 | 3.4M |
+| `round9-reference` | reference | The bar a fourth time, straight after round 9 | 9 / 13 | 0.7M³ |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
+³ Two tasks (`js-lru`, `py-cli-spec`) hit the 15-minute limit with the work done; they passed and record no tokens.
 
-The reference loop scored 10, then 7, then 11 on the same tasks: provider throttling and the
-model's own variance move a single run by several tasks. Round 8 is the best run by either agent,
-12 of 13; over each agent's three most recent runs COMU passed 31 of 39 (9, 12 and 10) and the reference 28 of 39.
-The reference has not passed `py-perf` in any run. Until round 8, COMU read pytest's "no tests ran"
+The reference loop scored 10, 7, 11 and 9 on the same tasks: provider throttling and the model's
+own variance move a single run by several tasks. Round 8 is the best run by either agent, 12 of 13.
+Over each agent's three most recent runs COMU passed 31 of 39 (9, 12 and 10) and the reference 27
+of 39 (7, 11 and 9). Run back to back, COMU won rounds 3 (11 to 7) and 9 (10 to 9) and lost round 6
+(10 to 11); the reference won the baseline, 10 to 6. In round 9 COMU passed the Python tasks the reference
+dropped (`py-perf`, `py-rename`, `py-unicode`) and the reference passed the JavaScript tasks COMU
+dropped (`js-async`, `js-cli-flag`, `js-lru`). COMU spends several times the tokens; the
+reference's totals also leave out the tasks it timed out on. The reference has not passed `py-perf` in any run. Until round 8, COMU read pytest's "no tests ran"
 (the task's project has none) as a failed suite, so the review that compares old results with new
 never came; in round 8 it did, and the model compared the two from `git show HEAD:dedupe.py`.
-`js-slugify` was first passed by the reference in round 6 and by COMU in round 8. `js-lru` is the
-one task no agent has passed since round 5: round 8 wrote a default export again and spent its
-fifteen minutes on its own failing tests, never reaching the review; COMU now names the export in
-the result of the write. Each run's table is in `results/<label>/summary.md`.
+`js-slugify` was first passed by the reference in round 6 and by COMU in round 8, and COMU has
+passed it since. `js-lru` went unpassed from round 5 until the reference's round 9, which left
+working code as its time ran out. COMU's round 8 wrote a default export and spent its fifteen
+minutes on its own failing tests, never reaching the review; COMU now names the export in the
+result of the write. Round 9 got its own tests down to three failures, broke five more with one
+edit and rewrote the file until time ran out; COMU now names tests that passed before and fail
+again, with the lines changed since. Each run's table is in `results/<label>/summary.md`.

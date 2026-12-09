@@ -51,7 +51,7 @@
 | **Unit and integration tests** | 820 tests across 66 files (`vitest`) | Passing |
 | **VS Code integration tests** | 12 tests, real VS Code 1.138 | Passing. `pnpm test` runs the whole aggregate and exits 0 |
 | **Benchmark baseline** | 15 fixtures × 5 repetitions, graded by running the code | **In progress.** No success rate is published yet |
-| **Coding benchmark** (`evals/`, since 0.3.1) | 13 tasks, hidden tests, COMU against a minimal OpenCode/Codex-style loop on the same model | COMU **12 of 13** in round 8, the best run by either agent, and 10 in round 9; over the last three runs COMU 31 of 39, the reference loop 28 of 39. [Results](evals/README.md#results) |
+| **Coding benchmark** (`evals/`, since 0.3.1) | 13 tasks, hidden tests, COMU against a minimal OpenCode/Codex-style loop on the same model | COMU **12 of 13** in round 8, the best run by either agent, and 10 in round 9, against 9 for the reference loop run straight after; over each agent's last three runs COMU 31 of 39, the reference loop 27 of 39. [Results](evals/README.md#results) |
 | **Visual regression** | 144 baselines, 3 themes x 3 widths | Passing at zero changed pixels |
 
 ### Known defects in 0.3.1
