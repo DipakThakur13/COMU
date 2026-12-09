@@ -23290,6 +23290,11 @@ var require_dist2 = __commonJS({
     var ProviderTimeoutError = class extends ProviderError {
     };
     var ProviderRateLimitError = class extends ProviderError {
+      constructor(message, retryAfterMs) {
+        super(message);
+        this.retryAfterMs = retryAfterMs;
+      }
+      retryAfterMs;
     };
     var ProviderAuthenticationError = class extends ProviderError {
     };
@@ -23374,6 +23379,7 @@ var require_dist3 = __commonJS({
       neverAborted: () => neverAborted,
       raceAbort: () => raceAbort,
       resolveAndVerifyPath: () => resolveAndVerifyPath2,
+      shellInvocation: () => shellInvocation,
       throwIfAborted: () => throwIfAborted
     });
     module2.exports = __toCommonJS(index_exports);
@@ -23451,6 +23457,9 @@ var require_dist3 = __commonJS({
           throw new import_shared3.ToolError(`Tool ${name} not found`);
         }
         return tool;
+      }
+      has(name) {
+        return this.tools.has(name);
       }
       getAll() {
         return Array.from(this.tools.values());
@@ -23612,6 +23621,20 @@ var require_dist3 = __commonJS({
         return new import_shared4.ToolError(String(error));
       }
     };
+    var import_fs2 = require("fs");
+    var import_path2 = require("path");
+    function shellInvocation(line, platform = process.platform) {
+      if (platform === "win32") return { executable: "cmd.exe", args: ["/d", "/s", "/c", line] };
+      return { executable: hasBash() ? "bash" : "sh", args: ["-c", line] };
+    }
+    var bashKnown;
+    function hasBash() {
+      if (bashKnown === void 0) {
+        const dirs = String(process.env.PATH ?? "").split(import_path2.delimiter);
+        bashKnown = dirs.some((d) => d && (0, import_fs2.existsSync)((0, import_path2.join)(d, "bash")));
+      }
+      return bashKnown;
+    }
   }
 });
 
@@ -25995,7 +26018,8 @@ var require_dist5 = __commonJS({
       ListDirectoryTool: () => ListDirectoryTool2,
       ReadFileTool: () => ReadFileTool2,
       WriteFileTool: () => WriteFileTool2,
-      resolveAndVerifyPath: () => resolveAndVerifyPath2
+      resolveAndVerifyPath: () => resolveAndVerifyPath2,
+      withoutLineNumbers: () => withoutLineNumbers
     });
     module2.exports = __toCommonJS(index_exports);
     var path = __toESM2(require("path"));
@@ -26329,7 +26353,14 @@ var require_dist5 = __commonJS({
           let replacements = 0;
           for (const [index, edit] of edits.entries()) {
             try {
-              const applied = (0, import_diff_engine3.applyEdit)(content, edit);
+              let applied;
+              try {
+                applied = (0, import_diff_engine3.applyEdit)(content, edit);
+              } catch (first) {
+                const stripped = withoutLineNumbers(edit.oldText);
+                if (!(first instanceof import_diff_engine3.EditMatchError) || stripped === void 0) throw first;
+                applied = (0, import_diff_engine3.applyEdit)(content, { ...edit, oldText: stripped, newText: withoutLineNumbers(edit.newText) ?? edit.newText });
+              }
               content = applied.content;
               matchedBy.push(applied.strategy);
               replacements += applied.replacements;
@@ -26351,6 +26382,13 @@ var require_dist5 = __commonJS({
         }
       }
     };
+    function withoutLineNumbers(text) {
+      const lines = text.split("\n");
+      const prefix = /^\s*\d+: ?/;
+      if (lines.length === 0 || !lines.every((l) => prefix.test(l) || l === "")) return void 0;
+      if (!lines.some((l) => prefix.test(l))) return void 0;
+      return lines.map((l) => l.replace(prefix, "")).join("\n");
+    }
   }
 });
 
@@ -28345,6 +28383,96 @@ var require_policy = __commonJS({
        * `shell: true` spawn left open.
        */
       static SHELL_INJECTION_CHARS = /([;&|><$`%^]|\$\()/;
+      /**
+       * A shell command line, as the model writes one (`npm test 2>&1 | tail -20`, `cd src && ls`).
+       *
+       * Not a security boundary: the task's sandbox (and, when asking is on, a person) is. This keeps
+       * the rules that do not depend on one: git changes go through the governed git tools, nothing
+       * escalates privileges, wipes a disk, deletes outside the workspace, reaches the network without
+       * a person's say-so, or publishes a package. Each simple command in the line (split on `;`, `&&`,
+       * `||`, `|`, newlines and command substitutions, outside quotes) is judged on its own.
+       */
+      evaluateShell(command, options = {}) {
+        const text = String(command ?? "").trim();
+        if (!text)
+          return { decision: "DENY", category: "UNKNOWN", reason: "The command is empty." };
+        for (const words of _CommandPolicy.simpleCommands(text)) {
+          let i = 0;
+          while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || ["env", "exec", "time", "nohup", "command"].includes(words[i])))
+            i++;
+          const exe = (words[i] ?? "").split(/[/\\]/).pop()?.toLowerCase() ?? "";
+          const args = words.slice(i + 1);
+          if (!exe)
+            continue;
+          if (["sudo", "su", "doas", "pkexec", "chown"].includes(exe)) {
+            return { decision: "DENY", category: "RESTRICTED", reason: `${exe} is not run: COMU never changes privileges or ownership.` };
+          }
+          if (["mkfs", "dd", "shutdown", "reboot", "halt", "poweroff", "format", "diskpart"].includes(exe) || exe.startsWith("mkfs.")) {
+            return { decision: "DENY", category: "DESTRUCTIVE", reason: `Executable '${exe}' is categorized as destructive.` };
+          }
+          if (exe === "rm" || exe === "rmdir") {
+            const outside = args.find((a) => !a.startsWith("-") && (/^(\/|~|\$HOME|\$\{HOME\}|\.\.)/.test(a) || a === "*" || a === "." || a === "./"));
+            if (outside) {
+              return { decision: "DENY", category: "DESTRUCTIVE", reason: `rm is allowed only on paths inside the workspace, given relative to it; '${outside}' is not one.` };
+            }
+          }
+          if (_CommandPolicy.NETWORK_EXECUTABLES.has(exe) && !options.outsideSandbox) {
+            return { decision: "DENY", category: "NETWORK", reason: `'${exe}' reaches the network, which commands do not have. If the task really needs it, run it with outsideSandbox: true; the user is asked.` };
+          }
+          if ((exe === "npm" || exe === "pnpm" || exe === "yarn") && args.includes("publish")) {
+            return { decision: "DENY", category: "NETWORK", reason: "Package publishing is restricted." };
+          }
+          if (exe === "git") {
+            const git = this.evaluateGit({ executable: "git", args, cwd: ".", source: "AGENT" });
+            if (git.decision !== "ALLOW")
+              return git;
+          }
+        }
+        return { decision: "ALLOW", category: "SAFE_DEVELOPMENT", reason: "Shell command within the task's confinement." };
+      }
+      /** The simple commands in a shell line: words, split on operators outside quotes. Approximate by design. */
+      static simpleCommands(line) {
+        const out = [];
+        let words = [];
+        let word = "";
+        let quote;
+        const endWord = () => {
+          if (word)
+            words.push(word);
+          word = "";
+        };
+        const endCommand = () => {
+          endWord();
+          if (words.length)
+            out.push(words);
+          words = [];
+        };
+        for (let i = 0; i < line.length; i++) {
+          const c = line[i];
+          if (quote) {
+            if (c === quote)
+              quote = void 0;
+            else
+              word += c;
+            continue;
+          }
+          if (c === '"' || c === "'")
+            quote = c;
+          else if (c === "\\" && i + 1 < line.length)
+            word += line[++i];
+          else if (c === " " || c === "	")
+            endWord();
+          else if (c === ";" || c === "\n" || c === "|" || c === "&" || c === "`" || c === "(" || c === ")")
+            endCommand();
+          else if (c === "$" && line[i + 1] === "(") {
+            endCommand();
+            i++;
+          } else
+            word += c;
+        }
+        endCommand();
+        return out;
+      }
       evaluate(plan) {
         if (this.hasShellInjection(plan.executable) || plan.args.some((arg) => this.hasShellInjection(arg))) {
           return {
@@ -28535,10 +28663,15 @@ var require_env_sanitizer = __commonJS({
         /^GITLAB_TOKEN$/i,
         /^NPM_TOKEN$/i
       ];
+      /**
+       * Variables that configure COMU's own process and only add noise to a command's: Node prints an
+       * "EnvHttpProxyAgent is experimental" warning into every test run when NODE_USE_ENV_PROXY is set.
+       */
+      static COMU_ONLY = /* @__PURE__ */ new Set(["NODE_USE_ENV_PROXY", "COMU_PROXY_REEXEC"]);
       static sanitize(env) {
         const sanitized = {};
         for (const [key, value] of Object.entries(env)) {
-          if (value !== void 0 && !this.isSensitive(key)) {
+          if (value !== void 0 && !this.isSensitive(key) && !_EnvSanitizer.COMU_ONLY.has(key)) {
             sanitized[key] = value;
           }
         }
@@ -28739,6 +28872,7 @@ var require_terminal_tool = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.TerminalTool = void 0;
+    exports2.commandTimeoutMs = commandTimeoutMs;
     var tool_core_1 = require_dist3();
     var policy_1 = require_policy();
     var process_manager_1 = require_process_manager();
@@ -28747,30 +28881,29 @@ var require_terminal_tool = __commonJS({
     var SANDBOX_SYMPTOMS = /Read-only file system|EROFS|ENETUNREACH|EAI_AGAIN|ENOTFOUND|getaddrinfo|Network is unreachable|Could not resolve host|Temporary failure in name resolution|network request failed|Name or service not known/i;
     var TerminalTool2 = class {
       name = "execute_command";
-      description = "Executes a development command in the terminal. The command must be an approved safe development command (e.g. npm, tsc, python). Shell injection or arbitrary execution is prohibited. Do NOT use shell operators like && or >.";
+      description = "Runs a shell command in the workspace and returns its exit code and output (the end of it when long). Use it to run tests, builds, linters and scripts, to try code (python3 -c, node -e), and for git status/diff/log. Pipes, && and redirection work. Each call starts in the workspace root (or cwd); `cd` does not carry over to the next call. Default timeout 120 seconds; pass timeout (up to 600) for slow commands. Prefer read_file, search_text and find_files for reading and searching, and edit_file/write_file for changing files.";
       capabilities = ["execute"];
       inputSchema = {
         type: "object",
         properties: {
-          executable: {
+          command: {
             type: "string",
-            description: "The executable to run (e.g., 'npm', 'tsc', 'pytest')"
-          },
-          args: {
-            type: "array",
-            items: { type: "string" },
-            description: "Arguments to pass to the executable"
+            description: "The command line to run, e.g. 'python3 -m unittest discover -s tests' or 'npm test 2>&1 | tail -40'"
           },
           cwd: {
             type: "string",
-            description: "Working directory relative to the workspace root. Defaults to the root if omitted."
+            description: "Folder to run it in, relative to the workspace root. Defaults to the root."
+          },
+          timeout: {
+            type: "number",
+            description: "Seconds before the command is stopped. Default 120, at most 600."
           },
           outsideSandbox: {
             type: "boolean",
             description: "Run outside COMU's sandbox. Only for a command that cannot work inside it (it needs the network, or to write outside the workspace). The user is asked every time, in every mode."
           }
         },
-        required: ["executable", "args"]
+        required: ["command"]
       };
       policy = new policy_1.CommandPolicy();
       processManager = new process_manager_1.ProcessManager();
@@ -28784,13 +28917,12 @@ var require_terminal_tool = __commonJS({
         if (!(0, tool_core_1.isInsideWorkspace)(targetCwd, rootPath)) {
           throw new Error(`WORKSPACE_BOUNDARY_VIOLATION: Cannot execute command outside of workspace root: ${rootPath}`);
         }
-        const plan = {
-          executable: args.executable,
-          args: args.args,
-          cwd: targetCwd,
-          source: "AGENT"
-        };
-        const decision = this.policy.evaluate(plan);
+        const shellLine = typeof args.command === "string" && args.command.trim() ? args.command : void 0;
+        if (!shellLine && !args.executable) {
+          throw new Error('INVALID_ARGUMENTS: give the command to run as `command`, e.g. { "command": "npm test" }.');
+        }
+        const plan = shellLine ? { ...(0, tool_core_1.shellInvocation)(shellLine), cwd: targetCwd, source: "AGENT" } : { executable: String(args.executable), args: Array.isArray(args.args) ? args.args.map(String) : [], cwd: targetCwd, source: "AGENT" };
+        const decision = shellLine ? this.policy.evaluateShell(shellLine, { outsideSandbox: args.outsideSandbox === true }) : this.policy.evaluate(plan);
         if (decision.decision !== "ALLOW") {
           throw new Error(`COMMAND_DENIED: ${decision.reason} (Category: ${decision.category})`);
         }
@@ -28801,8 +28933,7 @@ var require_terminal_tool = __commonJS({
         }
         const sandbox = !outside && confinement && (confinement.kind === "bubblewrap" || confinement.kind === "seatbelt") ? confinement : void 0;
         const result = await this.processManager.start(plan, {
-          timeoutMs: context.limits.maxCommandTimeoutMs || 3e4,
-          // 30 seconds default
+          timeoutMs: commandTimeoutMs(args.timeout, context.limits.maxCommandTimeoutMs),
           maxStdoutBytes: context.limits.maxStdoutBytes || 1024 * 1024,
           maxStderrBytes: context.limits.maxStderrBytes || 1024 * 1024,
           maxCombinedOutputBytes: context.limits.maxCombinedOutputBytes || 2 * 1024 * 1024,
@@ -28810,7 +28941,9 @@ var require_terminal_tool = __commonJS({
           sandbox
         });
         if (result.timedOut) {
-          throw new Error(`COMMAND_TIMEOUT: Process timed out. stdout: ${result.stdout} stderr: ${result.stderr}`);
+          const seconds = Math.round(commandTimeoutMs(args.timeout, context.limits.maxCommandTimeoutMs) / 1e3);
+          throw new Error(`COMMAND_TIMEOUT: stopped after ${seconds}s. If it needs longer, run it again with a larger timeout (at most 600). Output so far:
+${tailOf(`${result.stdout}${result.stderr}`, 4e3)}`);
         }
         if (result.cancelled) {
           throw new Error(`COMMAND_CANCELLED: Process was cancelled.`);
@@ -28826,6 +28959,15 @@ ${sanitized.stdout}`)) {
       }
     };
     exports2.TerminalTool = TerminalTool2;
+    function commandTimeoutMs(requestedSeconds, contextMs) {
+      const asked = Number(requestedSeconds);
+      if (Number.isFinite(asked) && asked > 0)
+        return Math.min(600, Math.max(1, asked)) * 1e3;
+      return contextMs && contextMs > 0 ? contextMs : 12e4;
+    }
+    function tailOf(text, max) {
+      return text.length > max ? `\u2026${text.slice(-max)}` : text;
+    }
   }
 });
 
@@ -29606,7 +29748,7 @@ var require_project_detector = __commonJS({
     exports2.ProjectDetector = void 0;
     var fs = __importStar(require("fs"));
     var path = __importStar(require("path"));
-    var ProjectDetector = class {
+    var ProjectDetector = class _ProjectDetector {
       static detect(cwd) {
         if (fs.existsSync(path.join(cwd, "package.json"))) {
           if (fs.existsSync(path.join(cwd, "tsconfig.json"))) {
@@ -29614,7 +29756,7 @@ var require_project_detector = __commonJS({
           }
           return "Node";
         }
-        if (fs.existsSync(path.join(cwd, "pyproject.toml")) || fs.existsSync(path.join(cwd, "requirements.txt"))) {
+        if (["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "Pipfile"].some((f) => fs.existsSync(path.join(cwd, f))) || _ProjectDetector.hasPythonSources(cwd)) {
           return "Python";
         }
         if (fs.existsSync(path.join(cwd, "go.mod"))) {
@@ -29627,6 +29769,19 @@ var require_project_detector = __commonJS({
           return "Java";
         }
         return "Unknown";
+      }
+      /** Plain Python with no packaging file: .py files at the top, or a tests folder of test_*.py. */
+      static hasPythonSources(cwd) {
+        const list = (dir) => {
+          try {
+            return fs.readdirSync(dir);
+          } catch {
+            return [];
+          }
+        };
+        if (list(cwd).some((f) => f.endsWith(".py")))
+          return true;
+        return ["tests", "test"].some((d) => list(path.join(cwd, d)).some((f) => /^test_.*\.py$|_test\.py$/.test(f)));
       }
     };
     exports2.ProjectDetector = ProjectDetector;
@@ -29687,7 +29842,7 @@ var require_command_resolver = __commonJS({
         }
         if (projectType === "Python") {
           if (context.target === "test")
-            return { executable: "pytest", args: [], cwd: context.cwd, source: "VALIDATION" };
+            return this.resolvePythonTests(context.cwd);
           if (context.target === "lint")
             return { executable: "flake8", args: [], cwd: context.cwd, source: "VALIDATION" };
           if (context.target === "typecheck")
@@ -29712,6 +29867,18 @@ var require_command_resolver = __commonJS({
             return { executable: "cargo", args: ["check"], cwd: context.cwd, source: "VALIDATION" };
         }
         return null;
+      }
+      /**
+       * pytest when it is installed, the standard library's unittest otherwise. Always asking for pytest
+       * left every project without it (a plain unittest suite, a machine without pytest) unchecked, and
+       * the task reported as failed.
+       */
+      static resolvePythonTests(cwd) {
+        if (onPath("pytest"))
+          return { executable: "pytest", args: ["-q"], cwd, source: "VALIDATION" };
+        const python = process.platform === "win32" ? "python" : "python3";
+        const start = ["tests", "test"].find((d) => fs.existsSync(path.join(cwd, d)) && fs.statSync(path.join(cwd, d)).isDirectory());
+        return { executable: python, args: ["-m", "unittest", "discover", ...start ? ["-s", start, "-t", "."] : []], cwd, source: "VALIDATION" };
       }
       static resolveNodeTarget(context) {
         const pkgPath = path.join(context.cwd, "package.json");
@@ -29758,6 +29925,10 @@ var require_command_resolver = __commonJS({
       }
     };
     exports2.CommandResolver = CommandResolver;
+    function onPath(name) {
+      const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+      return String(process.env.PATH ?? "").split(path.delimiter).some((dir) => dir && exts.some((ext) => fs.existsSync(path.join(dir, name + ext))));
+    }
   }
 });
 
@@ -30314,6 +30485,7 @@ var require_dist14 = __commonJS({
       OLLAMA_CAPABILITY_PROFILE: () => OLLAMA_CAPABILITY_PROFILE,
       OllamaProvider: () => OllamaProvider2,
       OpenAICompatibleProvider: () => OpenAICompatibleProvider2,
+      RATE_LIMIT_ATTEMPTS: () => RATE_LIMIT_ATTEMPTS,
       RequestSanitizer: () => RequestSanitizer,
       UNKNOWN_MODEL_CONTEXT: () => UNKNOWN_MODEL_CONTEXT,
       chooseContextWindow: () => chooseContextWindow,
@@ -30323,11 +30495,16 @@ var require_dist14 = __commonJS({
       parseShowResponse: () => parseShowResponse,
       providerErrorText: () => providerErrorText,
       providerHttpError: () => providerHttpError,
+      retryAfterMs: () => retryAfterMs,
       toNativeMessages: () => toNativeMessages,
       toNativeTools: () => toNativeTools
     });
     module2.exports = __toCommonJS(index_exports);
     var import_shared = require_dist2();
+    var RATE_LIMIT_ATTEMPTS = 10;
+    var RATE_LIMIT_BASE_DELAY_MS = 2e3;
+    var RATE_LIMIT_MAX_DELAY_MS = 3e4;
+    var RATE_LIMIT_RETRY_TIME_MS = 15e4;
     var ModelRequestManager = class {
       constructor(provider, onEvent, config) {
         this.provider = provider;
@@ -30391,11 +30568,11 @@ var require_dist14 = __commonJS({
        *
        * A blanket retry count spends the same budget on every failure, and two of them do not earn it.
        *
-       * A timeout gets one attempt. Retrying spends another full timeout window on a request that has
-       * already shown it will not finish in one, so a slow model cost three windows before the task
-       * failed and the news arrived three times later than the information did. If the budget is too
-       * small the answer is a bigger budget, which is a per-task setting now, not another attempt at
-       * the same wall.
+       * A timeout gets two attempts. It used to get one, when the window ran from the start of the
+       * request: a request that had not finished in one window would not finish in the next, and three
+       * windows did not fit a five-minute task. The window now measures silence (see execute), so a
+       * timeout means the provider went quiet, usually a busy shared endpoint holding the request in a
+       * queue, which a second attempt often gets past; and a task has thirty minutes.
        *
        * A gateway error gets two. 502, 503 and 504 are the provider's front door giving up rather than
        * the model refusing, so one retry is worth having; but they correlate with large requests, so a
@@ -30403,7 +30580,8 @@ var require_dist14 = __commonJS({
        * waiting. The rate is worth watching on its own: it should fall once prompts get smaller.
        */
       maxAttemptsFor(error) {
-        if (error instanceof import_shared.ProviderTimeoutError) return 1;
+        if (error instanceof import_shared.ProviderTimeoutError) return Math.min(2, this.config.maxAttempts);
+        if (error instanceof import_shared.ProviderRateLimitError) return Math.max(this.config.maxAttempts, RATE_LIMIT_ATTEMPTS);
         if (error instanceof import_shared.ProviderUnavailableError) return Math.min(2, this.config.maxAttempts);
         return this.config.maxAttempts;
       }
@@ -30440,7 +30618,7 @@ var require_dist14 = __commonJS({
           runId,
           attempt
         });
-        while (attempt <= this.config.maxAttempts) {
+        while (attempt <= Math.max(this.config.maxAttempts, RATE_LIMIT_ATTEMPTS)) {
           if (parentSignal?.aborted) {
             const err = new import_shared.ProviderCancelledError("Request cancelled before start");
             this.emitCancelled(taskId, runId, requestId, attempt);
@@ -30462,6 +30640,18 @@ var require_dist14 = __commonJS({
           if (parentSignal) {
             parentSignal.addEventListener("abort", onParentAbort);
           }
+          let failTimeout = () => {
+          };
+          const timeoutPromise = new Promise((_, reject) => {
+            failTimeout = reject;
+          });
+          const armTimeout = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+              controller.abort();
+              failTimeout(new import_shared.ProviderTimeoutError(`Provider request timed out after ${this.config.modelRequestTimeoutMs}ms with nothing received`));
+            }, this.config.modelRequestTimeoutMs);
+          };
           const context = {
             requestId,
             taskId,
@@ -30471,15 +30661,13 @@ var require_dist14 = __commonJS({
             attempt,
             maxAttempts: this.config.maxAttempts,
             startedAt: attemptStartTime,
-            onDelta: emitDelta
+            onDelta: (delta) => {
+              armTimeout();
+              emitDelta(delta);
+            }
           };
           try {
-            const timeoutPromise = new Promise((_, reject) => {
-              timer = setTimeout(() => {
-                controller.abort();
-                reject(new import_shared.ProviderTimeoutError(`Provider request timed out after ${this.config.modelRequestTimeoutMs}ms`));
-              }, this.config.modelRequestTimeoutMs);
-            });
+            armTimeout();
             const generatePromise = this.provider.generate(request, context);
             const response = await Promise.race([generatePromise, timeoutPromise]);
             const latencyMs = Date.now() - attemptStartTime;
@@ -30546,13 +30734,11 @@ var require_dist14 = __commonJS({
               }
               throw error;
             }
-            const delay = Math.min(
-              this.config.retryMaxDelayMs,
-              this.config.retryBaseDelayMs * Math.pow(2, attempt - 1)
-            );
+            const rateLimited = error instanceof import_shared.ProviderRateLimitError;
+            const delay = rateLimited ? Math.min(RATE_LIMIT_MAX_DELAY_MS, error.retryAfterMs ?? RATE_LIMIT_BASE_DELAY_MS * Math.pow(2, attempt - 1)) : Math.min(this.config.retryMaxDelayMs, this.config.retryBaseDelayMs * Math.pow(2, attempt - 1));
             const jitter = delay * 0.1 * (Math.random() * 2 - 1);
             const finalDelay = Math.round(delay + jitter);
-            if (elapsedTotal + finalDelay > this.config.maxRetryTimeMs) {
+            if (elapsedTotal + finalDelay > (rateLimited ? Math.max(this.config.maxRetryTimeMs, RATE_LIMIT_RETRY_TIME_MS) : this.config.maxRetryTimeMs)) {
               throw error;
             }
             this.onEvent({
@@ -30640,10 +30826,17 @@ var require_dist14 = __commonJS({
       }
       const message = `${providerName} refused the request (${code}): ${said}`;
       if (status === 401 || status === 403) return new import_shared2.ProviderAuthenticationError(`${message} Check the API key.`);
-      if (status === 429) return new import_shared2.ProviderRateLimitError(message);
+      if (status === 429) return new import_shared2.ProviderRateLimitError(message, retryAfterMs(options.retryAfter));
       if (status === 400 || status === 422) return new import_shared2.ProviderInvalidRequestError(message);
       if (status === 502 || status === 503 || status === 504) return new import_shared2.ProviderUnavailableError(message);
       return new import_shared2.ProviderError(message);
+    }
+    function retryAfterMs(value, now = Date.now()) {
+      if (!value) return void 0;
+      const seconds = Number(value);
+      if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1e3);
+      const at = Date.parse(value);
+      return Number.isFinite(at) ? Math.max(0, at - now) : void 0;
     }
     var DEFAULT_OPENAI_CAPABILITY_PROFILE = {
       id: "openai-standard",
@@ -31034,7 +31227,8 @@ var require_dist14 = __commonJS({
               status: response.status,
               body: errorText,
               modelId,
-              redact: (text) => this.redactKey(text)
+              redact: (text) => this.redactKey(text),
+              retryAfter: response.headers?.get?.("retry-after")
             });
           }
           if (sanitizedBody.stream && response.body) {
@@ -33071,7 +33265,7 @@ var require_dist19 = __commonJS({
       const out = [];
       const sections = { push: (text, id = `section-${out.length}`) => out.push({ id, text, evictable: true }) };
       sections.push(
-        "You are COMU, a software engineering agent working inside the user's repository. You act through the tools you are given; you cannot see or change anything any other way.",
+        "You are COMU, a coding agent working in the user's repository. You do the task the user gives you, end to end, through the tools you are given; you cannot see or change anything any other way.",
         "identity"
       );
       sections.push(
@@ -33120,15 +33314,26 @@ var require_dist19 = __commonJS({
       if (canWrite) {
         sections.push(
           [
-            "## Leave the workspace as you would want it reviewed",
-            "Change only the files the task needs. Do not create scratch files, debugging scripts, notes, backups or copies of files anywhere in the workspace: you have no tool to delete them afterwards, and every file you create is part of your change and will be reviewed as such. If you need to try something, use the project's existing tests and commands."
-          ].join("\n")
+            "## How to work",
+            "- Keep going until the task is completely done and checked. Do not stop at an analysis or a partial fix, and do not ask the user to confirm something you can find out with your tools.",
+            "- First find your way: locate the relevant code and its tests, and read them, before you change anything. Never edit a file you have not read in this task.",
+            "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
+            '- Use the names, file paths, signatures and exports exactly as the request states them ("export a class X" means a named export X); other code and tests will rely on them as written. Write your own tests against that same interface.',
+            canRun ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it." : "- Then re-read what you changed and make sure it does what was asked.",
+            "- Keep what already works working: when you change existing code, check that its existing behaviour is unchanged unless the task asks to change it" + (canRun ? ", by running it if nothing tests it." : "."),
+            "- Before you finish, go through the task's requirements one by one, including every example and edge case it names, and make sure your change meets each" + (canRun ? "; test the ones you can." : "."),
+            "- After a change that reaches across files (a rename, a changed signature, a moved module), search the whole workspace for the old form, in code, tests and docs, and handle every hit you find.",
+            ...canRun ? ["- When you rewrite code to make it faster or cleaner without changing what it does, keep a copy of the original and compare old against new on many varied inputs (repeated values, empty input, order, edge cases) until their results are identical; then delete the copy."] : [],
+            "- When a tool call fails, read the error and change your approach. Do not repeat a call that failed in the same way.",
+            "- Leave no scratch files, debugging scripts, notes or backups in the workspace" + (canRun ? "; if you create one to try something, delete it before you finish." : ".")
+          ].join("\n"),
+          "how-to-work"
         );
       }
       sections.push(
         [
           "## Finishing",
-          input.expectedMutation ? "You are finished when the change the task asks for is made and you have checked it with the project's tests or checks. When you stop calling tools, your final message is your report: say what you changed, in which files, and how you checked it. After you finish, COMU runs its own verification; it decides whether the task is verified, not your report." : "When you stop calling tools, your final message is your answer. Base it on what you actually read.",
+          input.expectedMutation ? "You are finished when the change the task asks for is made and checked. When you stop calling tools, your final message is a short report: what you changed, in which files, and how you checked it. After you finish, COMU runs the project's checks; if they fail, you get the failure back to fix." : "When you stop calling tools, your final message is your answer. Base it on what you actually read.",
           "Never claim something you have not seen happen. If you did not run the tests, do not say they pass. If a check failed or could not run, say so plainly. An honest report of an unfinished task is better than a claim of a finished one."
         ].join("\n"),
         "finishing"
@@ -33183,25 +33388,26 @@ var require_dist19 = __commonJS({
         TOOL_GUIDE = [
           {
             names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "list_symbols", "read_file"],
-            guide: 'Finding your way: get_workspace_tree for the layout, list_directory for one folder, find_files to locate files by name pattern ("*.test.ts", "src/**/*.py"), search_text to find where a symbol or string is used (narrow it with path and include), list_symbols for the outline of a file or folder (its definitions and the line each starts at), read_file to read a file or a line range of one. Search or outline before reading many files or a long one, and read a file before you change it.'
+            guide: 'Finding your way: find_files to locate files by pattern ("**/*.py", "src/**/*.test.ts"), search_text to find where a name or string appears (narrow it with path and include), list_directory for one folder, read_file to read a file (numbered lines; startLine/endLine for part of a long one). Read a file before you change it.'
           },
           {
             names: ["edit_file", "write_file", "create_file"],
-            guide: "Changing files: edit_file for a targeted change to an existing file (preferred, it keeps the rest of the file intact; copy oldText from the file as you read it, and set replaceAll to rename every occurrence), write_file to replace a file's whole content, create_file for a new file the task needs. When COMU runs in an editor, the result of a change may list the problems the editor's language services report in that file: fix the ones your change introduced before moving on."
-          },
-          {
-            names: ["run_tests", "run_typecheck", "run_build", "run_linter"],
-            guide: "Checking your work: run_tests, run_typecheck, run_build and run_linter run the project's own configured commands. Use them to confirm a change rather than assuming it works."
+            guide: `Changing files: edit_file for a change to an existing file. Its oldText is copied exactly from what read_file showed you, without the "12: " line-number prefixes, with enough surrounding lines to be unique; set replaceAll to change every occurrence. write_file creates a new file or replaces a whole file; it makes missing folders. When COMU runs in an editor, a change's result may list problems the editor reports in that file: fix the ones your change introduced.`
           },
           {
             names: ["execute_command"],
-            guide: "execute_command runs one program with arguments, without a shell, in the workspace. Use it when no dedicated tool fits; prefer the dedicated tools above."
+            guide: "execute_command runs a shell command in the workspace and gives back its exit code and output: run the tests, a build, a linter, a quick script (python3 -c, node -e), git status or git diff. Pipes, && and redirection work; each call starts in the workspace root."
           },
           {
-            names: ["git_status", "git_diff", "git_create_branch", "git_stage_files", "git_commit", "git_push"],
-            guide: "Git: git_status and git_diff to see what has changed. Do not stage, commit, branch or push unless the task asks for it."
+            names: ["run_tests", "run_typecheck", "run_build", "run_linter"],
+            guide: "run_tests, run_typecheck, run_build and run_linter run the project's own configured checks."
+          },
+          {
+            names: ["git_create_branch", "git_stage_files", "git_commit", "git_push"],
+            guide: "Git: commit, branch or push only when the task asks for it, with the git_* tools; the shell cannot change git state."
           },
           { names: ["web_docs"], guide: "web_docs looks up library or API documentation when the code alone does not answer a question." },
+          { names: ["update_plan"], guide: "update_plan keeps a short to-do list the user can see, for a task with several steps." },
           {
             names: ["delegate_subtask"],
             guide: "delegate_subtask hands a self-contained piece of work to a supervised worker: RESEARCH to investigate, VERIFICATION to run checks, and, where you may change files, IMPLEMENTATION to make a change in a private copy of the workspace that comes back to you as a proposal. Workers asked for in one response run in parallel: use them for independent pieces (separate modules, separate files, each with its own paths), and do small or tightly connected work yourself. A proposal changes nothing until you review it and call apply_worker_changes; each applied file is approved and recorded like your own edits."
@@ -33227,6 +33433,7 @@ var require_dist19 = __commonJS({
       return text;
     }
     var ENGINEERING_KEYWORDS;
+    var SENTENCE_ACTION;
     var FILE_REFERENCE;
     var CONTINUATION;
     var POLITENESS_PREFIX;
@@ -33234,7 +33441,8 @@ var require_dist19 = __commonJS({
     var init_intent_router = __esm({
       "src/interaction/intent_router.ts"() {
         "use strict";
-        ENGINEERING_KEYWORDS = /\b(fail|failing|broken|bug|error|tests?|issue|repair|patch|changes?|edits?|mutation|refactor|benchmark|cancellation|e2e|prompt)\b/i;
+        ENGINEERING_KEYWORDS = /\b(fail|failing|fails|broken|bug|bugs|error|errors|tests?|issue|repair|patch|changes?|edits?|mutation|refactor|benchmark|cancellation|e2e|prompt|crash|crashes|crashed|crashing|exception|traceback|stack trace|too slow|slow|faster|performance|optimi[sz]e|regression|doesn't work|does not work|not working)\b/i;
+        SENTENCE_ACTION = /(?:^|[.!?:]\s+|\n\s*)(?:please\s+)?(fix|implement|make|add|update|refactor|create|delete|remove|rename|write|build|change|convert|migrate|optimi[sz]e|speed up|improve|support|handle|replace|move|extract)\b/i;
         FILE_REFERENCE = /[\\/]|\b[\w-]+\.[a-z0-9]{1,5}\b/i;
         CONTINUATION = /^(?:(?:continue|resume|proceed|retry|carry on|keep going|go on|go ahead|try again|finish)(?:\s+(?:the|this|that|your|my))?(?:\s+(?:task|work|job|it|one|where you left off|from where you (?:left|stopped)(?: off)?|with (?:it|the task|the work)))?|pick up where you left off|do it|yes,? continue|ok,? continue)[\s.!]*$/i;
         POLITENESS_PREFIX = /^(?:(?:hey|hi|hello|ok|okay)[,!]?\s+)?(?:comu[,:]?\s+)?(?:please|kindly|can you|could you|would you|will you|would you mind|i need you to|i want you to|i'd like you to|i would like you to|i need to|i want to|i'd like to|i would like to|let's|lets|go ahead and|just)\s+/i;
@@ -33296,7 +33504,7 @@ var require_dist19 = __commonJS({
               };
             }
             const agentRegex = /^(fix|implement|refactor|add|update|create|delete|remove|run|test|build|check|modify|write|verify|investigate|repair|do|scenario|e2e|break|task|debug|undo|revert)\b/i;
-            if (agentRegex.test(text) || ENGINEERING_KEYWORDS.test(text)) {
+            if (agentRegex.test(text) || SENTENCE_ACTION.test(message) || ENGINEERING_KEYWORDS.test(text)) {
               return {
                 mode: "AGENT",
                 confidence: 0.8,
@@ -33392,16 +33600,18 @@ var require_dist19 = __commonJS({
             if (ctx) return ctx;
             const det = this.checkDeterministic(message);
             if (det) return det;
-            if (classifier) {
-              return classifier.classify(message, ids.taskId, ids.runId, signal);
-            }
-            return {
-              mode: "AMBIGUOUS",
-              confidence: 0,
+            const act = (why) => ({
+              mode: "AGENT",
+              confidence: 0.5,
               source: "fallback",
-              reasons: ["insufficient execution intent and no classifier available"],
-              requiresClarification: true
-            };
+              reasons: [why, "unclear request: working on it with tools rather than asking"],
+              requiresClarification: false
+            });
+            if (classifier) {
+              const result = await classifier.classify(message, ids.taskId, ids.runId, signal);
+              return result.mode === "AMBIGUOUS" ? act(result.reasons[0] ?? "the model could not classify it") : result;
+            }
+            return act("no classifier available");
           }
         };
       }
@@ -33892,10 +34102,10 @@ var require_dist19 = __commonJS({
             }
             return {
               classification: {
-                mode: "ASK",
+                mode: "AGENT",
                 confidence: 0.5,
                 source: "fallback",
-                reasons: ["still ambiguous after clarification; proceeding read-only (ASK) rather than asking again"],
+                reasons: ["still unclear after clarification; working on it with tools rather than asking again"],
                 requiresClarification: false
               },
               userPrompt
@@ -34031,6 +34241,7 @@ var require_dist19 = __commonJS({
     var import_protocol3 = require_dist13();
     var import_diff_engine3 = require_dist4();
     var import_path3 = require("path");
+    var import_tool_core2 = require_dist3();
     var MAX_DIFF_CHARS = 2e4;
     var SHORT_COMMAND_ARGS = 6;
     var ADAPTED = {
@@ -34076,8 +34287,9 @@ var require_dist19 = __commonJS({
        * `npm run build` and `npm run deploy` are distinct grants. Long argument vectors keep the first
        * two arguments and the count, which still separates subcommands.
        */
-      static commandKey(executable, args, outsideSandbox = false) {
+      static commandKey(executable, args, outsideSandbox = false, shell) {
         const prefix = outsideSandbox ? "cmd-outside:" : "cmd:";
+        if (typeof shell === "string") return `${prefix}${shell.trim().replace(/\s+/g, " ")}`;
         const exe = String(executable || "").trim().toLowerCase().split(/[/\\]/).pop() || "";
         const list = Array.isArray(args) ? args.map((a) => String(a).trim()).filter((a) => a.length > 0) : [];
         if (list.length <= SHORT_COMMAND_ARGS) {
@@ -34104,7 +34316,7 @@ var require_dist19 = __commonJS({
           return keys;
         }
         if (payload.command) {
-          return [_ApprovalGate.commandKey(payload.command.executable, payload.command.args, payload.command.outsideSandbox === true)];
+          return [_ApprovalGate.commandKey(payload.command.executable, payload.command.args, payload.command.outsideSandbox === true, payload.command.shell)];
         }
         if (payload.kind === "git_push") {
           return [];
@@ -34127,7 +34339,7 @@ var require_dist19 = __commonJS({
         }
         if (payload.command) {
           const outside = payload.command.outsideSandbox === true;
-          const key = _ApprovalGate.commandKey(payload.command.executable, payload.command.args, outside);
+          const key = _ApprovalGate.commandKey(payload.command.executable, payload.command.args, outside, payload.command.shell);
           return [{ key, label: outside ? "Approve this exact command outside the sandbox for this session" : "Approve this exact command for this session" }];
         }
         if (payload.kind === "git_push") {
@@ -34161,18 +34373,21 @@ var require_dist19 = __commonJS({
           const applied = _ApprovalGate.applyEdits(baseline?.content ?? "", read.ok ? read.edits : []);
           payload = this.filePayload("file_edit", tool.name, path5, applied.content, baseline, applied.note);
         } else if (tool.name === "execute_command") {
-          const executable = String(a.executable ?? "");
-          const argv = Array.isArray(a.args) ? a.args.map((x) => String(x)) : [];
+          const shell = typeof a.command === "string" && a.command.trim() ? a.command : void 0;
+          const invocation = shell ? (0, import_tool_core2.shellInvocation)(shell) : void 0;
+          const executable = invocation ? invocation.executable : String(a.executable ?? "");
+          const argv = invocation ? invocation.args : Array.isArray(a.args) ? a.args.map((x) => String(x)) : [];
           const cwd = (0, import_path3.resolve)(this.options.workspaceRoot, typeof a.cwd === "string" && a.cwd ? a.cwd : ".");
           const outside = _ApprovalGate.isOutsideSandbox(a) && this.options.sandbox !== void 0 && this.options.sandbox !== "none";
           const inside = this.options.sandbox === "bubblewrap" || this.options.sandbox === "seatbelt" ? this.options.sandbox : void 0;
           payload = {
             kind: "command",
             tool: tool.name,
-            summary: `Run ${[executable, ...argv].join(" ")}${outside ? " outside the sandbox" : ""}`.trim(),
+            summary: `Run ${shell ?? [executable, ...argv].join(" ")}${outside ? " outside the sandbox" : ""}`.trim(),
             command: {
               executable,
               args: argv,
+              ...shell ? { shell } : {},
               cwd,
               ...outside ? { outsideSandbox: true } : inside ? { sandbox: inside } : {}
             },
@@ -34373,13 +34588,16 @@ var require_dist19 = __commonJS({
           decision: decision.reason,
           scopeKey: decision.scopeKey,
           path: payload.file?.path,
-          command: payload.command ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd, ...payload.command.outsideSandbox ? { outsideSandbox: true } : {} } : void 0
+          command: payload.command ? { executable: payload.command.executable, args: payload.command.args, cwd: payload.command.cwd, ...payload.command.shell !== void 0 ? { shell: payload.command.shell } : {}, ...payload.command.outsideSandbox ? { outsideSandbox: true } : {} } : void 0
         });
       }
       static describe(payload) {
         if (payload.file) {
           const f = payload.file;
           return `${f.operation === "CREATE" ? "Create" : "Modify"} ${f.path}: +${f.additions} -${f.deletions}${f.note ? ` (note: ${f.note})` : ""}. Review the diff below.`;
+        }
+        if (payload.command?.shell !== void 0) {
+          return `Run the shell command ${JSON.stringify(payload.command.shell)} in ${payload.command.cwd}.`;
         }
         if (payload.command) {
           return `Run ${JSON.stringify([payload.command.executable, ...payload.command.args])} in ${payload.command.cwd}. No shell is involved; this is the exact argument vector.`;
@@ -34389,7 +34607,7 @@ var require_dist19 = __commonJS({
     };
     var import_model_core3 = require_dist14();
     var import_shared2 = require_dist2();
-    var import_tool_core2 = require_dist3();
+    var import_tool_core22 = require_dist3();
     var import_planning_engine2 = require_dist15();
     var import_verification_engine2 = require_dist16();
     var import_diagnostics_engine = require_dist17();
@@ -34992,6 +35210,272 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
       return text.length > max ? `${text.slice(0, max)}
 [cut to ${max} characters]` : text;
     }
+    var MAX_COMMAND_OUTPUT = 16e3;
+    var MAX_LINE = 2e3;
+    var MAX_MATCHES = 200;
+    var MAX_FILES = 500;
+    var MAX_OTHER = 2e4;
+    function formatToolResult(tool, args, result, context = {}) {
+      if (typeof result === "string") return result;
+      const r = result ?? {};
+      switch (tool) {
+        case "read_file":
+          if (typeof r.content === "string") return formatRead(String(args?.path ?? r.path ?? ""), r);
+          break;
+        case "list_directory":
+          if (Array.isArray(result)) return formatListing(result);
+          break;
+        case "get_workspace_tree":
+          if (typeof r.tree === "string") return r.truncated ? `${r.tree}
+(tree truncated)` : r.tree;
+          break;
+        case "find_files":
+          if (Array.isArray(r.files)) return formatFiles(r.files, !!r.truncated);
+          break;
+        case "search_text":
+          if (Array.isArray(r.matches)) return formatMatches(r.matches, !!r.truncated);
+          break;
+        case "edit_file":
+          if (r.success) return formatEdit(String(args?.path ?? ""), r, context);
+          break;
+        case "write_file":
+        case "create_file":
+          if (r.success !== false) return formatWrite(tool, String(args?.path ?? ""), args?.content, context);
+          break;
+        case "execute_command":
+          if ("exitCode" in r || "stdout" in r) return formatCommand(r);
+          break;
+      }
+      const json = JSON.stringify(result);
+      return json.length > MAX_OTHER ? `${json.slice(0, MAX_OTHER)}\u2026 (${json.length - MAX_OTHER} more characters)` : json;
+    }
+    function formatRead(path5, r) {
+      const lines = String(r.content).split(/\r?\n/);
+      const first = typeof r.startLine === "number" && r.startLine > 0 ? r.startLine : 1;
+      const total = typeof r.lineCount === "number" ? r.lineCount : lines.length;
+      const body = lines.map((line, i) => `${first + i}: ${line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}\u2026 (line cut)` : line}`).join("\n");
+      const last = first + lines.length - 1;
+      if (first === 1 && last >= total) return `${body}
+(end of ${path5}, ${total} line${total === 1 ? "" : "s"})`;
+      const more = last < total ? `; read from startLine ${last + 1} for more` : "";
+      return `${body}
+(lines ${first}-${last} of ${total} in ${path5}${more})`;
+    }
+    function formatListing(entries) {
+      if (entries.length === 0) return "(empty folder)";
+      const names = entries.map((e) => e.isDirectory ? `${e.name}/` : e.name).sort();
+      return names.slice(0, MAX_FILES).join("\n") + (names.length > MAX_FILES ? `
+(${names.length - MAX_FILES} more)` : "");
+    }
+    function formatFiles(files, truncated) {
+      if (files.length === 0) return "No files match.";
+      const shown = files.slice(0, MAX_FILES).join("\n");
+      return files.length > MAX_FILES || truncated ? `${shown}
+(more files match; narrow the pattern)` : shown;
+    }
+    function formatMatches(matches, truncated) {
+      if (matches.length === 0) return "No matches.";
+      const lines = matches.slice(0, MAX_MATCHES).map((m) => {
+        const text = String(m.preview ?? m.lineContent ?? m.text ?? "").replace(/\r?\n$/, "");
+        return `${m.path ?? m.file ?? "?"}:${m.line ?? "?"}: ${text.length > 300 ? `${text.slice(0, 300)}\u2026` : text}`;
+      });
+      const note = matches.length > MAX_MATCHES || truncated ? `
+(more matches; narrow the search with path or include)` : "";
+      return `${matches.length}${truncated ? "+" : ""} match${matches.length === 1 ? "" : "es"}:
+${lines.join("\n")}${note}`;
+    }
+    function changedRegion(before, after, context = 3, maxLines = 40) {
+      const a = before.split(/\r?\n/);
+      const b = after.split(/\r?\n/);
+      let start = 0;
+      while (start < a.length && start < b.length && a[start] === b[start]) start++;
+      if (start === a.length && start === b.length) return void 0;
+      let endA = a.length - 1;
+      let endB = b.length - 1;
+      while (endA >= start && endB >= start && a[endA] === b[endB]) {
+        endA--;
+        endB--;
+      }
+      const from = Math.max(0, start - context);
+      const to = Math.min(b.length - 1, endB + context);
+      const shown = b.slice(from, to + 1).map((line, i) => `${from + i + 1}: ${line}`);
+      if (shown.length > maxLines) return `${shown.slice(0, maxLines).join("\n")}
+(\u2026 ${shown.length - maxLines} more changed lines)`;
+      return shown.join("\n");
+    }
+    function formatEdit(path5, r, context) {
+      const n = typeof r.replacements === "number" ? r.replacements : 1;
+      const adapted = Array.isArray(r.matchedBy) && r.matchedBy.some((m) => m !== "exact") ? " (oldText matched after allowing for whitespace or indentation differences; check the result)" : "";
+      const head = `Edited ${path5}: ${n} replacement${n === 1 ? "" : "s"}${adapted}.`;
+      if (context.before === void 0 || context.after === void 0) return head;
+      const region = changedRegion(context.before, context.after);
+      return region ? `${head} The changed lines now read:
+${region}` : head;
+    }
+    function formatWrite(tool, path5, content, context) {
+      const text = typeof content === "string" ? content : context.after ?? "";
+      const lines = text === "" ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length;
+      const verb = context.before === void 0 ? "Created" : "Wrote";
+      return `${verb} ${path5} (${lines} line${lines === 1 ? "" : "s"}).`;
+    }
+    function formatCommand(r) {
+      const out = `${r.stdout ?? ""}${r.stderr ? `${r.stdout ? "\n" : ""}${r.stderr}` : ""}`.replace(/\s+$/, "");
+      const shown = out.length > MAX_COMMAND_OUTPUT ? `\u2026(${out.length - MAX_COMMAND_OUTPUT} characters cut from the start)
+${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
+      const parts = [`Exit code ${r.exitCode ?? "unknown"}`, shown || "(no output)"];
+      if (r.sandboxNote) parts.push(String(r.sandboxNote));
+      return parts.join("\n");
+    }
+    var CORE_TOOLS = ["read_file", "list_directory", "find_files", "search_text", "edit_file", "write_file", "execute_command"];
+    var GIT_TOOLS = ["git_create_branch", "git_stage_files", "git_commit", "git_push"];
+    var GIT_WORDS = /\b(git|commit|commits|push|branch|stage|staged|pull request|PR)\b/i;
+    var WORKER_WORDS = /\b(parallel|in parallel|workers?|subagents?|delegate|concurrently)\b/i;
+    function offeredToolNames(prompt, override) {
+      if (override && override.length > 0) return new Set(override);
+      const names = new Set(CORE_TOOLS);
+      if (GIT_WORDS.test(prompt)) for (const n of GIT_TOOLS) names.add(n);
+      if (WORKER_WORDS.test(prompt)) names.add("delegate_subtask");
+      return names;
+    }
+    var UPDATE_PLAN_TOOL = {
+      name: "update_plan",
+      description: "Keep a short to-do list for a task with several steps, and update it as you go: mark one step in_progress at a time and mark steps completed as you finish them. The user sees it. Skip it for a task you can do in one or two steps.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          steps: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                step: { type: "string", description: "What the step does, in a few words" },
+                status: { type: "string", enum: ["pending", "in_progress", "completed"] }
+              },
+              required: ["step", "status"]
+            }
+          }
+        },
+        required: ["steps"]
+      }
+    };
+    var STATUS = {
+      pending: "PENDING",
+      in_progress: "RUNNING",
+      completed: "COMPLETED"
+    };
+    function planFromModel(taskId, goal, args, previous) {
+      const raw = args?.steps;
+      if (!Array.isArray(raw) || raw.length === 0) return "update_plan needs steps: a list of { step, status }.";
+      const steps = [];
+      for (const [i, item] of raw.slice(0, 30).entries()) {
+        const title = String(item?.step ?? item?.title ?? "").trim();
+        if (!title) return `step ${i + 1} has no text.`;
+        const status = STATUS[String(item?.status ?? "pending").toLowerCase()] ?? "PENDING";
+        steps.push({ id: `todo-${i + 1}`, type: "IMPLEMENT", title: title.slice(0, 200), description: "", dependencies: [], status, attempts: 0 });
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const allDone = steps.every((s) => s.status === "COMPLETED");
+      return {
+        planId: previous?.planId ?? `plan-${taskId}`,
+        taskId,
+        version: (previous?.version ?? 0) + 1,
+        goal: goal.slice(0, 500),
+        steps,
+        status: allDone ? "COMPLETED" : "EXECUTING",
+        createdAt: previous?.createdAt ?? now,
+        updatedAt: now
+      };
+    }
+    var MAX_CHECK_OUTPUT = 6e3;
+    function checksFailedMessage(result, diagnosis, round, rounds, changedNothing = false) {
+      const failed = result.checks.filter((c) => c.status === "FAILED");
+      const count = failed.length === 1 ? "one failed" : `${failed.length} failed`;
+      const lines = [
+        changedNothing ? `You have not changed any files, and COMU ran the project's checks: ${count}. The task is not done yet:` : `COMU ran the project's checks on your change and ${count}:`
+      ];
+      for (const check of failed) {
+        lines.push("", `${check.name}${check.command ? ` (\`${check.command}\`)` : ""}${typeof check.exitCode === "number" ? `, exit code ${check.exitCode}` : ""}:`);
+        const output = String(check.details ?? check.evidence?.stderr ?? check.evidence?.stdout ?? "").trim();
+        if (output) lines.push(output.length > MAX_CHECK_OUTPUT ? `\u2026${output.slice(-MAX_CHECK_OUTPUT)}` : output);
+      }
+      if (diagnosis?.affectedFiles?.length) lines.push("", `Files involved: ${diagnosis.affectedFiles.slice(0, 10).join(", ")}`);
+      lines.push(
+        "",
+        `Find the cause and fix it, run the failing check yourself to confirm, then finish. (Round ${round} of ${rounds}.) If the failure is not caused by your change and cannot be fixed within this task, say so plainly in your final message.`
+      );
+      return lines.join("\n");
+    }
+    var MAX_REVIEW_DIFF = 16e3;
+    var MAX_REVIEW_REQUEST = 4e3;
+    function reviewMessage(request, diffs) {
+      const ask = request.length > MAX_REVIEW_REQUEST ? `${request.slice(0, MAX_REVIEW_REQUEST)}\u2026` : request;
+      let shown = "";
+      const cut = [];
+      for (const { path: path5, diff } of diffs) {
+        if (shown.length + diff.length > MAX_REVIEW_DIFF) {
+          cut.push(path5);
+          continue;
+        }
+        shown += `${diff.trimEnd()}
+`;
+      }
+      const lines = [
+        "Before this is handed over, review your change as a strict reviewer would. The request was:",
+        "",
+        "<request>",
+        ask.trim(),
+        "</request>",
+        "",
+        "Your change, as a diff of every file you changed:",
+        "",
+        "```diff",
+        shown.trimEnd() || "(no textual changes)",
+        "```"
+      ];
+      if (cut.length > 0) lines.push("", `Not shown, to keep this short; read them yourself: ${cut.join(", ")}.`);
+      lines.push(
+        "",
+        "Check, one at a time:",
+        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? Are the names, file paths, function signatures and exports exactly as the request gives them ("exports a class X" is a named export X), since other code will use them as written?',
+        "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
+        "3. Leftovers: debugging output, scratch files, commented-out code, the old form still used somewhere after a rename or a changed signature.",
+        "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."
+      );
+      return lines.join("\n");
+    }
+    var STALL_NOTE_AT = 12;
+    var STALL_WITHDRAW_AT = 24;
+    function stallNote(calls) {
+      return `You have made ${calls} tool calls since your last change to any file. If the work is done and checked, stop calling tools now and write your final report. If something is still wrong, change it now rather than inspecting it again.`;
+    }
+    var STALL_WITHDRAWN_NOTE = "You have been inspecting without changing anything for too long, so tools are no longer available for this task. Write your final report now: what you changed, in which files, how you checked it, and anything that is still unresolved.";
+    function callKey(name, args) {
+      try {
+        return `${name}:${JSON.stringify(args)}`;
+      } catch {
+        return `${name}:?`;
+      }
+    }
+    function repeatCount(recent) {
+      if (recent.length === 0) return 0;
+      const last = recent[recent.length - 1];
+      let n = 0;
+      for (let i = recent.length - 1; i >= 0 && recent[i] === last; i--) n++;
+      return n;
+    }
+    var REPEAT_NOTE = "Note: this is the third time in a row you made exactly this call. Repeating it will not change the result: read the error or output above, and try a different approach.";
+    var FINISH_NAMES = /* @__PURE__ */ new Set(["finish", "final_report", "final_answer", "done", "complete", "complete_task", "task_complete", "attempt_completion", "submit", "end_task"]);
+    function finishCall(calls, isTool) {
+      if (!calls || calls.length === 0) return void 0;
+      if (!calls.every((c) => FINISH_NAMES.has(String(c.name).toLowerCase()) && !isTool(c.name))) return void 0;
+      const args = calls[0].arguments ?? {};
+      const said = [args.result, args.message, args.summary, args.answer, args.text, args.final_answer].find((v) => typeof v === "string" && v.trim());
+      return typeof said === "string" ? said : " ";
+    }
+    function samePlan(a, b) {
+      return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
+    }
+    var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
     function compareDiagnostics(before, after) {
@@ -35060,7 +35544,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
       if (!args || typeof args !== "object") return void 0;
       let raw;
       if (tool === "execute_command") {
-        raw = [args.executable, ...Array.isArray(args.args) ? args.args : []].filter(Boolean).join(" ");
+        raw = typeof args.command === "string" && args.command.trim() ? args.command : [args.executable, ...Array.isArray(args.args) ? args.args : []].filter(Boolean).join(" ");
       } else if (tool === "delegate_subtask") {
         raw = args.goal ?? args.type;
       } else if (tool === "search_text") {
@@ -35199,6 +35683,8 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           diagnostics: ctx.diagnostics,
           repoMap: ctx.repoMap,
           sandbox: ctx.sandbox,
+          offeredTools: ctx.offeredTools,
+          review: ctx.review,
           workspaceRoot: ctx.workspaceRoot,
           workspaceId: ctx.workspaceId,
           limits: ctx.limits,
@@ -35212,7 +35698,6 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
         const startTime = Date.now();
         let steps = 0;
         let toolCallsCount = 0;
-        let totalValidationRuns = 0;
         ctx.onEvent({
           type: "task.started",
           eventId: (0, import_protocol3.newEventId)(),
@@ -35239,7 +35724,7 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           permissions: permissionsFromContract(contract),
           // One cancellation mechanism, always present: an orchestrator context without a signal gets
           // one that never aborts rather than a tool silently losing the ability to stop.
-          abortSignal: ctx.abortSignal ?? (0, import_tool_core2.neverAborted)(),
+          abortSignal: ctx.abortSignal ?? (0, import_tool_core22.neverAborted)(),
           // Every command the task runs, the model's and the checks', in the task's sandbox. The
           // verification context below inherits it, and so do workers.
           ...ctx.sandbox ? { sandbox: ctx.sandbox } : {}
@@ -35251,7 +35736,6 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
         const autonomy = ctx.autonomy || "ask";
         let waitingMs = 0;
         const elapsedMs = () => Date.now() - startTime - waitingMs;
-        let repairStartedAtMs;
         const approvalGate = new ApprovalGate({
           taskId: ctx.taskId,
           autonomy,
@@ -35305,55 +35789,23 @@ You may change only: ${scope.join(", ")}. Anything else you think needs to chang
           } catch {
           }
         }
-        let currentPlan;
-        try {
-          this.transition(ctx, "PLANNING", "Generating structured engineering plan");
-          currentPlan = await this.planner.createPlan(ctx.taskId, ctx.userPrompt, ctx.abortSignal, {
-            expectedMutation: contract.expectedMutation
-          });
-        } catch (planError) {
-          if (ctx.abortSignal?.aborted) {
-            this.transition(ctx, "CANCELLED", "Task was cancelled");
-            ctx.onEvent({
-              type: "task.cancelled",
-              eventId: (0, import_protocol3.newEventId)(),
-              taskId: ctx.taskId,
-              timestamp: (/* @__PURE__ */ new Date()).toISOString()
-            });
-            return { status: "cancelled", steps: 0, changeSet };
-          }
-          this.transition(ctx, "FAILED", `Planning error: ${planError.message}`);
-          ctx.onEvent({
-            type: "task.failed",
-            error: planError.message,
-            eventId: (0, import_protocol3.newEventId)(),
-            taskId: ctx.taskId,
-            timestamp: (/* @__PURE__ */ new Date()).toISOString()
-          });
-          return { status: "failed", error: planError.message, steps, changeSet };
-        }
-        ctx.onEvent({
-          type: "plan.created",
-          eventId: (0, import_protocol3.newEventId)(),
-          taskId: ctx.taskId,
-          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-          planId: currentPlan.planId,
-          planVersion: currentPlan.version,
-          plan: currentPlan
-        });
-        let planManager = new import_planning_engine2.PlanStateManager(currentPlan);
+        let modelPlan;
+        const currentPlan = () => modelPlan ? JSON.parse(JSON.stringify(modelPlan)) : void 0;
+        this.transition(ctx, "PLANNING", "Reading the task");
         const initialPrompt = memoryContext ? `${ctx.userPrompt}
 
 [SUPPLEMENTARY PROJECT KNOWLEDGE - Active workspace files remain authoritative]:
 ${memoryContext}` : ctx.userPrompt;
         const messages = [...sessionHistory(ctx.session), { role: "user", content: initialPrompt }];
         let requestIndex = messages.length - 1;
-        const tools = toolsEnabled ? this.registry.getAll().filter((t) => toolAllowedByContract(contract, t)).map((t) => ({
+        const offered = offeredToolNames(ctx.userPrompt, ctx.offeredTools);
+        const tools = toolsEnabled ? this.registry.getAll().filter((t) => toolAllowedByContract(contract, t)).filter((t) => offered.has(t.name) || t.name.startsWith("mcp__")).map((t) => ({
           name: t.name,
           description: t.description,
           inputSchema: t.inputSchema
         })) : [];
-        if (toolsEnabled && contract.allowedCapabilities.includes("read")) {
+        if (toolsEnabled) tools.push(UPDATE_PLAN_TOOL);
+        if (toolsEnabled && contract.allowedCapabilities.includes("read") && offered.has("delegate_subtask")) {
           const workerTypes = ["RESEARCH"];
           if (contract.allowedCapabilities.includes("execute")) workerTypes.push("VERIFICATION");
           if (contract.allowedCapabilities.includes("write")) workerTypes.push("IMPLEMENTATION");
@@ -35365,6 +35817,15 @@ ${memoryContext}` : ctx.userPrompt;
         const currentVerification = () => lastVerification && verifiedAtToolCall === toolCallsCount ? lastVerification : void 0;
         let lastDiagnosis;
         let lastAssistantText;
+        let checkRounds = 0;
+        let reviewed = false;
+        let idleCalls = 0;
+        let changeMark = "";
+        let stallNoted = false;
+        let stallWithdrawn = false;
+        const changeSignature = () => Array.from(changeSet.changes.values()).map((c) => `${c.path}@${c.newHash ?? c.newContent.length}`).join("|");
+        const recentCalls = [];
+        let planOnlyStreak = 0;
         const repoMap = toolsEnabled ? await mapForTask(ctx, this.model.getCapabilities?.().maxContextTokens) : void 0;
         const systemPrompt = [
           buildTaskSystemPrompt({
@@ -35402,7 +35863,7 @@ ${memoryContext}` : ctx.userPrompt;
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
-            return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+            return { status: "cancelled", steps, changeSet, plan: currentPlan() };
           }
           if (steps >= ctx.limits.maxSteps) {
             this.transition(ctx, "LIMIT_REACHED", `Max steps (${ctx.limits.maxSteps}) reached`);
@@ -35413,7 +35874,7 @@ ${memoryContext}` : ctx.userPrompt;
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
-            return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
+            return { status: "limit_reached", steps, changeSet, plan: currentPlan() };
           }
           if (elapsedMs() > ctx.limits.maxExecutionTimeMs) {
             this.transition(ctx, "LIMIT_REACHED", "Max execution time reached");
@@ -35424,259 +35885,7 @@ ${memoryContext}` : ctx.userPrompt;
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
-            return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
-          }
-          let currentStep = planManager.getActiveStep();
-          if (!currentStep) {
-            const eligibleSteps = planManager.getEligibleSteps();
-            currentStep = eligibleSteps[0];
-            if (currentStep) {
-              planManager.startStep(currentStep.id);
-              ctx.onEvent({
-                type: "plan.step.started",
-                eventId: (0, import_protocol3.newEventId)(),
-                taskId: ctx.taskId,
-                timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-                planId: planManager.getPlan().planId,
-                planVersion: planManager.getPlan().version,
-                stepId: currentStep.id
-              });
-            }
-          }
-          if (!currentStep) {
-            const remainingSteps = planManager.getPlan().steps.filter(
-              (s) => s.status === "PENDING" || s.status === "RUNNING"
-            );
-            if (remainingSteps.length === 0) {
-              return await this.evaluateCompletionGate(
-                ctx,
-                planManager,
-                changeSet,
-                currentVerification(),
-                startTime + waitingMs,
-                steps,
-                runtimeToolCtx,
-                lastAssistantText,
-                verification
-              );
-            }
-          }
-          if (currentStep && currentStep.type === "VALIDATE") {
-            this.transition(ctx, "VERIFYING", "Executing verification checks");
-            totalValidationRuns++;
-            const changedFiles = Array.from(changeSet.changes.keys());
-            ctx.onEvent({
-              type: "verification.started",
-              eventId: (0, import_protocol3.newEventId)(),
-              taskId: ctx.taskId,
-              timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-              verificationId: `vrun-${Date.now()}`
-            });
-            lastVerification = await this.verificationEngine.runVerification({
-              taskId: ctx.taskId,
-              workspaceRoot: ctx.workspaceRoot,
-              changedFiles,
-              changeSet,
-              requirement: verification.requirement,
-              baseline: verification.baseline,
-              toolExecutor: this.executor,
-              toolContext: runtimeToolCtx,
-              abortSignal: ctx.abortSignal
-            });
-            verifiedAtToolCall = toolCallsCount;
-            ctx.onEvent({
-              type: "verification.completed",
-              eventId: (0, import_protocol3.newEventId)(),
-              taskId: ctx.taskId,
-              timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-              verificationId: lastVerification.verificationId,
-              result: lastVerification
-            });
-            if (lastVerification.checks && lastVerification.checks.length > 0) {
-              this.workingSetManager.updateDiagnostics(
-                lastVerification.checks.map((c) => ({
-                  file: c.name || "verification",
-                  line: 1,
-                  message: c.message || c.status,
-                  severity: c.status === "FAILED" ? "error" : "warning"
-                }))
-              );
-            }
-            if (lastVerification.status === "PASSED" || lastVerification.status === "NOT_VERIFIED") {
-              planManager.completeStep(currentStep.id, lastVerification.summary);
-              ctx.onEvent({
-                type: "plan.step.completed",
-                eventId: (0, import_protocol3.newEventId)(),
-                taskId: ctx.taskId,
-                timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-                planId: planManager.getPlan().planId,
-                planVersion: planManager.getPlan().version,
-                stepId: currentStep.id,
-                resultSummary: lastVerification.summary
-              });
-              const remainingSteps = planManager.getPlan().steps.filter(
-                (s) => s.status === "PENDING" || s.status === "RUNNING"
-              );
-              if (remainingSteps.length === 0) {
-                return await this.evaluateCompletionGate(
-                  ctx,
-                  planManager,
-                  changeSet,
-                  currentVerification(),
-                  startTime + waitingMs,
-                  steps,
-                  runtimeToolCtx,
-                  lastAssistantText,
-                  verification
-                );
-              }
-              continue;
-            } else {
-              planManager.failStep(currentStep.id, lastVerification.summary);
-              ctx.onEvent({
-                type: "plan.step.failed",
-                eventId: (0, import_protocol3.newEventId)(),
-                taskId: ctx.taskId,
-                timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-                planId: planManager.getPlan().planId,
-                planVersion: planManager.getPlan().version,
-                stepId: currentStep.id,
-                error: lastVerification.summary
-              });
-              const failedCheck = lastVerification.checks.find((c) => c.status === "FAILED" || c.status === "UNAVAILABLE") || lastVerification.checks[0];
-              if (failedCheck && failedCheck.status === "FAILED") {
-                this.transition(ctx, "DIAGNOSING", `Diagnosing failure in ${failedCheck.name}`);
-                lastDiagnosis = import_diagnostics_engine.Diagnostician.diagnose(ctx.taskId, failedCheck);
-                ctx.onEvent({
-                  type: "diagnosis.created",
-                  eventId: (0, import_protocol3.newEventId)(),
-                  taskId: ctx.taskId,
-                  timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-                  diagnosisId: lastDiagnosis.diagnosisId,
-                  diagnosis: lastDiagnosis
-                });
-                repairStartedAtMs ??= elapsedMs();
-                const repairDecision = this.repairEngine.evaluateRepair({
-                  taskId: ctx.taskId,
-                  diagnosis: lastDiagnosis,
-                  proposedTargetFiles: lastDiagnosis.affectedFiles,
-                  existingChangedFiles: Array.from(changeSet.changes.keys()),
-                  // The engine measures Date.now() - startTimeMs, so this is "now, minus time spent repairing".
-                  startTimeMs: Date.now() - (elapsedMs() - repairStartedAtMs),
-                  totalValidationRuns,
-                  limits: {
-                    maxRepairAttempts: ctx.limits.maxRepairAttempts,
-                    maxValidationRuns: ctx.limits.maxValidationRuns,
-                    maxRepairFiles: ctx.limits.maxRepairFiles,
-                    maxRepairTimeMs: ctx.limits.maxRepairTimeMs
-                  }
-                });
-                if (repairDecision.eligible) {
-                  const attemptNumber = this.repairEngine.getAttempts(ctx.taskId).length + 1;
-                  this.repairEngine.recordAttempt({
-                    attemptId: `rep-${Date.now()}-${attemptNumber}`,
-                    taskId: ctx.taskId,
-                    attemptNumber,
-                    failureFingerprint: lastDiagnosis.failureFingerprint,
-                    repairStrategyFingerprint: repairDecision.repairStrategyFingerprint || "unknown-strategy",
-                    repairAttemptFingerprint: `attempt-${attemptNumber}`,
-                    targetFiles: repairDecision.targetFiles,
-                    changeSummary: `Repair attempt ${attemptNumber} for ${lastDiagnosis.failureType}`,
-                    validationStatus: "FAILED",
-                    createdAt: (/* @__PURE__ */ new Date()).toISOString()
-                  });
-                  this.transition(ctx, "REPAIRING", `Repairing failure in ${repairDecision.targetFiles.join(", ")}`);
-                  const mutatedPlan = this.planner.createRepairPlan(
-                    planManager.getPlan(),
-                    currentStep.id,
-                    lastDiagnosis.summary,
-                    repairDecision.targetFiles
-                  );
-                  planManager = new import_planning_engine2.PlanStateManager(mutatedPlan);
-                  ctx.onEvent({
-                    type: "plan.updated",
-                    eventId: (0, import_protocol3.newEventId)(),
-                    taskId: ctx.taskId,
-                    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-                    planId: mutatedPlan.planId,
-                    planVersion: mutatedPlan.version,
-                    plan: mutatedPlan,
-                    mutationReason: `Remediating failure: ${lastDiagnosis.summary}`
-                  });
-                  messages.push({
-                    role: "user",
-                    content: `[VERIFICATION FAILURE DIAGNOSIS]
-${lastDiagnosis.summary}
-Affected files: ${lastDiagnosis.affectedFiles.join(", ")}
-Please implement targeted fixes to resolve this failure.`
-                  });
-                  continue;
-                } else {
-                  const reason = repairDecision.reason;
-                  if (reason.includes("DUPLICATE_REPAIR_STRATEGY")) {
-                    this.transition(ctx, "LIMIT_REACHED", reason);
-                    ctx.onEvent({
-                      type: "agent.limit_reached",
-                      limit: "duplicateRepairStrategy",
-                      eventId: (0, import_protocol3.newEventId)(),
-                      taskId: ctx.taskId,
-                      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-                    });
-                    return {
-                      status: "limit_reached",
-                      error: reason,
-                      steps,
-                      changeSet,
-                      plan: planManager.getPlan(),
-                      verificationResult: lastVerification,
-                      diagnosis: lastDiagnosis,
-                      repairAttempts: this.repairEngine.getAttempts(ctx.taskId)
-                    };
-                  } else {
-                    this.transition(ctx, "FAILED", reason);
-                    ctx.onEvent({
-                      type: "task.failed",
-                      error: reason,
-                      eventId: (0, import_protocol3.newEventId)(),
-                      taskId: ctx.taskId,
-                      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-                    });
-                    return {
-                      status: "failed",
-                      error: reason,
-                      finalText: spokenText(lastAssistantText),
-                      steps,
-                      changeSet,
-                      plan: planManager.getPlan(),
-                      verificationResult: lastVerification,
-                      diagnosis: lastDiagnosis,
-                      repairAttempts: this.repairEngine.getAttempts(ctx.taskId)
-                    };
-                  }
-                }
-              } else {
-                const stop2 = describeVerificationStop(lastVerification);
-                const errSummary = stop2.message;
-                this.transition(ctx, "FAILED", errSummary);
-                ctx.onEvent({
-                  type: "task.failed",
-                  error: errSummary,
-                  payload: stop2,
-                  eventId: (0, import_protocol3.newEventId)(),
-                  taskId: ctx.taskId,
-                  timestamp: (/* @__PURE__ */ new Date()).toISOString()
-                });
-                return {
-                  status: "failed",
-                  error: errSummary,
-                  finalText: spokenText(lastAssistantText),
-                  steps,
-                  changeSet,
-                  plan: planManager.getPlan(),
-                  verificationResult: lastVerification
-                };
-              }
-            }
+            return { status: "limit_reached", steps, changeSet, plan: currentPlan() };
           }
           this.transition(ctx, "THINKING", "Thinking...");
           steps++;
@@ -35716,7 +35925,7 @@ Please implement targeted fixes to resolve this failure.`
                 prompt: ctx.userPrompt,
                 systemPrompt,
                 messages,
-                tools
+                tools: stallWithdrawn ? [] : tools
               },
               ctx.abortSignal
             );
@@ -35729,7 +35938,7 @@ Please implement targeted fixes to resolve this failure.`
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString()
               });
-              return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+              return { status: "cancelled", steps, changeSet, plan: currentPlan() };
             }
             this.transition(ctx, "FAILED", `Provider Error: ${err.message}`);
             ctx.onEvent({
@@ -35741,8 +35950,11 @@ Please implement targeted fixes to resolve this failure.`
               taskId: ctx.taskId,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             });
-            return { status: "failed", error: err.message, finalText: spokenText(lastAssistantText), steps, changeSet, plan: planManager.getPlan() };
+            return { status: "failed", error: err.message, finalText: spokenText(lastAssistantText), steps, changeSet, plan: currentPlan() };
           }
+          if (stallWithdrawn && response.toolCalls?.length) response = { ...response, toolCalls: [] };
+          const finishing = finishCall(response.toolCalls, (name) => this.registry.has(name));
+          if (finishing) response = { ...response, text: response.text?.trim() ? response.text : finishing, toolCalls: [] };
           if (response.text && response.text !== "Default completion") {
             lastAssistantText = response.text;
           } else if (!lastAssistantText && response.text) {
@@ -35754,36 +35966,86 @@ Please implement targeted fixes to resolve this failure.`
             toolCalls: response.toolCalls
           });
           if (!response.toolCalls || response.toolCalls.length === 0) {
-            if (currentStep) {
-              const summary = formatStepSummary(response.text);
-              planManager.completeStep(currentStep.id, summary);
+            const mustCheck = toolsEnabled && contract.expectedMutation && contract.verificationRequired;
+            if (mustCheck && !currentVerification()) {
+              this.transition(ctx, "VERIFYING", "Running the project's checks");
               ctx.onEvent({
-                type: "plan.step.completed",
+                type: "verification.started",
                 eventId: (0, import_protocol3.newEventId)(),
                 taskId: ctx.taskId,
                 timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-                planId: planManager.getPlan().planId,
-                planVersion: planManager.getPlan().version,
-                stepId: currentStep.id,
-                resultSummary: summary
+                verificationId: `vrun-${Date.now()}`
               });
+              lastVerification = await this.verificationEngine.runVerification({
+                taskId: ctx.taskId,
+                workspaceRoot: ctx.workspaceRoot,
+                changedFiles: Array.from(changeSet.changes.keys()),
+                changeSet,
+                requirement: verification.requirement,
+                baseline: verification.baseline,
+                toolExecutor: this.executor,
+                toolContext: runtimeToolCtx,
+                abortSignal: ctx.abortSignal
+              });
+              verifiedAtToolCall = toolCallsCount;
+              ctx.onEvent({
+                type: "verification.completed",
+                eventId: (0, import_protocol3.newEventId)(),
+                taskId: ctx.taskId,
+                timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+                verificationId: lastVerification.verificationId,
+                result: lastVerification
+              });
+              const failed = lastVerification.checks.find((c) => c.status === "FAILED");
+              const rounds = ctx.limits.maxRepairAttempts ?? 3;
+              if (lastVerification.status === "FAILED" && failed && checkRounds < rounds) {
+                checkRounds++;
+                this.transition(ctx, "DIAGNOSING", `Diagnosing failure in ${failed.name}`);
+                lastDiagnosis = import_diagnostics_engine.Diagnostician.diagnose(ctx.taskId, failed);
+                ctx.onEvent({
+                  type: "diagnosis.created",
+                  eventId: (0, import_protocol3.newEventId)(),
+                  taskId: ctx.taskId,
+                  timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+                  diagnosisId: lastDiagnosis.diagnosisId,
+                  diagnosis: lastDiagnosis
+                });
+                this.transition(ctx, "REPAIRING", `Fixing the failure in ${failed.name}`);
+                messages.push({
+                  role: "user",
+                  content: checksFailedMessage(lastVerification, lastDiagnosis, checkRounds, rounds, changeSet.changes.size === 0)
+                });
+                idleCalls = 0;
+                stallNoted = false;
+                stallWithdrawn = false;
+                continue;
+              }
             }
-            const remainingSteps = planManager.getPlan().steps.filter(
-              (s) => s.status === "PENDING" || s.status === "RUNNING"
-            );
-            if (remainingSteps.length > 0) {
+            if (ctx.review !== false && !reviewed && toolsEnabled && contract.expectedMutation && changeSet.changes.size > 0 && currentVerification()?.status !== "FAILED") {
+              reviewed = true;
+              this.transition(ctx, "VERIFYING", "Reviewing the change against the request");
+              const diffs = Array.from(changeSet.changes.values()).map((change) => ({
+                path: change.path,
+                diff: this.diffEngine.createUnifiedDiff(change.path, change.originalContent ?? "", change.newContent)
+              }));
+              messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs) });
+              if (stallWithdrawn) {
+                stallWithdrawn = false;
+                idleCalls = STALL_WITHDRAW_AT - 6;
+              }
               continue;
             }
             return await this.evaluateCompletionGate(
               ctx,
-              planManager,
+              currentPlan(),
               changeSet,
               currentVerification(),
               startTime + waitingMs,
               steps,
               runtimeToolCtx,
               lastAssistantText,
-              verification
+              verification,
+              lastDiagnosis
             );
           }
           if (!toolsEnabled) {
@@ -35803,6 +36065,11 @@ Please implement targeted fixes to resolve this failure.`
             }
             this.transition(ctx, "OBSERVING", "Observing results");
             continue;
+          }
+          planOnlyStreak = response.toolCalls.every((tc) => tc.name === UPDATE_PLAN_TOOL.name) ? planOnlyStreak + 1 : 0;
+          if (planOnlyStreak >= 3) {
+            const at = tools.findIndex((t) => t.name === UPDATE_PLAN_TOOL.name);
+            if (at >= 0) tools.splice(at, 1);
           }
           this.transition(ctx, "TOOL_CALLING", "Executing tools...", contract);
           const calls = [];
@@ -35844,8 +36111,28 @@ Please implement targeted fixes to resolve this failure.`
                   taskId: ctx.taskId,
                   timestamp: (/* @__PURE__ */ new Date()).toISOString()
                 });
-                return { status: "limit_reached", steps, changeSet, plan: planManager.getPlan() };
+                return { status: "limit_reached", steps, changeSet, plan: currentPlan() };
               }
+              if (tc.name === UPDATE_PLAN_TOOL.name) {
+                const next = planFromModel(ctx.taskId, ctx.userPrompt, tc.arguments, modelPlan);
+                if (typeof next === "string") {
+                  messages.push({ role: "tool", content: `ERROR: ${next}`, toolCallId: tc.id });
+                  continue;
+                }
+                if (modelPlan && samePlan(modelPlan, next)) {
+                  messages.push({ role: "tool", content: "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
+                  continue;
+                }
+                const first = !modelPlan;
+                modelPlan = next;
+                ctx.onEvent(
+                  first ? { type: "plan.created", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next } : { type: "plan.updated", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
+                );
+                messages.push({ role: "tool", content: planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
+                continue;
+              }
+              recentCalls.push(callKey(tc.name, tc.arguments));
+              if (recentCalls.length > 6) recentCalls.shift();
               const origin = this.originOf(tc.name);
               ctx.onEvent({
                 type: "tool.started",
@@ -35872,21 +36159,28 @@ Please implement targeted fixes to resolve this failure.`
                   let baselineContent;
                   let baselineHash;
                   let baselineExists = false;
+                  let currentContent;
+                  let currentHash;
+                  let currentExists = false;
                   let existedBefore = true;
                   const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : void 0;
                   let diagnosticsNote;
+                  let writtenContent;
                   if (isMutating) {
                     const targetPath = tc.arguments.path;
                     const existingRecord = changeSet.changes.get(targetPath);
+                    try {
+                      const readRes = await this.executor.execute("read_file", { path: targetPath }, toolCtx);
+                      currentContent = readRes.content;
+                      currentHash = readRes.hash;
+                      currentExists = true;
+                    } catch {
+                      currentExists = false;
+                    }
                     if (!existingRecord || existingRecord.originalContent === void 0) {
-                      try {
-                        const readRes = await this.executor.execute("read_file", { path: targetPath }, toolCtx);
-                        baselineContent = readRes.content;
-                        baselineHash = readRes.hash;
-                        baselineExists = true;
-                      } catch (e) {
-                        baselineExists = false;
-                      }
+                      baselineContent = currentContent;
+                      baselineHash = currentHash;
+                      baselineExists = currentExists;
                       existedBefore = baselineExists || typeof targetPath === "string" && (0, import_node_fs5.existsSync)((0, import_node_path5.resolve)(ctx.workspaceRoot, targetPath));
                       if (ctx.checkpoint && typeof targetPath === "string") {
                         const existed = existedBefore;
@@ -35912,7 +36206,7 @@ Please implement targeted fixes to resolve this failure.`
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
-                    return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+                    return { status: "cancelled", steps, changeSet, plan: currentPlan() };
                   }
                   let toolError = null;
                   let registeredTool;
@@ -35922,7 +36216,7 @@ Please implement targeted fixes to resolve this failure.`
                     registeredTool = void 0;
                   }
                   if (registeredTool && approvalGate.requiresApproval(registeredTool, tc.arguments)) {
-                    const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: baselineExists, content: baselineContent });
+                    const payload = approvalGate.buildPayload(registeredTool, tc.arguments, { exists: currentExists, content: currentContent });
                     const covered = approvalGate.findGrant(payload);
                     if (!covered) {
                       this.transition(ctx, "WAITING_FOR_USER", `Waiting for approval: ${payload.summary}`);
@@ -35941,7 +36235,7 @@ Please implement targeted fixes to resolve this failure.`
                           taskId: ctx.taskId,
                           timestamp: (/* @__PURE__ */ new Date()).toISOString()
                         });
-                        return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+                        return { status: "cancelled", steps, changeSet, plan: currentPlan() };
                       }
                       decision = { approved: false, reason: "DENIED", message: e?.message || String(e) };
                     }
@@ -35973,49 +36267,30 @@ Please implement targeted fixes to resolve this failure.`
                       taskId: ctx.taskId,
                       timestamp: (/* @__PURE__ */ new Date()).toISOString()
                     });
-                    return { status: "cancelled", steps, changeSet, plan: planManager.getPlan() };
+                    return { status: "cancelled", steps, changeSet, plan: currentPlan() };
                   }
                   if (isMutating) {
                     const targetPath = tc.arguments.path;
                     let finalContent;
                     let finalHash;
                     let finalExists = false;
-                    let readError = null;
                     try {
                       const readRes = await this.executor.execute("read_file", { path: targetPath }, toolCtx);
                       finalContent = readRes.content;
+                      writtenContent = finalContent;
                       finalHash = readRes.hash;
                       finalExists = true;
-                    } catch (e) {
-                      readError = e;
+                    } catch {
                       finalExists = false;
                     }
                     if (toolError) {
-                      const changed = baselineExists !== finalExists || baselineHash !== finalHash;
+                      const changed = currentExists !== finalExists || currentHash !== finalHash;
+                      if (changed && finalExists && finalContent !== void 0) {
+                        this.diffEngine.recordChange(changeSet, targetPath, existedBefore ? "MODIFY" : "CREATE", finalContent, baselineContent, baselineHash, finalHash);
+                        throw new Error(`${toolError.message} The file changed anyway: read ${targetPath} again before changing it further.`);
+                      }
                       if (changed) {
-                        if (readError && !baselineExists) {
-                          this.transition(ctx, "FAILED", "Mutation failed and workspace state cannot be verified.");
-                          ctx.onEvent({
-                            type: "task.failed",
-                            error: "Workspace state unknown",
-                            payload: { code: "WORKSPACE_STATE_UNKNOWN", message: "Failed to verify state after tool error" },
-                            eventId: (0, import_protocol3.newEventId)(),
-                            taskId: ctx.taskId,
-                            timestamp: (/* @__PURE__ */ new Date()).toISOString()
-                          });
-                          return { status: "failed", error: "WORKSPACE_STATE_UNKNOWN", finalText: spokenText(lastAssistantText), steps, changeSet, plan: planManager.getPlan() };
-                        } else {
-                          this.transition(ctx, "FAILED", "Integrity Error: Workspace mutated despite tool failure");
-                          ctx.onEvent({
-                            type: "task.failed",
-                            error: "Workspace state changed after failure",
-                            payload: { code: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", message: toolError.message },
-                            eventId: (0, import_protocol3.newEventId)(),
-                            taskId: ctx.taskId,
-                            timestamp: (/* @__PURE__ */ new Date()).toISOString()
-                          });
-                          return { status: "failed", error: "WORKSPACE_STATE_CHANGED_AFTER_TOOL_FAILURE", finalText: spokenText(lastAssistantText), steps, changeSet, plan: planManager.getPlan() };
-                        }
+                        throw new Error(`${toolError.message} ${targetPath} may have been left part-written and could not be read back: check it before going on.`);
                       }
                       throw toolError;
                     } else {
@@ -36069,7 +36344,7 @@ Please implement targeted fixes to resolve this failure.`
                   } else if (toolError) {
                     throw toolError;
                   }
-                  toolResultStr = typeof result === "string" ? result : JSON.stringify(result);
+                  toolResultStr = formatToolResult(tc.name, tc.arguments, result, isMutating ? { ...currentExists ? { before: currentContent } : {}, after: writtenContent } : {});
                   if (diagnosticsNote) toolResultStr = `${toolResultStr}
 
 ${diagnosticsNote}`;
@@ -36124,7 +36399,9 @@ ${diagnosticsNote}`;
               } else {
                 messages.push({
                   role: "tool",
-                  content: toolResultStr,
+                  content: repeatCount(recentCalls) >= 3 ? `${toolResultStr}
+
+${REPEAT_NOTE}` : toolResultStr,
                   toolCallId: tc.id
                 });
               }
@@ -36134,6 +36411,28 @@ ${diagnosticsNote}`;
             if ([...workerRuns.keys()].some((id) => !workersRead.has(id))) {
               workersStop.abort();
               await Promise.allSettled(workerRuns.values());
+            }
+          }
+          if (changeSet.changes.size > 0) {
+            const mark = changeSignature();
+            if (mark !== changeMark) {
+              changeMark = mark;
+              idleCalls = 0;
+              stallNoted = false;
+            } else {
+              idleCalls += response.toolCalls.filter((tc) => tc.name !== UPDATE_PLAN_TOOL.name).length;
+            }
+            const last = messages[messages.length - 1];
+            if (idleCalls >= STALL_WITHDRAW_AT && !stallWithdrawn) {
+              stallWithdrawn = true;
+              if (last?.role === "tool") last.content = `${last.content}
+
+${STALL_WITHDRAWN_NOTE}`;
+            } else if (idleCalls >= STALL_NOTE_AT && !stallNoted) {
+              stallNoted = true;
+              if (last?.role === "tool") last.content = `${last.content}
+
+${stallNote(idleCalls)}`;
             }
           }
           this.transition(ctx, "OBSERVING", "Observing results");
@@ -36169,7 +36468,7 @@ ${diagnosticsNote}`;
           ...orientation ? { orientation } : {}
         });
       }
-      async evaluateCompletionGate(ctx, planManager, changeSet, currentVerification, startTime, steps, toolCtx, finalText, verification) {
+      async evaluateCompletionGate(ctx, plan, changeSet, currentVerification, startTime, steps, toolCtx, finalText, verification, diagnosis) {
         this.transition(ctx, "VERIFYING", "Evaluating completion gate and workspace integrity");
         let lastVerification = currentVerification;
         if (!lastVerification) {
@@ -36194,12 +36493,13 @@ ${diagnosticsNote}`;
             result: lastVerification
           });
         }
+        if (lastVerification.status === "UNAVAILABLE") {
+          lastVerification = { ...lastVerification, status: "NOT_VERIFIED", notVerifiedReason: describeVerificationStop(lastVerification).message };
+        }
         const workspaceIntegrity = await import_verification_engine2.WorkspaceIntegrityVerifier.verifyIntegrity(changeSet, this.executor, toolCtx);
         const implementationComplete = true;
         const requiredVerificationPassed = lastVerification.status === "PASSED" || lastVerification.status === "NOT_VERIFIED";
-        const noCriticalFailures = !lastVerification.checks.some(
-          (c) => c.required && (c.status === "FAILED" || c.status === "UNAVAILABLE")
-        );
+        const noCriticalFailures = !lastVerification.checks.some((c) => c.required && c.status === "FAILED");
         const workspaceIntegrityVerified = workspaceIntegrity.status === "VERIFIED";
         const noPendingInteraction = !this.interactionManager?.getPendingInteraction(ctx.taskId);
         const withinLimits = steps <= ctx.limits.maxSteps && Date.now() - startTime <= ctx.limits.maxExecutionTimeMs;
@@ -36324,7 +36624,7 @@ ${diagnosticsNote}`;
             finalText: cleanFinalText,
             steps,
             changeSet,
-            plan: planManager.getPlan(),
+            plan,
             verificationResult: lastVerification,
             workspaceIntegrity,
             gitCommitResult,
@@ -36372,8 +36672,9 @@ ${diagnosticsNote}`;
             finalText: spokenText(finalText),
             steps,
             changeSet,
-            plan: planManager.getPlan(),
+            plan,
             verificationResult: lastVerification,
+            ...diagnosis ? { diagnosis } : {},
             workspaceIntegrity
           };
         }
@@ -37811,7 +38112,8 @@ var require_dist21 = __commonJS({
               status: response.status,
               body: errorText,
               modelId: profile.id,
-              redact: (text) => this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text
+              redact: (text) => this.apiKey ? text.split(this.apiKey).join("[REDACTED]") : text,
+              retryAfter: response.headers?.get?.("retry-after")
             });
           }
           if (body.stream && response.body) {
