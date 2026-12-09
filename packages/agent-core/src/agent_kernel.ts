@@ -54,6 +54,10 @@ export interface AgentKernelInput {
   repoMap?: RepoMapSettings;
   /** See OrchestratorContext.sandbox. */
   sandbox?: CommandConfinement;
+  /** See OrchestratorContext.offeredTools. */
+  offeredTools?: string[];
+  /** See OrchestratorContext.review. */
+  review?: boolean;
   workspaceRoot: string;
   workspaceId?: string;
   limits: AgentLimits;

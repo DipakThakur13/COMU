@@ -151,4 +151,10 @@ describe("the working instructions for small models", () => {
     const prompt = buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file", "execute_command"], expectedMutation: true });
     expect(prompt).toMatch(/search the whole workspace for the old form, in code, tests and docs/);
   });
+
+  it("asks for old and new to be compared when code is rewritten without changing behaviour (py-perf changed an order)", () => {
+    const prompt = buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file", "execute_command"], expectedMutation: true });
+    expect(prompt).toMatch(/compare old against new on many varied inputs .* until their results are identical/);
+    expect(buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file"], expectedMutation: true })).not.toMatch(/compare old against new/);
+  });
 });

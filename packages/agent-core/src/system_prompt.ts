@@ -168,6 +168,9 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
         "- Keep what already works working: when you change existing code, check that its existing behaviour is unchanged unless the task asks to change it" + (canRun ? ", by running it if nothing tests it." : "."),
         "- Before you finish, go through the task's requirements one by one, including every example and edge case it names, and make sure your change meets each" + (canRun ? "; test the ones you can." : "."),
         "- After a change that reaches across files (a rename, a changed signature, a moved module), search the whole workspace for the old form, in code, tests and docs, and handle every hit you find.",
+        ...(canRun
+          ? ["- When you rewrite code to make it faster or cleaner without changing what it does, keep a copy of the original and compare old against new on many varied inputs (repeated values, empty input, order, edge cases) until their results are identical; then delete the copy."]
+          : []),
         "- When a tool call fails, read the error and change your approach. Do not repeat a call that failed in the same way.",
         "- Leave no scratch files, debugging scripts, notes or backups in the workspace" + (canRun ? "; if you create one to try something, delete it before you finish." : ".")
       ].join("\n"),

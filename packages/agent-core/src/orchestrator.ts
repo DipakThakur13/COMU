@@ -20,7 +20,7 @@ import { mapForTask, mapForWorker } from "./repo_map.js";
 import { APPLY_WORKER_CHANGES, delegateToolDefinition, planApplication, workerResultForModel } from "./workers.js";
 import type { SubagentResult } from "@comu/protocol";
 import { formatToolResult } from "./tool_output.js";
-import { PLAN_WITHDRAWN_NOTE, REPEAT_NOTE, UPDATE_PLAN_TOOL, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, samePlan } from "./loop_support.js";
+import { PLAN_WITHDRAWN_NOTE, REPEAT_NOTE, UPDATE_PLAN_TOOL, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, samePlan } from "./loop_support.js";
 import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -252,6 +252,8 @@ export class AgentOrchestrator {
       diagnostics: ctx.diagnostics,
       repoMap: ctx.repoMap,
       sandbox: ctx.sandbox,
+      offeredTools: ctx.offeredTools,
+      review: ctx.review,
       workspaceRoot: ctx.workspaceRoot,
       workspaceId: ctx.workspaceId,
       limits: ctx.limits,
@@ -454,6 +456,7 @@ export class AgentOrchestrator {
     let lastAssistantText: string | undefined;
     /** Rounds of "the checks failed, fix it" given back to the model. */
     let checkRounds = 0;
+    let reviewed = false;
     /** The last few tool calls, to notice the model repeating one that is not working. */
     const recentCalls: string[] = [];
     /** Model answers in a row that only updated the plan. */
@@ -698,6 +701,31 @@ export class AgentOrchestrator {
             });
             continue;
           }
+        }
+
+        /*
+         * One review before the work is handed over (decision 0025): the request and the whole diff
+         * go back to the model, which fixes what it finds or confirms with its final report. Not
+         * after checks that are still failing, which have had their rounds; that would be a fourth
+         * repair round under another name. A change the review makes is checked again when the
+         * model next stops, because the verification is then stale.
+         */
+        if (
+          ctx.review !== false &&
+          !reviewed &&
+          toolsEnabled &&
+          contract.expectedMutation &&
+          changeSet.changes.size > 0 &&
+          currentVerification()?.status !== "FAILED"
+        ) {
+          reviewed = true;
+          this.transition(ctx, "VERIFYING", "Reviewing the change against the request");
+          const diffs = Array.from(changeSet.changes.values()).map(change => ({
+            path: change.path,
+            diff: this.diffEngine.createUnifiedDiff(change.path, change.originalContent ?? "", change.newContent)
+          }));
+          messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs) });
+          continue;
         }
 
         return await this.evaluateCompletionGate(

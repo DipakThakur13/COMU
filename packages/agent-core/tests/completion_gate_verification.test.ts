@@ -186,3 +186,59 @@ describe("checking the work when the model stops", () => {
     expect(events.some(e => e.type === "task.completed")).toBe(false);
   });
 });
+
+describe("reviewing the change before it is handed over (decision 0025)", () => {
+  const recording = (script: ModelResponse[]) => {
+    const requests: any[] = [];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    return { model, requests };
+  };
+
+  it("hands the request and the whole diff back once, and checks a fix made in review again", async () => {
+    const { registry, testRuns } = workspace({ initial: "missing", passesWhen: content => content.startsWith("right") });
+    const { model, requests } = recording([
+      write("w1", "src/calc.ts", "right but rough"),
+      { text: "Implemented." },
+      write("w2", "src/calc.ts", "right and tidy"),
+      { text: "Reviewed it and tidied the output." }
+    ]);
+
+    const { result, events } = await run(model, registry, "Implement calculator in src/calc.ts");
+
+    const review = requests[2].messages.at(-1);
+    expect(review.role).toBe("user");
+    expect(review.content).toMatch(/review your change as a strict reviewer would/);
+    expect(review.content).toContain("<request>\nImplement calculator in src/calc.ts\n</request>");
+    expect(review.content).toContain("+right but rough");
+    expect(events.filter(e => e.type === "agent.status" && e.status === "Reviewing the change against the request")).toHaveLength(1);
+    // The change made in review is checked, so the result describes the reviewed work.
+    expect(testRuns).toEqual(["missing", "right but rough", "right and tidy"]);
+    expect(requests).toHaveLength(4);
+    expect(result.status).toBe("completed");
+    expect(result.verificationResult?.status).toBe("PASSED");
+  });
+
+  it("is skipped when the host turns it off", async () => {
+    const { registry } = workspace({ initial: "missing", passesWhen: content => content === "right" });
+    const { model, requests } = recording([write("w1", "src/calc.ts", "right"), { text: "Implemented." }]);
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const result = await orchestrator.run({
+      taskId: "t-no-review",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Implement calculator in src/calc.ts",
+      review: false,
+      limits: { maxSteps: 10, maxToolCalls: 10, maxExecutionTimeMs: 10000 },
+      onEvent: () => {}
+    });
+    expect(requests).toHaveLength(2);
+    expect(result.status).toBe("completed");
+  });
+});

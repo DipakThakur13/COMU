@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -104,5 +104,26 @@ describe("a model saying it is done the way another harness taught it", () => {
     expect(finishCall([{ name: "finish" }, { name: "read_file" }], none)).toBeUndefined();
     expect(finishCall([{ name: "submit" }], name => name === "submit")).toBeUndefined();
     expect(finishCall([], none)).toBeUndefined();
+  });
+});
+
+describe("the review message", () => {
+  it("puts the request and every diff in front of the model, and says what to check", () => {
+    const text = reviewMessage("Add a --dry-run flag", [
+      { path: "bin/cli.js", diff: "--- a/bin/cli.js\n+++ b/bin/cli.js\n-console.log(`deleted ${p}`)\n+console.log(p)\n" }
+    ]);
+    expect(text).toContain("<request>\nAdd a --dry-run flag\n</request>");
+    expect(text).toContain("+console.log(p)");
+    expect(text).toMatch(/Everything the request did not ask to change: is it still exactly as before/);
+    expect(text).toMatch(/reply with your final report .* and no tool calls/);
+  });
+
+  it("leaves out what does not fit and names it", () => {
+    const big = { path: "big.js", diff: "x".repeat(20_000) };
+    const small = { path: "small.js", diff: "+small change" };
+    const text = reviewMessage("Do it", [big, small]);
+    expect(text).toContain("+small change");
+    expect(text).not.toContain("x".repeat(100));
+    expect(text).toContain("Not shown, to keep this short; read them yourself: big.js.");
   });
 });

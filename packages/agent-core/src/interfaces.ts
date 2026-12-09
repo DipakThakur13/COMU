@@ -73,6 +73,11 @@ export interface OrchestratorContext {
    * MCP servers' tools are offered either way.
    */
   offeredTools?: string[];
+  /**
+   * Whether the model reviews its own diff against the request once before the task is handed
+   * over (decision 0025). On unless a host sets false.
+   */
+  review?: boolean;
   limits: AgentLimits;
   onEvent: (event: AgentEvent) => void;
   abortSignal?: AbortSignal;

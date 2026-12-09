@@ -116,6 +116,54 @@ export function checksFailedMessage(
   return lines.join("\n");
 }
 
+const MAX_REVIEW_DIFF = 16_000;
+const MAX_REVIEW_REQUEST = 4_000;
+
+/**
+ * The review the model is asked for once, when it first says it is done (decision 0025).
+ *
+ * The request and the whole diff side by side, and the three things a small model most often gets
+ * wrong at the end: a requirement met loosely (a format, an order, an edge case), behaviour it was
+ * not asked to change changed anyway, and leftovers. The diff is what makes it a review rather than
+ * a reminder: the model sees its change as one piece, as a reviewer would, instead of as the last
+ * edit it remembers.
+ */
+export function reviewMessage(request: string, diffs: ReadonlyArray<{ path: string; diff: string }>): string {
+  const ask = request.length > MAX_REVIEW_REQUEST ? `${request.slice(0, MAX_REVIEW_REQUEST)}…` : request;
+  let shown = "";
+  const cut: string[] = [];
+  for (const { path, diff } of diffs) {
+    if (shown.length + diff.length > MAX_REVIEW_DIFF) {
+      cut.push(path);
+      continue;
+    }
+    shown += `${diff.trimEnd()}\n`;
+  }
+  const lines = [
+    "Before this is handed over, review your change as a strict reviewer would. The request was:",
+    "",
+    "<request>",
+    ask.trim(),
+    "</request>",
+    "",
+    "Your change, as a diff of every file you changed:",
+    "",
+    "```diff",
+    shown.trimEnd() || "(no textual changes)",
+    "```"
+  ];
+  if (cut.length > 0) lines.push("", `Not shown, to keep this short; read them yourself: ${cut.join(", ")}.`);
+  lines.push(
+    "",
+    "Check, one at a time:",
+    "1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately?",
+    "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
+    "3. Leftovers: debugging output, scratch files, commented-out code, the old form still used somewhere after a rename or a changed signature.",
+    "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."
+  );
+  return lines.join("\n");
+}
+
 /** A call's identity for noticing repeats: the tool and its arguments. */
 export function callKey(name: string, args: unknown): string {
   try {
