@@ -77,15 +77,18 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round6-comu` | COMU | Each request kept to a working size (0027); `rm` of the task's own `/tmp` | 10 / 13 | 3.1M |
 | `round6-reference` | reference | The bar a third time | 11 / 13 | 1.7M² |
 | `round7-comu` | COMU | The review names default-only exports and options objects taken as plain parameters, and compares old with new for "same results" requests | 9 / 13 | 2.8M |
+| `round8-comu` | COMU | A test run that finds no tests no longer reads as a failure; rename leftovers searched for; speed requests timed; temperature 0.6 | **12 / 13** | 3.8M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
 
 The reference loop scored 10, then 7, then 11 on the same tasks: provider throttling and the
-model's own variance move a single run by several tasks. Over each agent's three most recent runs,
-COMU passed 30 of 39 and the reference 28 of 39. The reference has not passed `py-perf` in any
-run; COMU passed it in rounds 3 and 5. Its project has no tests, and until round 8 COMU read
-pytest's "no tests ran" as a failed suite, so the review that compares old results with new never
-came; rounds 6 and 7 listed duplicates in order of second appearance, not first. `js-slugify` was
-first passed by the reference in round 6. COMU took `{ maxLength }` as a bare number there, and in
-round 7 took the object but cut at `maxLength` instead of at the last hyphen that fits. Each run's table is in `results/<label>/summary.md`.
+model's own variance move a single run by several tasks. Round 8 is the best run by either agent,
+12 of 13; over each agent's three most recent runs COMU passed 31 of 39 and the reference 28 of 39.
+The reference has not passed `py-perf` in any run. Until round 8, COMU read pytest's "no tests ran"
+(the task's project has none) as a failed suite, so the review that compares old results with new
+never came; in round 8 it did, and the model compared the two from `git show HEAD:dedupe.py`.
+`js-slugify` was first passed by the reference in round 6 and by COMU in round 8. `js-lru` is the
+one task no agent has passed since round 5: round 8 wrote a default export again and spent its
+fifteen minutes on its own failing tests, never reaching the review; COMU now names the export in
+the result of the write. Each run's table is in `results/<label>/summary.md`.
