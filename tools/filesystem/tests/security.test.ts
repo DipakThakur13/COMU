@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { resolveAndVerifyPath } from "../src/security.js";
 import { PermissionError } from "@comu/shared";
 import * as path from "path";
+import * as fs from "fs";
+import * as os from "os";
 
 describe("Workspace Security Boundary", () => {
   const root = path.resolve(__dirname, "fixtures");
@@ -25,4 +27,20 @@ describe("Workspace Security Boundary", () => {
     const inside = path.resolve(root, "src/index.ts");
     expect(resolveAndVerifyPath(inside, root)).toBe(inside);
   });
+
+  it("names the workspace file a misremembered absolute or ../ path most likely meant", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "comu-hint-"));
+    const work = path.join(tmp, "task");
+    fs.mkdirSync(path.join(work, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(work, "lib", "args.js"), "");
+    try {
+      // The absolute path with the task folder dropped, as a model wrote it.
+      expect(() => resolveAndVerifyPath(path.join(tmp, "lib", "args.js"), work)).toThrow(/Did you mean lib\/args\.js\?/);
+      expect(() => resolveAndVerifyPath("../lib/args.js", work)).toThrow(/Did you mean lib\/args\.js\?/);
+      expect(() => resolveAndVerifyPath("../nothing/here.js", work)).toThrow(/relative to the workspace root/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
+

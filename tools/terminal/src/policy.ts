@@ -1,4 +1,14 @@
+import { posix, resolve as resolvePath, relative as relativePath, isAbsolute as isAbsolutePath } from 'path';
 import { CommandPlan, CommandDecision, CommandCategory } from './command_plan';
+
+export interface ShellPolicyOptions {
+  /** Run outside the sandbox (asked of a person): network commands are then allowed. */
+  outsideSandbox?: boolean;
+  /** The workspace root, so rm can be given an absolute path inside it. */
+  workspaceRoot?: string;
+  /** The sandbox gives the task a /tmp of its own, removed when the task ends: rm may clean it. */
+  privateTmp?: boolean;
+}
 
 export class CommandPolicy {
   /**
@@ -69,7 +79,7 @@ export class CommandPolicy {
    * a person's say-so, or publishes a package. Each simple command in the line (split on `;`, `&&`,
    * `||`, `|`, newlines and command substitutions, outside quotes) is judged on its own.
    */
-  public evaluateShell(command: string, options: { outsideSandbox?: boolean } = {}): CommandDecision {
+  public evaluateShell(command: string, options: ShellPolicyOptions = {}): CommandDecision {
     const text = String(command ?? "").trim();
     if (!text) return { decision: "DENY", category: "UNKNOWN", reason: "The command is empty." };
     for (const words of CommandPolicy.simpleCommands(text)) {
@@ -86,9 +96,10 @@ export class CommandPolicy {
         return { decision: "DENY", category: "DESTRUCTIVE", reason: `Executable '${exe}' is categorized as destructive.` };
       }
       if (exe === 'rm' || exe === 'rmdir') {
-        const outside = args.find(a => !a.startsWith('-') && (/^(\/|~|\$HOME|\$\{HOME\}|\.\.)/.test(a) || a === '*' || a === '.' || a === './'));
+        const outside = args.find(a => !a.startsWith('-') && !CommandPolicy.removable(a, options));
         if (outside) {
-          return { decision: "DENY", category: "DESTRUCTIVE", reason: `rm is allowed only on paths inside the workspace, given relative to it; '${outside}' is not one.` };
+          const where = options.privateTmp ? "inside the workspace or the task's own /tmp" : "inside the workspace";
+          return { decision: "DENY", category: "DESTRUCTIVE", reason: `rm is allowed only on paths ${where} (never the workspace itself); '${outside}' is not one.` };
         }
       }
       if (CommandPolicy.NETWORK_EXECUTABLES.has(exe) && !options.outsideSandbox) {
@@ -103,6 +114,24 @@ export class CommandPolicy {
       }
     }
     return { decision: "ALLOW", category: "SAFE_DEVELOPMENT", reason: "Shell command within the task's confinement." };
+  }
+
+  /**
+   * Whether rm may be given this path: one relative to the workspace that stays in it, an absolute
+   * one inside it (models often write the full path they were shown), or, when the sandbox gives
+   * the task a /tmp of its own, a path in that. Never the workspace or /tmp themselves, a glob of
+   * either, the home folder, or a path that climbs out with `..`.
+   */
+  private static removable(arg: string, options: ShellPolicyOptions): boolean {
+    if (/^(~|\$HOME|\$\{HOME\})/.test(arg) || arg === '*' || arg === './*') return false;
+    if (options.privateTmp && arg.startsWith('/tmp/')) return posix.normalize(arg).startsWith('/tmp/');
+    if (!options.workspaceRoot) {
+      // Without the root to resolve against: relative paths that do not climb out, as before.
+      return !/^([/\\]|[A-Za-z]:)/.test(arg) && !arg.split(/[/\\]/).includes('..') && arg !== '.' && arg !== './';
+    }
+    const root = resolvePath(options.workspaceRoot);
+    const rel = relativePath(root, resolvePath(root, arg));
+    return rel !== '' && !rel.startsWith('..') && !isAbsolutePath(rel);
   }
 
   /** The simple commands in a shell line: words, split on operators outside quotes. Approximate by design. */

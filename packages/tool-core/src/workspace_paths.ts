@@ -34,7 +34,7 @@ export function resolveAndVerifyPath(requestPath: string, workspaceRoot: string)
   );
 
   if (!isInsideWorkspace(targetPath, root)) {
-    throw new PermissionError(`Access denied: Path ${requestPath} resolves outside workspace boundary`);
+    throw new PermissionError(`Access denied: Path ${requestPath} resolves outside workspace boundary. ${pathHint(requestPath, root)}`);
   }
 
   // Symlinks are resolved so a link inside the workspace cannot point out of it.
@@ -52,4 +52,25 @@ export function resolveAndVerifyPath(requestPath: string, workspaceRoot: string)
   }
 
   return targetPath;
+}
+
+/**
+ * What to say after refusing a path outside the workspace. Models misremember the workspace's
+ * absolute path (dropping a folder) or resolve `../` against the last file they read; when a
+ * trailing part of the path they gave exists in the workspace, naming it saves them a turn.
+ */
+function pathHint(requestPath: string, root: string): string {
+  const parts = requestPath.split(/[/\\]+/).filter(part => part && part !== "." && part !== "..");
+  for (let start = 0; start < parts.length; start++) {
+    const candidate = parts.slice(start).join("/");
+    if (/^[A-Za-z]:$/.test(parts[start])) continue;
+    try {
+      if (fs.existsSync(path.join(root, candidate))) {
+        return `Paths are relative to the workspace root (${root}). Did you mean ${candidate}?`;
+      }
+    } catch {
+      // Not there; try a shorter tail.
+    }
+  }
+  return `Paths are relative to the workspace root (${root}).`;
 }

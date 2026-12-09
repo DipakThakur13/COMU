@@ -49,6 +49,26 @@ describe("the shell command policy", () => {
     expect(allow("echo ok && rm -rf $HOME")).toBe("DENY");
   });
 
+  it("lets rm take a full path inside the workspace, and the task's own /tmp under bubblewrap", () => {
+    const root = path.resolve("/work/project");
+    const inWorkspace = (line: string, privateTmp = false) => policy.evaluateShell(line, { workspaceRoot: root, privateTmp }).decision;
+    expect(inWorkspace(`rm -rf ${path.join(root, "test-data")} && mkdir -p ${path.join(root, "test-data")}`)).toBe("ALLOW");
+    expect(inWorkspace("rm -rf build/../dist")).toBe("ALLOW");
+    expect(inWorkspace(`rm -rf ${root}`)).toBe("DENY");
+    expect(inWorkspace(`rm -rf ${root}/`)).toBe("DENY");
+    expect(inWorkspace(`rm -rf ${path.join(root, "..", "other")}`)).toBe("DENY");
+    expect(inWorkspace("rm -rf build/../..")).toBe("DENY");
+    expect(inWorkspace("rm -rf /work/project-other")).toBe("DENY");
+    expect(inWorkspace("rm -rf /")).toBe("DENY");
+    expect(inWorkspace("rm -rf *")).toBe("DENY");
+    // /tmp is the task's own only under bubblewrap; elsewhere it is the machine's.
+    expect(inWorkspace("rm -rf /tmp/test-dry-run", true)).toBe("ALLOW");
+    expect(inWorkspace("rm -rf /tmp/test-dry-run")).toBe("DENY");
+    expect(inWorkspace("rm -rf /tmp/../etc", true)).toBe("DENY");
+    expect(inWorkspace("rm -rf /tmp", true)).toBe("DENY");
+    expect(policy.evaluateShell("rm -rf /etc", { workspaceRoot: root }).reason).toMatch(/inside the workspace/);
+  });
+
   it("needs a person's say-so for the network, and never publishes", () => {
     expect(allow("curl https://example.com")).toBe("DENY");
     expect(allow("curl https://example.com", true)).toBe("ALLOW");

@@ -84,7 +84,11 @@ export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult
       ? { ...shellInvocation(shellLine), cwd: targetCwd, source: "AGENT" }
       : { executable: String(args.executable), args: Array.isArray(args.args) ? args.args.map(String) : [], cwd: targetCwd, source: "AGENT" };
 
-    const decision = shellLine ? this.policy.evaluateShell(shellLine, { outsideSandbox: args.outsideSandbox === true }) : this.policy.evaluate(plan);
+    // Under bubblewrap the task's /tmp is its own (packages/sandbox wrap.ts), so rm may clean it.
+    const privateTmp = args.outsideSandbox !== true && context.sandbox?.kind === "bubblewrap";
+    const decision = shellLine
+      ? this.policy.evaluateShell(shellLine, { outsideSandbox: args.outsideSandbox === true, workspaceRoot: rootPath, privateTmp })
+      : this.policy.evaluate(plan);
     if (decision.decision !== "ALLOW") {
       throw new Error(`COMMAND_DENIED: ${decision.reason} (Category: ${decision.category})`);
     }
