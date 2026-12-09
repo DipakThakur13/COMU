@@ -8,6 +8,7 @@
   max-width: 640px;
   margin: 0 auto;
   padding: var(--comu-space-6) var(--comu-page) var(--comu-space-4);
+  container-type: inline-size;
 }
 
 .hero {
@@ -189,6 +190,24 @@
 .starterDetail {
   color: var(--comu-text-muted);
   font-size: var(--comu-text-xs);
+}
+
+/*
+ * A sidebar has room for one starter per row: each becomes a line with its icon beside it, so the
+ * four of them leave the recent conversations on the first screen.
+ */
+@container (max-width: 360px) {
+  .starters {
+    grid-template-columns: 1fr;
+    gap: var(--comu-space-1);
+  }
+
+  .starter {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--comu-space-3);
+    padding: 8px 10px;
+  }
 }
 
 /* ── Recent ────────────────────────────────────────────────────── */
