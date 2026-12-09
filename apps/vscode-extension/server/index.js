@@ -35557,6 +35557,9 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
         "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
         "3. Leftovers: debugging output, scratch files and folders your commands created (git status lists them), commented-out code, the old form still used somewhere after a rename or a changed signature.",
         "4. Anything a command showed you that you did not expect (a file that was gone, a count of 0, output in another order): find out why before you call the work done; it is often the bug.",
+        ...asksForSameResults(request) ? [
+          '5. The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, "1"). Every result must be identical, order included. Then delete the scratch copy.'
+        ] : [],
         "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."
       );
       return lines.join("\n");
@@ -35594,6 +35597,9 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
     }
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
+    function asksForSameResults(request) {
+      return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without)\b/i.test(request);
+    }
     function interfaceFindings(request, files) {
       if (/\bdefault\s+export|\bexport\s+default\b|\bexports?\s+(it\s+)?as\s+(the\s+)?default\b/i.test(request)) return [];
       const findings = [];
