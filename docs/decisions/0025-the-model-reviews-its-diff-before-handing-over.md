@@ -70,6 +70,10 @@ files without running anything (`interfaceFindings`):
   workspace, found with the search tool just before the review. In round 7, `py-rename` renamed
   every call and import of `calc_total` and left `def test_calc_total` in the tests.
 
+- a parameter the change appended to a function that no call passes, with the calls, found with
+  the search tool. `js-cli-flag` failed this way in rounds 5 and 9: `cleanup()` gained `dryRun`,
+  the command still called `cleanup(dir, days, onDelete)`, and `--dry-run` deleted the files.
+
 The findings about a file's own content (the export, the options object, the list lookup) are also
 said in the result of the write that produced it, each at most twice, since the review only comes
 when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes

@@ -267,6 +267,51 @@ describe("reviewing the change before it is handed over (decision 0025)", () => 
   });
 });
 
+describe("a parameter added and never passed", () => {
+  const recording = (script: ModelResponse[]) => {
+    const requests: any[] = [];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    return { model, requests };
+  };
+
+  it("is named in the review with the calls that leave it out", async () => {
+    // js-cli-flag, rounds 5 and 9: --dry-run reached cleanup()'s signature, not the command's call.
+    const { registry } = workspace({ initial: "export function cleanup(dir, days, onDelete = () => {}) {\n  return 0;\n}\n", passesWhen: () => true });
+    const queries: any[] = [];
+    registry.register({
+      name: "search_text",
+      description: "search",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        queries.push(args);
+        return {
+          matches: [
+            { path: "lib/cleanup.js", line: 1, preview: "export function cleanup(dir, days, onDelete = () => {}, dryRun = false) {" },
+            { path: "bin/cleanup.js", line: 19, preview: "const removed = cleanup(options.dir, options.days, onDelete);" }
+          ],
+          truncated: false
+        };
+      }
+    });
+    const after = "export function cleanup(dir, days, onDelete = () => {}, dryRun = false) {\n  return 0;\n}\n";
+    const { model, requests } = recording([write("w1", "lib/cleanup.js", after), { text: "Added --dry-run." }, { text: "Passed it through." }]);
+
+    await run(model, registry, "Add a `--dry-run` option to the cleanup CLI.");
+
+    expect(queries.some(q => q.isRegex && String(q.query).includes("cleanup"))).toBe(true);
+    const review = requests[2].messages.at(-1).content as string;
+    expect(review).toMatch(/lib\/cleanup\.js: cleanup\(\) gained `dryRun`, but no call passes it/);
+    expect(review).toContain("bin/cleanup.js:19: const removed = cleanup(options.dir, options.days, onDelete);");
+    expect(review).not.toContain("lib/cleanup.js:1: export function");
+  });
+});
+
 describe("findings said as the file is written", () => {
   it("names a default-only export in the write's result, at most twice", async () => {
     // Round 8's js-lru: a default export, fifteen minutes on its own failing tests, no review.

@@ -38,6 +38,8 @@ import {
   speedFindings,
   renamedNames,
   renameLeftoverFinding,
+  addedParameters,
+  unpassedParameterFinding,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -799,9 +801,10 @@ export class AgentOrchestrator {
               content: change.newContent as string
             }));
           const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
+          const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
           messages.push({
             role: "user",
-            content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers])
+            content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers, ...unpassed])
           });
           // The review may need to run something; a model that had its tools withdrawn gets a few
           // calls back for it, not a fresh budget.
@@ -1362,6 +1365,33 @@ export class AgentOrchestrator {
         if (finding) findings.push(finding);
       } catch {
         // No search tool in this registry, or the search failed: the review asks about leftovers anyway.
+      }
+    }
+    return findings;
+  }
+
+  /**
+   * Parameters the change added to a function that no call passes, found with the search tool.
+   * js-cli-flag, rounds 5 and 9: `cleanup(dir, days, onDelete, dryRun = false)`, and the command
+   * still called `cleanup(dir, days, onDelete)`, so --dry-run deleted the files.
+   */
+  private async unpassedParameters(changeSet: any, workspaceRoot: string, toolCtx: any): Promise<string[]> {
+    const findings: string[] = [];
+    for (const change of changeSet.changes.values()) {
+      if (typeof change.newContent !== "string" || typeof change.originalContent !== "string") continue;
+      const path = isAbsolute(change.path) ? relativePath(workspaceRoot, change.path).split("\\").join("/") : change.path;
+      for (const fn of addedParameters(path, change.originalContent, change.newContent).slice(0, 4)) {
+        try {
+          const escaped = fn.name.replace(/\$/g, "\\$");
+          const res = (await this.executor.execute("search_text", { query: `(^|[^\\w$])${escaped}\\s*\\(`, isRegex: true, caseSensitive: true }, toolCtx)) as any;
+          const calls = (Array.isArray(res?.matches) ? res.matches : []).filter(
+            (m: any) => typeof m.preview === "string" && !/^\s*(export\s+)?(async\s+)?(function\b|def\b|(static\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{)/.test(m.preview)
+          );
+          const finding = unpassedParameterFinding(path, fn, calls);
+          if (finding) findings.push(finding);
+        } catch {
+          // No search tool here: the review still asks for each requirement to be run.
+        }
       }
     }
     return findings;

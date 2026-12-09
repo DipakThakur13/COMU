@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -281,5 +281,42 @@ describe("leftovers of a rename", () => {
     expect(finding).toMatch(/tests\/test_totals\.py:9: def test_calc_total\(self\):/);
     expect(finding).toMatch(/a test called test_calc_total/);
     expect(renameLeftoverFinding("calc_total", [], false)).toBeUndefined();
+  });
+});
+
+describe("a parameter a change added that no call passes", () => {
+  // js-cli-flag, rounds 5 and 9: the flag reached cleanup()'s signature and never its caller.
+  const before = "export function cleanup(dir, days, onDelete = () => {}) {\n  return 0;\n}\n";
+  const after = "export function cleanup(dir, days, onDelete = () => {}, dryRun = false) {\n  return 0;\n}\n";
+
+  it("finds the parameters appended to a function", () => {
+    expect(addedParameters("lib/cleanup.js", before, after)).toEqual([{ name: "cleanup", added: ["dryRun"], from: 3 }]);
+    expect(addedParameters("lib/cleanup.js", before, before)).toEqual([]);
+    expect(addedParameters("a.py", "def f(a, b):\n    pass\n", "def f(a, b, dry_run=False):\n    pass\n")).toEqual([{ name: "f", added: ["dry_run"], from: 2 }]);
+    expect(addedParameters("a.py", "def f(self, a):\n    pass\n", "def f(self, a, *, quick=False):\n    pass\n")).toEqual([{ name: "f", added: ["quick"], from: 1 }]);
+  });
+
+  it("reads whether a call passes one, by position, keyword or options key", () => {
+    expect(callPasses("const removed = cleanup(options.dir, options.days, onDelete);", "cleanup", 3, "dryRun")).toBe(false);
+    expect(callPasses("const removed = cleanup(options.dir, options.days, onDelete, options.dryRun);", "cleanup", 3, "dryRun")).toBe(true);
+    expect(callPasses("f(a, b, dry_run=True)", "f", 2, "dry_run")).toBe(true);
+    expect(callPasses("run(x, { dryRun: true })", "run", 2, "dryRun")).toBe(true);
+    expect(callPasses("cleanup(options.dir,", "cleanup", 3, "dryRun")).toBeUndefined();
+  });
+
+  it("is said when every call leaves it out, and not when one passes it", () => {
+    const fn = addedParameters("lib/cleanup.js", before, after)[0];
+    const finding = unpassedParameterFinding("lib/cleanup.js", fn, [
+      { path: "bin/cleanup.js", line: 19, preview: "const removed = cleanup(options.dir, options.days, onDelete);" }
+    ]);
+    expect(finding).toMatch(/^lib\/cleanup\.js: cleanup\(\) gained `dryRun`, but no call passes it, so it is always the default:/);
+    expect(finding).toContain("bin/cleanup.js:19: const removed = cleanup(options.dir, options.days, onDelete);");
+    expect(
+      unpassedParameterFinding("lib/cleanup.js", fn, [
+        { path: "bin/cleanup.js", line: 19, preview: "const removed = cleanup(options.dir, options.days, onDelete, options.dryRun);" },
+        { path: "test/cleanup.test.js", line: 4, preview: "cleanup(dir, 1)" }
+      ])
+    ).toBeUndefined();
+    expect(unpassedParameterFinding("lib/cleanup.js", fn, [])).toBeUndefined();
   });
 });

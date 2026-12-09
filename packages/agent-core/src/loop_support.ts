@@ -437,6 +437,76 @@ function optionsFindings(request: string, path: string, content: string): string
   return findings;
 }
 
+/**
+ * Functions a change gave more parameters, with the ones it added. Only named functions whose
+ * head can be read in both versions: `function f(`, `const f = (`, a method `f(…) {`, `def f(`.
+ */
+export function addedParameters(path: string, before: string, after: string): Array<{ name: string; added: string[]; from: number }> {
+  const python = /\.py$/.test(path);
+  if (!python && !/\.(m|c)?(j|t)sx?$/.test(path)) return [];
+  const heads = (content: string) => {
+    const found = new Map<string, string[]>();
+    const re = python
+      ? /^[ \t]*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm
+      : /(?:function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*)?\(|^[ \t]*(?:static\s+|async\s+)*([A-Za-z_$][\w$]*)\s*\((?=[^)]*\)\s*\{))/gm;
+    for (const m of content.matchAll(re)) {
+      const name = m[1] ?? m[2] ?? m[3];
+      if (!name || ["if", "for", "while", "switch", "catch", "return", "function", "constructor"].includes(name) || found.has(name)) continue;
+      const params = paramsAt(content, (m.index ?? 0) + m[0].length);
+      if (params === undefined) continue;
+      found.set(name, splitTopLevel(params).map(p => p.trim()).filter(p => p && p !== "self" && p !== "cls" && p !== "*" && p !== "/"));
+    }
+    return found;
+  };
+  const old = heads(before);
+  const out: Array<{ name: string; added: string[]; from: number }> = [];
+  for (const [name, params] of heads(after)) {
+    const was = old.get(name);
+    if (!was || params.length <= was.length) continue;
+    // Only parameters appended at the end: a reshuffled list is a different change.
+    if (!was.every((p, i) => paramName(p) === paramName(params[i]))) continue;
+    out.push({ name, added: params.slice(was.length).map(paramName), from: was.length });
+  }
+  return out;
+}
+
+function paramName(param: string): string {
+  return param.replace(/^\.\.\.|^\*{1,2}/, "").split(/[=:]/)[0].trim();
+}
+
+/**
+ * Whether one call site passes a parameter at `index` (or by name, as a Python keyword or a key of
+ * an options object): undefined when the call cannot be read from one line.
+ */
+export function callPasses(line: string, name: string, index: number, param: string): boolean | undefined {
+  const escaped = name.replace(/\$/g, "\\$");
+  const m = new RegExp(`(^|[^\\w$.])${escaped}\\s*\\(`).exec(line) ?? new RegExp(`\\.${escaped}\\s*\\(`).exec(line);
+  if (!m) return undefined;
+  const args = paramsAt(line, m.index + m[0].length);
+  if (args === undefined) return undefined;
+  const list = splitTopLevel(args).map(a => a.trim()).filter(Boolean);
+  if (list.some(a => a.startsWith("...") || a.startsWith("*"))) return true;
+  if (list.some(a => new RegExp(`^${param}\\s*=(?!=)`).test(a) || new RegExp(`[{,]\\s*${param}\\s*[:,}]`).test(a))) return true;
+  return list.length > index;
+}
+
+/** A parameter a change added that none of the calls it found passes, as a finding for the review. */
+export function unpassedParameterFinding(
+  path: string,
+  fn: { name: string; added: string[]; from: number },
+  calls: ReadonlyArray<{ path: string; line: number; preview: string }>
+): string | undefined {
+  const sites = calls
+    .map(c => ({ ...c, passes: fn.added.map((p, i) => callPasses(c.preview, fn.name, fn.from + i, p)) }))
+    .filter(c => c.passes.every(p => p !== undefined));
+  if (sites.length === 0) return undefined;
+  const unpassed = fn.added.filter((_, i) => sites.every(c => c.passes[i] === false));
+  if (unpassed.length === 0) return undefined;
+  const shown = sites.slice(0, 6).map(c => `${c.path}:${c.line}: ${c.preview.trim().slice(0, 120)}`);
+  const list = unpassed.map(p => `\`${p}\``).join(", ");
+  return `${path}: ${fn.name}() gained ${list}, but no call passes ${unpassed.length > 1 ? "them" : "it"}, so ${unpassed.length > 1 ? "they are" : "it is"} always the default:\n  ${shown.join("\n  ")}\nPass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (the command-line entry point, the caller the request is about), then run that path and check the effect.`;
+}
+
 /** The text between the parenthesis just opened at `from` and the one that closes it. */
 function paramsAt(content: string, from: number): string | undefined {
   let depth = 1;
