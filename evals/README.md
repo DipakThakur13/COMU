@@ -81,7 +81,7 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round9-comu` | COMU | Findings about a file said when it is written, not only in the review | 10 / 13 | 3.4M |
 | `round9-reference` | reference | The bar a fourth time, straight after round 9 | 9 / 13 | 0.7M³ |
 | `round10-comu` | COMU | The review asks for proof that can fail, not pointing; a parameter no call passes; tests that passed and fail again named | **12 / 13** | 3.8M |
-| `round11-comu` | COMU | A test that has failed after every change and never passed is questioned | 11 / 13 | 3.2M |
+| `round11-comu` | COMU | A test that has failed after every change and never passed is questioned | 11 / 13 | 3.6M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
