@@ -170,7 +170,7 @@ async function main() {
       filesChanged: diff.trim().split("\n").filter(l => l.includes("|")).length,
       ...metrics
     };
-    console.log(`${row.pass ? "PASS" : "fail"} ${name.padEnd(20)} ${String(row.seconds).padStart(4)}s ${res.timedOut ? "TIMEOUT " : ""}${metrics.toolCalls !== undefined ? `${metrics.toolCalls} tools ` : ""}${metrics.tokens ? `${metrics.tokens} tok` : ""}`);
+    console.log(`${row.pass ? "PASS" : "fail"} ${name.padEnd(20)} ${String(row.seconds).padStart(4)}s ${res.timedOut ? "TIMEOUT " : ""}${metrics.toolCalls !== undefined ? `${metrics.toolCalls} tools ` : ""}${metrics.tokens ? `${metrics.tokens} tok` : ""}${metrics.providerError ? " PROVIDER-ERROR" : ""}`);
     rmSync(home, { recursive: true, force: true });
     return row;
   });

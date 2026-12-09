@@ -10,6 +10,16 @@ import { join } from "node:path";
 const NVIDIA_BASE = "https://integrate.api.nvidia.com/v1";
 const PLACEHOLDER_KEY = "proxy-injected";
 
+/**
+ * Why a run ended early, if it did, and whether the provider is to blame (a rate limit or an
+ * outage) rather than the agent. A run the provider cut short says nothing about the agent, so the
+ * report marks it and it can be run again.
+ */
+function errorOf(error) {
+  if (!error) return {};
+  return { error: String(error).slice(0, 300), providerError: /\b(408|429|5\d\d)\b|PROVIDER_ERROR|Too Many Requests|model error 0\b/.test(String(error)) };
+}
+
 function jsonLines(text) {
   const out = [];
   for (const line of text.split("\n")) {
@@ -43,7 +53,7 @@ export const AGENTS = {
         modelCalls: events.filter(e => e.type === "model_request.started").length,
         tokens,
         status: result?.status ?? "no result",
-        error: result?.error?.code ?? result?.error?.message ?? undefined
+        ...errorOf(typeof result?.error === "string" ? result.error : (result?.error?.code ?? result?.error?.message))
       };
     }
   },
@@ -57,9 +67,10 @@ export const AGENTS = {
         env: { NVIDIA_API_KEY: PLACEHOLDER_KEY, NODE_USE_ENV_PROXY: "1" }
       };
     },
-    metrics({ stdout }) {
+    metrics({ stdout, stderr }) {
       const result = jsonLines(stdout).find(e => e.type === "result");
-      return { toolCalls: result?.toolCalls, tokens: result?.tokens, status: result ? "completed" : "no result" };
+      const failure = /model error [^\n]*/.exec(stderr ?? "")?.[0];
+      return { toolCalls: result?.toolCalls, tokens: result?.tokens, status: result ? "completed" : "no result", ...errorOf(failure) };
     }
   },
 
