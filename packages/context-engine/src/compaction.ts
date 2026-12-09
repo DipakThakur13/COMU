@@ -213,37 +213,84 @@ export function pruneSuperseded<M extends CompactableMessage>(messages: M[]): { 
   for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, c);
 
   const keyOf = (call: { name: string; arguments: any }) => `${call.name}\u0000${stableJson(call.arguments)}`;
-  const wholeRead = (call: { name: string; arguments: any }) => {
-    if (call.name !== "read_file" || !call.arguments || typeof call.arguments !== "object") return undefined;
-    const { path, startLine, endLine } = call.arguments as { path?: unknown; startLine?: unknown; endLine?: unknown };
-    return typeof path === "string" && startLine == null && endLine == null ? path : undefined;
-  };
-  const readPath = (call: { name: string; arguments: any }) =>
-    call.name === "read_file" && call.arguments && typeof call.arguments.path === "string" ? (call.arguments.path as string) : undefined;
+  const pathOf = (call: { name: string; arguments: any }) =>
+    call.arguments && typeof call.arguments === "object" && typeof call.arguments.path === "string" ? samePath(call.arguments.path) : undefined;
+  const wholeRead = (call: { name: string; arguments: any }) =>
+    call.name === "read_file" && call.arguments?.startLine == null && call.arguments?.endLine == null ? pathOf(call) : undefined;
 
-  // What later results cover, walking back from the end: a result is stale if a later one says it again.
+  // What later messages cover, walking back from the end: a result is stale if a later one says it
+  // again, and a file's content is stale once a later whole read or whole write states it.
   const laterKeys = new Set<string>();
-  const laterWholeReads = new Set<string>();
+  const laterWhole = new Set<string>();
   const out = messages.slice();
   let pruned = 0;
   for (let i = out.length - 1; i >= 0; i--) {
     const m = out[i];
+    if (m.role === "assistant" && m.toolCalls?.length) {
+      let changed = false;
+      const toolCalls = m.toolCalls
+        .slice()
+        .reverse()
+        .map(call => {
+          const path = pathOf(call);
+          if (path === undefined || !WRITES.has(call.name)) return call;
+          const next = laterWhole.has(path) ? withoutContent(call) : call;
+          if (next !== call) changed = true;
+          if (call.name !== "edit_file") laterWhole.add(path);
+          return next;
+        })
+        .reverse();
+      if (changed) {
+        out[i] = { ...m, toolCalls };
+        pruned++;
+      }
+      continue;
+    }
     if (m.role !== "tool" || !m.toolCallId) continue;
     const call = calls.get(m.toolCallId);
     if (!call) continue;
     const key = keyOf(call);
-    const path = readPath(call);
+    const path = call.name === "read_file" ? pathOf(call) : undefined;
     const text = typeof m.content === "string" ? m.content : undefined;
-    const stale = (RESTATED_BY_REPEATING.has(call.name) && laterKeys.has(key)) || (path !== undefined && laterWholeReads.has(path));
+    const stale = (RESTATED_BY_REPEATING.has(call.name) && laterKeys.has(key)) || (path !== undefined && laterWhole.has(path));
     if (stale && text !== undefined && text.length >= 200 && !text.startsWith(ELIDED_MARK)) {
-      out[i] = { ...m, content: `${ELIDED_MARK} the result of ${describeCall(call)}: the same call was made again later, and its result is below.]` };
+      out[i] = { ...m, content: `${ELIDED_MARK} the result of ${describeCall(call)}: the same call was made again later, or the file was read or written whole since, and that is below.]` };
       pruned++;
     }
     laterKeys.add(key);
     const whole = wholeRead(call);
-    if (whole !== undefined) laterWholeReads.add(whole);
+    if (whole !== undefined) laterWhole.add(whole);
   }
   return { messages: out, pruned };
+}
+
+/** Tools whose arguments carry a file's text. create_file and write_file state all of it. */
+const WRITES = new Set(["write_file", "create_file", "edit_file"]);
+
+/**
+ * A write's arguments with the file's text replaced by a note, once a later whole read or write has
+ * stated the file again; the call itself, and the path it names, stay. Small texts are kept.
+ */
+function withoutContent(call: { id: string; name: string; arguments: any }): typeof call {
+  const args = call.arguments as Record<string, unknown>;
+  if (call.name === "edit_file") {
+    // Each edit keeps its shape; only long texts become notes, so the call still reads as an edit.
+    if (!Array.isArray(args.edits) || JSON.stringify(args.edits).length < 400) return call;
+    const note = (text: unknown) =>
+      typeof text === "string" && text.length >= 200 && !text.startsWith(ELIDED_MARK)
+        ? `${ELIDED_MARK} ${text.length} characters: the file was read or written whole since, below]`
+        : text;
+    const edits = args.edits.map(e => (e && typeof e === "object" ? { ...e, oldText: note(e.oldText), newText: note(e.newText) } : e));
+    return { ...call, arguments: { ...args, edits } };
+  }
+  const content = args.content;
+  if (typeof content !== "string" || content.length < 400 || content.startsWith(ELIDED_MARK)) return call;
+  return { ...call, arguments: { ...args, content: `${ELIDED_MARK} ${content.length} characters: the file was read or written whole since, below]` } };
+}
+
+/** A path as the model may write it, `./src/a.js` or `src//a.js`, in one form. */
+function samePath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^(\.\/)+/, "");
 }
 
 /** JSON with object keys in order, so the same arguments in another order are the same call. */

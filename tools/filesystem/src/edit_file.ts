@@ -1,5 +1,6 @@
 import { AgentTool, throwIfAborted } from "@comu/tool-core";
 import { resolveAndVerifyPath } from "./security.js";
+import { refuseElisionNote } from "./elision.js";
 import { ToolError } from "@comu/shared";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
@@ -67,6 +68,7 @@ export const EditFileTool: AgentTool<EditFileInput, EditFileResult> = {
       const read = readEditArgs(args);
       if (!read.ok) throw new ToolError(read.problem);
       const edits = read.edits;
+      for (const edit of edits) refuseElisionNote(edit.newText, "newText");
 
       // All edits are applied in memory first: a failure part-way leaves the file untouched.
       const matchedBy: MatchStrategy[] = [];

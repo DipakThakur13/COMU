@@ -44,3 +44,23 @@ describe("Workspace Security Boundary", () => {
   });
 });
 
+
+describe("a note COMU left in the history is never written into a file", () => {
+  it("refuses it in write_file, create_file and edit_file", async () => {
+    const { WriteFileTool, CreateFileTool } = await import("../src/write_file.js");
+    const { EditFileTool } = await import("../src/edit_file.js");
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "comu-note-"));
+    fs.writeFileSync(path.join(tmp, "a.js"), "const a = 1;\n");
+    const context = { workspace: { rootPath: tmp } } as any;
+    const note = "[COMU: elided 812 characters: the file was read or written whole since, below]";
+    try {
+      await expect(WriteFileTool.execute({ path: "a.js", content: note }, context)).rejects.toThrow(/not file content/);
+      await expect(CreateFileTool.execute({ path: "b.js", content: note }, context)).rejects.toThrow(/not file content/);
+      await expect(EditFileTool.execute({ path: "a.js", edits: [{ oldText: "const a = 1;", newText: note }] } as any, context)).rejects.toThrow(/not file content/);
+      expect(fs.readFileSync(path.join(tmp, "a.js"), "utf8")).toBe("const a = 1;\n");
+      expect(fs.existsSync(path.join(tmp, "b.js"))).toBe(false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

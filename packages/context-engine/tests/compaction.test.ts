@@ -157,6 +157,34 @@ describe("pruneSuperseded", () => {
     expect(out).toEqual(messages);
   });
 
+  it("drops an old write's text once the file is written or read whole again, keeping the call", () => {
+    const v1 = `export class A {}\n${"// one\n".repeat(80)}`;
+    const v2 = `export class A { x = 1 }\n${"// two\n".repeat(80)}`;
+    const messages = [
+      { role: "user" as const, content: "write a.js" },
+      call("w1", "write_file", { path: "src/a.js", content: v1 }),
+      result("w1", "ok"),
+      call("e1", "edit_file", { path: "./src/a.js", edits: [{ oldText: v1.slice(0, 300), newText: v2.slice(0, 300) }] }),
+      result("e1", "ok"),
+      call("r1", "read_file", { path: "src/a.js" }),
+      result("r1", big("the file after the edit")),
+      call("w2", "write_file", { path: "src/a.js", content: v2 }),
+      result("w2", "ok"),
+      call("w3", "create_file", { path: "src/b.js", content: v1 })
+    ];
+    const { messages: out, pruned } = pruneSuperseded(messages);
+    expect(pruned).toBe(3);
+    const args = (i: number) => out[i].toolCalls![0].arguments;
+    expect(args(1)).toEqual({ path: "src/a.js", content: expect.stringMatching(/^\[COMU: elided \d+ characters: the file was read or written whole since/) });
+    // An edit keeps its shape, with its long texts noted.
+    expect(args(3).edits).toEqual([{ oldText: expect.stringMatching(/^\[COMU: elided 300 characters/), newText: expect.stringMatching(/^\[COMU: elided 300 characters/) }]);
+    // The read before the later whole write is stale too; the latest write, and another file, are kept.
+    expect(out[6].content).toMatch(/^\[COMU: elided the result of read_file "src\/a.js"/);
+    expect(args(7).content).toBe(v2);
+    expect(args(9).content).toBe(v1);
+    expect(out[1].toolCalls![0].id).toBe("w1");
+  });
+
   it("leaves short results alone: a note would be no shorter", () => {
     const messages = [call("a", "execute_command", { command: "ls" }), result("a", "a.ts"), call("b", "execute_command", { command: "ls" }), result("b", "a.ts b.ts")];
     expect(pruneSuperseded(messages).pruned).toBe(0);

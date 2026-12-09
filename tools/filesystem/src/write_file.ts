@@ -4,6 +4,7 @@ import { ToolError } from "@comu/shared";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import * as path from "path";
+import { refuseElisionNote } from "./elision.js";
 
 export interface CreateFileArgs {
   path: string;
@@ -24,6 +25,7 @@ export const CreateFileTool: AgentTool<CreateFileArgs, { success: boolean; hash:
   },
   execute: async (args, context) => {
     throwIfAborted(context.abortSignal, "create_file");
+    refuseElisionNote(args.content, "content");
     try {
       const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
       
@@ -67,6 +69,7 @@ export const WriteFileTool: AgentTool<WriteFileArgs, { success: boolean; hash: s
   },
   execute: async (args, context) => {
     throwIfAborted(context.abortSignal, "write_file");
+    refuseElisionNote(args.content, "content");
     try {
       const targetPath = resolveAndVerifyPath(args.path, context.workspace.rootPath);
 
