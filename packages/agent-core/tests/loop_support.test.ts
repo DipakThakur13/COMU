@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -263,5 +263,23 @@ describe("a request for speed", () => {
     quiet("def f(xs):\n    out = []\n    for x in out:\n        print(x)\n");
     quiet("def f(xs):\n    out = []\n    for x in xs:\n        if x not in out:\n            out.append(x)\n", "a.py", "Add a --dry-run flag.");
     quiet("export function f(xs) {\n  const out = [];\n  return out.includes(1);\n}\n", "a.js");
+  });
+});
+
+describe("leftovers of a rename", () => {
+  it("finds the old names a request renames", () => {
+    const req = "Rename the function `calc_total` to `compute_order_total` everywhere in this repository: its definition, every caller and import.";
+    expect(renamedNames(req)).toEqual(["calc_total"]);
+    expect(renamedNames("Please rename UserStore to AccountStore and rename the method `load` to `fetch`.")).toEqual(["UserStore", "load"]);
+    expect(renamedNames("Rename it to something clearer.")).toEqual([]);
+    expect(renamedNames("Add a --rename flag.")).toEqual([]);
+  });
+
+  it("lists where the old name is still written, names that only contain it included", () => {
+    const finding = renameLeftoverFinding("calc_total", [{ path: "tests/test_totals.py", line: 9, preview: "    def test_calc_total(self):" }], false);
+    expect(finding).toMatch(/renames `calc_total`, and it is still written in the workspace:/);
+    expect(finding).toMatch(/tests\/test_totals\.py:9: def test_calc_total\(self\):/);
+    expect(finding).toMatch(/a test called test_calc_total/);
+    expect(renameLeftoverFinding("calc_total", [], false)).toBeUndefined();
   });
 });

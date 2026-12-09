@@ -337,6 +337,31 @@ function insideLoop(lines: readonly string[], at: number, python: boolean): bool
 }
 
 /**
+ * The old names a request asks to rename: "Rename the function `calc_total` to `compute_order_total`"
+ * gives calc_total. Only names in backticks or written as identifiers, so "rename it to something
+ * clearer" gives nothing.
+ */
+export function renamedNames(request: string): string[] {
+  const names = new Set<string>();
+  const ident = "`?([A-Za-z_$][\\w$.]*)`?";
+  const re = new RegExp(`\\brename\\s+(?:(?:the|a|an|this)\\s+)?(?:(?:function|method|class|variable|constant|module|field|property|parameter|type|interface|component|hook|attribute|column|table|key|option|flag|command)\\s+)?${ident}\\s+(?:to|as|into)\\s+${ident}`, "gi");
+  for (const m of request.matchAll(re)) {
+    const [old, next] = [m[1].replace(/\.$/, ""), m[2].replace(/\.$/, "")];
+    if (old.length < 3 || old === next || /^(it|this|that|them|the|a|an)$/i.test(old)) continue;
+    names.add(old);
+  }
+  return [...names];
+}
+
+/** Places a renamed name is still written after the change, as a finding for the review. */
+export function renameLeftoverFinding(old: string, hits: ReadonlyArray<{ path: string; line: number; preview: string }>, more: boolean): string | undefined {
+  if (hits.length === 0) return undefined;
+  const shown = hits.slice(0, 12).map(h => `${h.path}:${h.line}: ${h.preview.trim().slice(0, 120)}`);
+  const rest = hits.length > 12 || more ? ` (and more; search for it yourself)` : "";
+  return `The request renames \`${old}\`, and it is still written in the workspace${rest}:\n  ${shown.join("\n  ")}\nRename each of these too, including names that only contain it (a test called test_${old}, a ${old}_helper), unless one is plainly about something else; say in your report which you left and why.`;
+}
+
+/**
  * Things COMU can see are wrong with a change without running anything, said in the review.
  *
  * Today one: a class or function the request names that a JavaScript or TypeScript module exports

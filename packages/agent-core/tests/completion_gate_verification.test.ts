@@ -241,6 +241,30 @@ describe("reviewing the change before it is handed over (decision 0025)", () => 
     expect(requests).toHaveLength(2);
     expect(result.status).toBe("completed");
   });
+
+  it("lists where a renamed name is still written, found by searching the workspace", async () => {
+    // Round 7's py-rename: every call and import renamed, `def test_calc_total` left in the tests.
+    const { registry } = workspace({ initial: "def calc_total(): pass", passesWhen: () => true });
+    const queries: any[] = [];
+    registry.register({
+      name: "search_text",
+      description: "search",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        queries.push(args);
+        return { matches: [{ path: "tests/test_totals.py", line: 9, preview: "    def test_calc_total(self):" }], truncated: false };
+      }
+    });
+    const { model, requests } = recording([write("w1", "billing/totals.py", "def compute_order_total(): pass"), { text: "Renamed." }, { text: "Renamed; the test name too." }]);
+
+    await run(model, registry, "Rename the function `calc_total` to `compute_order_total` everywhere in this repository.");
+
+    expect(queries).toEqual([{ query: "calc_total", caseSensitive: true }]);
+    const review = requests[2].messages.at(-1).content as string;
+    expect(review).toMatch(/COMU checked the change against the request and found:/);
+    expect(review).toContain("tests/test_totals.py:9: def test_calc_total(self):");
+  });
 });
 
 describe("a model that cannot stop inspecting its finished work", () => {

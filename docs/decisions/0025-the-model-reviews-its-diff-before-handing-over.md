@@ -66,6 +66,10 @@ files without running anything (`interfaceFindings`):
   builds (`x in a_list`, `.index`, `.includes`, `indexOf`). In round 6, `py-perf` kept
   `if v not in dups` on a list inside its loop: 31 seconds where 3 were allowed.
 
+- in a request to rename something (`rename … X to Y`), every place `X` is still written in the
+  workspace, found with the search tool just before the review. In round 7, `py-rename` renamed
+  every call and import of `calc_total` and left `def test_calc_total` in the tests.
+
 Each finding names the file, the call or import that will break, and the fix. Each check is narrow
 on purpose: a finding that is wrong costs the model a turn spent defending correct code.
 

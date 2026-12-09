@@ -36,6 +36,8 @@ import {
   reviewMessage,
   interfaceFindings,
   speedFindings,
+  renamedNames,
+  renameLeftoverFinding,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -794,7 +796,11 @@ export class AgentOrchestrator {
               path: isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
               content: change.newContent as string
             }));
-          messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files)]) });
+          const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
+          messages.push({
+            role: "user",
+            content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers])
+          });
           // The review may need to run something; a model that had its tools withdrawn gets a few
           // calls back for it, not a fresh budget.
           if (stallWithdrawn) {
@@ -1321,6 +1327,26 @@ export class AgentOrchestrator {
       ...(scope && scope.length > 0 ? { scope } : {}),
       ...(orientation ? { orientation } : {})
     });
+  }
+
+  /**
+   * Where the names a request renames are still written, searched once before the review. Round
+   * 7's py-rename left `def test_calc_total` in the tests after renaming calc_total everywhere
+   * else; the review asked about leftovers, and the model did not search.
+   */
+  private async renameLeftovers(request: string, toolCtx: any): Promise<string[]> {
+    const findings: string[] = [];
+    for (const old of renamedNames(request)) {
+      try {
+        const res = (await this.executor.execute("search_text", { query: old, caseSensitive: true }, toolCtx)) as any;
+        const hits = Array.isArray(res?.matches) ? res.matches : [];
+        const finding = renameLeftoverFinding(old, hits, res?.truncated === true);
+        if (finding) findings.push(finding);
+      } catch {
+        // No search tool in this registry, or the search failed: the review asks about leftovers anyway.
+      }
+    }
+    return findings;
   }
 
   private async evaluateCompletionGate(
