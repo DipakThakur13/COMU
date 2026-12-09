@@ -543,3 +543,86 @@ function classAround(content: string, index: number): string | undefined {
   return all.length > 0 ? all[all.length - 1][1] : undefined;
 }
 
+
+/**
+ * What a test run printed: the tests it named as passing and as failing, and how many it ran when
+ * it says so. Read from node:test (TAP and spec reporters), pytest (`-v` lines and the summary),
+ * unittest (`-v` lines and FAIL/ERROR headers), Jest and Vitest.
+ */
+export interface TestOutcome {
+  passed: string[];
+  failed: string[];
+  total?: number;
+}
+
+/** The test run in `output`, or undefined when it names no tests. */
+export function testOutcome(output: string): TestOutcome | undefined {
+  const passed = new Set<string>();
+  const failed = new Set<string>();
+  let total: number | undefined;
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, "");
+    let m: RegExpMatchArray | null;
+    // TAP, as node --test prints it when its output is not a terminal.
+    if ((m = line.match(/^\s*(not )?ok \d+ - (.+?)(\s+#\s*(SKIP|TODO)\b.*)?$/i))) {
+      if (!m[3]) (m[1] ? failed : passed).add(m[2]);
+    } else if ((m = line.match(/^\s*([✔✓√])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/))) {
+      passed.add(m[2]);
+    } else if ((m = line.match(/^\s*([✖✕×✗])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/))) {
+      // The spec reporter heads its list of failures with "✖ failing tests:".
+      if (!/^failing tests:?$/i.test(m[2])) failed.add(m[2]);
+    } else if ((m = line.match(/^(\S+::.+?) (PASSED|FAILED|ERROR)\b/))) {
+      (m[2] === "PASSED" ? passed : failed).add(m[1]);
+    } else if ((m = line.match(/^(FAILED|ERROR) (\S+::.+?)(?: - .*)?$/))) {
+      failed.add(m[2]);
+    } else if ((m = line.match(/^(\S+ \([\w.]+\)) \.\.\. (ok|FAIL|ERROR)$/))) {
+      (m[2] === "ok" ? passed : failed).add(m[1]);
+    } else if ((m = line.match(/^(FAIL|ERROR): (\S+ \([\w.]+\))$/))) {
+      failed.add(m[2]);
+    }
+    // How many ran: TAP, the spec reporter, unittest, Jest, Vitest, then pytest's summary.
+    if ((m = line.match(/^(?:# tests|ℹ tests) (\d+)$/) ?? line.match(/^Ran (\d+) tests?\b/) ?? line.match(/^\s*Tests:.*?(\d+) total$/) ?? line.match(/^\s*Tests\s+.*\((\d+)\)$/))) {
+      total = Number(m[1]);
+    } else if (/\bin \d+(\.\d+)?s\b/.test(line) && /\b\d+ (passed|failed)\b/.test(line)) {
+      total = [...line.matchAll(/\b(\d+) (passed|failed|errors?)\b/g)].reduce((sum, x) => sum + Number(x[1]), 0);
+    }
+  }
+  for (const name of failed) passed.delete(name);
+  if (passed.size + failed.size === 0) return undefined;
+  return { passed: [...passed], failed: [...failed], ...(total !== undefined ? { total } : {}) };
+}
+
+/**
+ * Tests that fail now and passed in the earlier run. When the earlier run named its passing tests,
+ * those are the ones; when it named only its failures (pytest or unittest without -v), a test
+ * failing now and not then counts only if both runs ran the same number of tests.
+ */
+export function regressedTests(before: TestOutcome, now: TestOutcome): string[] {
+  if (before.passed.length > 0) {
+    const passedThen = new Set(before.passed);
+    return now.failed.filter(name => passedThen.has(name));
+  }
+  if (before.total === undefined || before.total !== now.total) return [];
+  const failedThen = new Set(before.failed);
+  return now.failed.filter(name => !failedThen.has(name));
+}
+
+/** Most lines of change shown in a regression note. */
+const MAX_REGRESSION_DIFF_LINES = 80;
+
+/**
+ * Said when a run of the tests has more failures than the best earlier run of the same command and
+ * some of them passed then. A model fixing tests one at a time often breaks one it had fixed, does
+ * not notice, and rewrites the file again; the lines it changed since the better run are usually
+ * where the break is.
+ */
+export function regressionNote(command: string, regressed: readonly string[], diffs: ReadonlyArray<{ path: string; diff: string }>): string {
+  const names = regressed.slice(0, 8).map(n => `- ${n}`).join("\n") + (regressed.length > 8 ? `\n- and ${regressed.length - 8} more` : "");
+  const lines: string[] = [];
+  for (const { diff } of diffs) lines.push(...diff.replace(/\s+$/, "").split("\n"));
+  const shown = lines.slice(0, MAX_REGRESSION_DIFF_LINES).join("\n") + (lines.length > MAX_REGRESSION_DIFF_LINES ? `\n… (${lines.length - MAX_REGRESSION_DIFF_LINES} more lines)` : "");
+  const changed = diffs.length > 0
+    ? `What you changed since that run (- is the version those tests passed with, + is now):\n${shown}`
+    : "No file has changed since that run, so the tests themselves or something outside the workspace differs.";
+  return `COMU compared this with an earlier run of \`${command}\` that had fewer failures. ${regressed.length === 1 ? "This test passed then and fails now" : `These ${regressed.length} tests passed then and fail now`}:\n${names}\n${changed}\nFind which of these changes broke them and fix that, or put back what passed, before you change anything else. Do not rewrite the whole file: that loses what already works.`;
+}

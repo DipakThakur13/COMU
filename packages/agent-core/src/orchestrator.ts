@@ -40,6 +40,10 @@ import {
   renameLeftoverFinding,
   addedParameters,
   unpassedParameterFinding,
+  testOutcome,
+  regressedTests,
+  regressionNote,
+  type TestOutcome,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -54,6 +58,8 @@ import {
 } from "@comu/protocol";
 
 const MAX_TOOL_TARGET_CHARS = 160;
+/** Most regression notes in one task (see regressionNote): after that the model has been told enough. */
+const MAX_REGRESSION_NOTES = 6;
 
 /** What verification means for one task: the contract's requirement, and the checks before any change. */
 interface TaskVerificationContext {
@@ -481,6 +487,9 @@ export class AgentOrchestrator {
     let reviewed = false;
     // Findings already said in a write's result, and how often: each at most twice before the review.
     const noticedAtWrite = new Map<string, number>();
+    // The run of each test command with the fewest failures, and the changed files as they were then.
+    const bestTestRuns = new Map<string, { outcome: TestOutcome; files: Map<string, string> }>();
+    let regressionNotes = 0;
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
     let changeMark = "";
@@ -1223,6 +1232,39 @@ export class AgentOrchestrator {
             toolResultStr = formatToolResult(tc.name, tc.arguments, result, isMutating ? { ...(currentExists ? { before: currentContent } : {}), after: writtenContent } : {});
             if (diagnosticsNote) toolResultStr = `${toolResultStr}\n\n${diagnosticsNote}`;
             if (noticedNote) toolResultStr = `${toolResultStr}\n\n${noticedNote}`;
+            /*
+             * Tests that passed before and fail now. Compared with the run of the same command that
+             * had the fewest failures, and said with what changed since then (see regressionNote).
+             */
+            if (tc.name === "execute_command" && result && typeof result === "object" && regressionNotes < MAX_REGRESSION_NOTES) {
+              const outcome = testOutcome(`${result.stdout ?? ""}\n${result.stderr ?? ""}`);
+              const command = (describeToolTarget(tc.name, tc.arguments) ?? "").replace(/\s+/g, " ");
+              if (outcome && command) {
+                const files = new Map(Array.from(changeSet.changes.values()).map(change => [change.path, change.newContent] as const));
+                const best = bestTestRuns.get(command);
+                if (best) {
+                  const regressed = regressedTests(best.outcome, outcome);
+                  /*
+                   * Said again on each such run: the same command's earlier result is elided once it
+                   * runs again (pruneSuperseded), so only the latest note is in front of the model.
+                   */
+                  if (regressed.length > 0 && outcome.failed.length > best.outcome.failed.length) {
+                    regressionNotes++;
+                    const diffs = Array.from(files)
+                      .map(([path, content]) => {
+                        const then = best.files.get(path) ?? changeSet.changes.get(path)?.originalContent ?? "";
+                        const shown = isAbsolute(path) ? relativePath(ctx.workspaceRoot, path).split("\\").join("/") : path;
+                        return then === content ? undefined : { path: shown, diff: this.diffEngine.createUnifiedDiff(shown, then, content) };
+                      })
+                      .filter((d): d is { path: string; diff: string } => d !== undefined);
+                    toolResultStr = `${toolResultStr}\n\n${regressionNote(command, regressed, diffs)}`;
+                  }
+                }
+                const fewer = !best || outcome.failed.length < best.outcome.failed.length;
+                const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
+                if (fewer || asFew) bestTestRuns.set(command, { outcome, files });
+              }
+            }
           }
           ctx.onEvent({
             type: "tool.completed",

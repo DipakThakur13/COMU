@@ -335,6 +335,58 @@ describe("findings said as the file is written", () => {
   });
 });
 
+describe("tests that passed before and fail now", () => {
+  it("are named with what changed since the better run, in the latest run's result", async () => {
+    // Round 9's js-lru: down to 3 failing tests, one edit broke 5 more, ten more minutes of rewrites.
+    const { registry } = workspace({ initial: "", passesWhen: () => true });
+    const tap: Record<string, string> = {
+      v1: "ok 1 - stores\nnot ok 2 - expires\nnot ok 3 - orders keys\n# tests 3",
+      v2: "ok 1 - stores\nok 2 - expires\nnot ok 3 - orders keys\n# tests 3",
+      v3: "not ok 1 - stores\nok 2 - expires\nnot ok 3 - orders keys\n# tests 3"
+    };
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async () => {
+        const { content } = (await registry.get("read_file").execute({}, {} as any)) as { content: string };
+        return { exitCode: 1, stdout: tap[content.trim()] ?? "", stderr: "" };
+      }
+    });
+    const npmTest: ModelResponse = { text: "", toolCalls: [{ id: "", name: "execute_command", arguments: { command: "npm test" } }] };
+    const call = (id: string): ModelResponse => ({ ...npmTest, toolCalls: [{ ...npmTest.toolCalls![0], id }] });
+    const requests: any[] = [];
+    const model = new ScriptedModel([
+      write("w1", "src/lru.js", "v1\n"),
+      call("t1"),
+      write("w2", "src/lru.js", "v2\n"),
+      call("t2"),
+      write("w3", "src/lru.js", "v3\n"),
+      call("t3"),
+      call("t4"),
+      { text: "Done." },
+      { text: "Done." }
+    ]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Implement `src/lru.js`.");
+
+    const results = requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    const latest = results.at(-1) as string;
+    expect(latest).toContain("COMU compared this with an earlier run of `npm test` that had fewer failures.");
+    expect(latest).toContain("This test passed then and fails now:\n- stores");
+    expect(latest).toMatch(/-v2\n\+v3/);
+    // The run that only fixed a test says nothing, and the repeated run's earlier result is elided.
+    expect(results[3]).not.toContain("COMU compared");
+    expect(results.filter(c => c.includes("COMU compared"))).toHaveLength(1);
+  });
+});
+
 describe("a model that cannot stop inspecting its finished work", () => {
   it("is told after twelve calls that change nothing, and loses its tools after twenty-four", async () => {
     // js-async on the benchmark: the fix was in by the thirteenth call, then the model ran the

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -318,5 +318,58 @@ describe("a parameter a change added that no call passes", () => {
       ])
     ).toBeUndefined();
     expect(unpassedParameterFinding("lib/cleanup.js", fn, [])).toBeUndefined();
+  });
+});
+
+describe("reading a test run", () => {
+  it("reads node:test's TAP, leaving out skipped tests", () => {
+    const out = "TAP version 13\n# Subtest: LRUCache\n    ok 1 - stores an entry\n    not ok 2 - removes expired entry on get\n    ok 3 - later # SKIP\nnot ok 1 - LRUCache\n1..1\n# tests 3\n# pass 1\n# fail 1";
+    expect(testOutcome(out)).toEqual({ passed: ["stores an entry"], failed: ["removes expired entry on get", "LRUCache"], total: 3 });
+  });
+
+  it("reads the spec reporter, without its 'failing tests' heading", () => {
+    const out = "▶ LRUCache\n  ✔ stores an entry (0.4ms)\n  ✖ evicts the oldest (1.2ms)\n✖ LRUCache (2.1ms)\nℹ tests 2\n\n✖ failing tests:\n\n✖ evicts the oldest (1.2ms)";
+    expect(testOutcome(out)).toEqual({ passed: ["stores an entry"], failed: ["evicts the oldest", "LRUCache"], total: 2 });
+  });
+
+  it("reads pytest -v, and pytest's summary when it lists only failures", () => {
+    const verbose = "tests/test_page.py::test_first PASSED                [ 50%]\ntests/test_page.py::test_last[3] FAILED             [100%]\n=== 1 failed, 1 passed in 0.12s ===";
+    expect(testOutcome(verbose)).toEqual({ passed: ["tests/test_page.py::test_first"], failed: ["tests/test_page.py::test_last[3]"], total: 2 });
+    const quiet = ".F.\nFAILED tests/test_page.py::test_last - AssertionError: assert 2 == 3\n1 failed, 2 passed in 0.05s";
+    expect(testOutcome(quiet)).toEqual({ passed: [], failed: ["tests/test_page.py::test_last"], total: 3 });
+  });
+
+  it("reads unittest, verbose or not", () => {
+    const verbose = "test_a (tests.test_x.T.test_a) ... ok\ntest_b (tests.test_x.T.test_b) ... FAIL\n\nRan 2 tests in 0.001s";
+    expect(testOutcome(verbose)).toEqual({ passed: ["test_a (tests.test_x.T.test_a)"], failed: ["test_b (tests.test_x.T.test_b)"], total: 2 });
+    const quiet = ".F\n======\nFAIL: test_b (tests.test_x.T.test_b)\n------\nTraceback...\nRan 2 tests in 0.001s\n\nFAILED (failures=1)";
+    expect(testOutcome(quiet)).toEqual({ passed: [], failed: ["test_b (tests.test_x.T.test_b)"], total: 2 });
+  });
+
+  it("reads Jest, and says nothing for output that names no tests", () => {
+    const jest = "  slugify\n    ✓ lowercases (3 ms)\n    ✕ strips accents (2 ms)\nTests:       1 failed, 1 passed, 2 total";
+    expect(testOutcome(jest)).toEqual({ passed: ["lowercases"], failed: ["strips accents"], total: 2 });
+    expect(testOutcome("Exit code 0\nhello")).toBeUndefined();
+  });
+});
+
+describe("tests that passed before and fail now", () => {
+  it("are the passing tests of the earlier run that fail now", () => {
+    const before = { passed: ["stores", "expires"], failed: ["orders keys"] };
+    expect(regressedTests(before, { passed: ["expires"], failed: ["stores", "orders keys", "a new test"] })).toEqual(["stores"]);
+  });
+
+  it("when only failures were named, count only if the same number of tests ran", () => {
+    const before = { passed: [], failed: ["t::a"], total: 3 };
+    expect(regressedTests(before, { passed: [], failed: ["t::a", "t::b"], total: 3 })).toEqual(["t::b"]);
+    expect(regressedTests(before, { passed: [], failed: ["t::a", "t::b"], total: 4 })).toEqual([]);
+  });
+
+  it("are named with the lines changed since, and a plain word when nothing changed", () => {
+    const note = regressionNote("npm test", ["stores"], [{ path: "src/lru.js", diff: "--- a/src/lru.js\n+++ b/src/lru.js\n@@ -1 +1 @@\n-v2\n+v3\n" }]);
+    expect(note).toContain("COMU compared this with an earlier run of `npm test` that had fewer failures. This test passed then and fails now:\n- stores");
+    expect(note).toContain("(- is the version those tests passed with, + is now):\n--- a/src/lru.js");
+    expect(note).toMatch(/Do not rewrite the whole file/);
+    expect(regressionNote("npm test", ["a", "b"], [])).toMatch(/These 2 tests passed then and fail now[\s\S]*No file has changed since that run/);
   });
 });

@@ -49,6 +49,14 @@ around it rather than in front of it:
   the tools are withdrawn so the model writes its report (a check handed back as failing restores
   them). On the benchmark a model fixed js-async by its thirteenth call and then ran the tests and
   the diff thirty-eight more times, each a little differently, until the task's time ran out.
+- **Tests that passed and fail again are pointed out.** COMU reads the test names a command prints
+  (node:test, pytest, unittest, Jest, Vitest) and keeps, for each command, the run with the fewest
+  failures and the files as they were then. When a later run fails more tests and some of them
+  passed in that run, its result names them and shows the lines changed since, with the advice to
+  find the break rather than rewrite the file. In round 9, `js-lru` got down to three failing tests,
+  then one edit broke five more; the model did not notice and spent the next ten minutes rewriting
+  the file. The note is repeated on each such run (an earlier result of the same command is elided
+  once it runs again), at most six times a task.
 - **Results are text**: numbered lines from `read_file`, `path:line: text` matches, a command's
   exit code and the end of its output, an edit's changed lines. `edit_file` accepts `oldText`
   pasted with the line numbers still on.
