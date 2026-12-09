@@ -99,10 +99,10 @@ shell, read/write/edit tools, and nothing else. Both agents ran on the same smal
 Nemotron 3.5 Lightning 30B-A3B). OpenCode and Codex themselves could not be installed in the
 research environment, so the loop stands in for them.
 
-| | COMU 0.3.1 | COMU, rounds 7–9 | Reference loop, its last three runs |
+| | COMU 0.3.1 | COMU, rounds 8–10 | Reference loop, its last three runs |
 |---|---|---|---|
-| Tasks passed | 6 of 13 | 9, **12**, 10 (31 of 39) | 7, 11, 9 (27 of 39) |
-| Tokens per run | 3.1M | 2.8M–3.8M | 0.7M–1.7M |
+| Tasks passed | 6 of 13 | **12**, 10, **12** (34 of 39) | 7, 11, 9 (27 of 39) |
+| Tokens per run | 3.1M | 3.5M–3.8M | 0.7M–1.7M |
 
 What closed the gap was letting the model drive the loop (decision 0024), with COMU's checks around it:
 
@@ -111,7 +111,8 @@ What closed the gap was letting the model drive the loop (decision 0024), with C
 - findings that need no model judgment: a default-only export where the request names an export,
   a renamed name still written somewhere, a parameter no call passes, a list scanned inside a loop
   when the request asks for speed;
-- a note when tests that passed start failing again, with the lines changed since.
+- a note when tests that passed start failing again, with the lines changed since, and one when a
+  test has failed after every change and never passed (it may be the test that is wrong).
 
 COMU still spends several times the reference's tokens, and a single run moves by two or three
 tasks either way. Per-run tables are in `evals/README.md`.

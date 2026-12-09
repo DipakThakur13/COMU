@@ -35849,11 +35849,15 @@ Pass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (t
     function testOutcome(output) {
       const passed = /* @__PURE__ */ new Set();
       const failed = /* @__PURE__ */ new Set();
+      const suites = /* @__PURE__ */ new Set();
+      let lastTap;
       let total;
       for (const raw of output.split(/\r?\n/)) {
         const line = raw.replace(/\s+$/, "");
         let m;
+        if (lastTap && /^\s*type: '?suite'?$/.test(line)) suites.add(lastTap);
         if (m = line.match(/^\s*(not )?ok \d+ - (.+?)(\s+#\s*(SKIP|TODO)\b.*)?$/i)) {
+          lastTap = m[2];
           if (!m[3]) (m[1] ? failed : passed).add(m[2]);
         } else if (m = line.match(/^\s*([✔✓√])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/)) {
           passed.add(m[2]);
@@ -35873,6 +35877,10 @@ Pass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (t
         } else if (/\bin \d+(\.\d+)?s\b/.test(line) && /\b\d+ (passed|failed)\b/.test(line)) {
           total = [...line.matchAll(/\b(\d+) (passed|failed|errors?)\b/g)].reduce((sum, x) => sum + Number(x[1]), 0);
         }
+      }
+      for (const name of suites) {
+        passed.delete(name);
+        failed.delete(name);
       }
       for (const name of failed) passed.delete(name);
       if (passed.size + failed.size === 0) return void 0;
@@ -35901,6 +35909,41 @@ ${shown}` : "No file has changed since that run, so the tests themselves or some
 ${names}
 ${changed}
 Find which of these changes broke them and fix that, or put back what passed, before you change anything else. Do not rewrite the whole file: that loses what already works.`;
+    }
+    var STUCK_TEST_RUNS = 4;
+    var TestRunHistory = class {
+      byCommand = /* @__PURE__ */ new Map();
+      record(command, outcome, files) {
+        let h = this.byCommand.get(command);
+        if (!h) {
+          h = { failingRuns: /* @__PURE__ */ new Map(), everPassed: /* @__PURE__ */ new Set() };
+          this.byCommand.set(command, h);
+        }
+        const best = h.best;
+        const regressed = best && outcome.failed.length > best.outcome.failed.length ? regressedTests(best.outcome, outcome) : [];
+        const changed = !h.lastFiles || h.lastFiles.size !== files.size || [...files].some(([path5, content]) => h.lastFiles.get(path5) !== content);
+        const failing = new Set(outcome.failed);
+        for (const name of [...h.failingRuns.keys()]) if (!failing.has(name)) h.failingRuns.delete(name);
+        for (const name of outcome.passed) h.everPassed.add(name);
+        for (const name of outcome.failed) {
+          const runs = h.failingRuns.get(name);
+          h.failingRuns.set(name, runs === void 0 ? 1 : runs + (changed ? 1 : 0));
+        }
+        const stuck = outcome.passed.length === 0 ? [] : outcome.failed.filter((name) => (h.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h.everPassed.has(name));
+        const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map((name) => h.failingRuns.get(name) ?? 0)) : 0;
+        const fewer = !best || outcome.failed.length < best.outcome.failed.length;
+        const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
+        if (fewer || asFew) h.best = { outcome, files };
+        h.lastFiles = files;
+        return { regressed, ...regressed.length > 0 && best ? { bestFiles: best.files } : {}, stuck, stuckRuns };
+      }
+    };
+    function stuckTestsNote(command, stuck, runs) {
+      const names = stuck.slice(0, 8).map((n) => `- ${n}`).join("\n") + (stuck.length > 8 ? `
+- and ${stuck.length - 8} more` : "");
+      return `${stuck.length === 1 ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:
+${names}
+Before you change the code for ${stuck.length === 1 ? "it" : "them"} again, check ${stuck.length === 1 ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
     }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
@@ -35949,7 +35992,7 @@ Find which of these changes broke them and fix that, or put back what passed, be
     var import_node_fs5 = require("fs");
     var import_node_path5 = require("path");
     var MAX_TOOL_TARGET_CHARS = 160;
-    var MAX_REGRESSION_NOTES = 6;
+    var MAX_TEST_NOTES = 6;
     function spokenText(text) {
       const clean = text?.replace(/<(think|thought)>[\s\S]*?<\/\1>/gi, "").trim();
       return clean || void 0;
@@ -36247,8 +36290,9 @@ ${memoryContext}` : ctx.userPrompt;
         let checkRounds = 0;
         let reviewed = false;
         const noticedAtWrite = /* @__PURE__ */ new Map();
-        const bestTestRuns = /* @__PURE__ */ new Map();
+        const testRuns = new TestRunHistory();
         let regressionNotes = 0;
+        let stuckNotes = 0;
         let idleCalls = 0;
         let changeMark = "";
         let stallNoted = false;
@@ -36818,30 +36862,37 @@ ${diagnosticsNote}`;
                   if (noticedNote) toolResultStr = `${toolResultStr}
 
 ${noticedNote}`;
-                  if (tc.name === "execute_command" && result && typeof result === "object" && regressionNotes < MAX_REGRESSION_NOTES) {
-                    const outcome = testOutcome(`${result.stdout ?? ""}
-${result.stderr ?? ""}`);
+                  if (tc.name === "execute_command" && result && typeof result === "object") {
+                    const output = `${result.stdout ?? ""}
+${result.stderr ?? ""}`;
+                    const outcome = testOutcome(output);
                     const command = (describeToolTarget(tc.name, tc.arguments) ?? "").replace(/\s+/g, " ");
                     if (outcome && command) {
                       const files = new Map(Array.from(changeSet.changes.values()).map((change) => [change.path, change.newContent]));
-                      const best = bestTestRuns.get(command);
-                      if (best) {
-                        const regressed = regressedTests(best.outcome, outcome);
-                        if (regressed.length > 0 && outcome.failed.length > best.outcome.failed.length) {
-                          regressionNotes++;
-                          const diffs = Array.from(files).map(([path5, content]) => {
-                            const then = best.files.get(path5) ?? changeSet.changes.get(path5)?.originalContent ?? "";
-                            const shown = (0, import_node_path5.isAbsolute)(path5) ? (0, import_node_path5.relative)(ctx.workspaceRoot, path5).split("\\").join("/") : path5;
-                            return then === content ? void 0 : { path: shown, diff: this.diffEngine.createUnifiedDiff(shown, then, content) };
-                          }).filter((d) => d !== void 0);
-                          toolResultStr = `${toolResultStr}
-
-${regressionNote(command, regressed, diffs)}`;
-                        }
+                      const run = testRuns.record(command, outcome, files);
+                      const notes = [];
+                      if (output.trim().length > MAX_COMMAND_OUTPUT && outcome.failed.length > 0) {
+                        notes.push(`The output above was cut. COMU read all of it: ${outcome.passed.length} passed, ${outcome.failed.length} failed:
+${outcome.failed.slice(0, 15).map((n) => `- ${n}`).join("\n")}${outcome.failed.length > 15 ? `
+- and ${outcome.failed.length - 15} more` : ""}`);
                       }
-                      const fewer = !best || outcome.failed.length < best.outcome.failed.length;
-                      const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
-                      if (fewer || asFew) bestTestRuns.set(command, { outcome, files });
+                      if (run.regressed.length > 0 && run.bestFiles && regressionNotes < MAX_TEST_NOTES) {
+                        regressionNotes++;
+                        const then = run.bestFiles;
+                        const diffs = Array.from(files).map(([path5, content]) => {
+                          const before = then.get(path5) ?? changeSet.changes.get(path5)?.originalContent ?? "";
+                          const shown = (0, import_node_path5.isAbsolute)(path5) ? (0, import_node_path5.relative)(ctx.workspaceRoot, path5).split("\\").join("/") : path5;
+                          return before === content ? void 0 : { path: shown, diff: this.diffEngine.createUnifiedDiff(shown, before, content) };
+                        }).filter((d) => d !== void 0);
+                        notes.push(regressionNote(command, run.regressed, diffs));
+                      }
+                      if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
+                        stuckNotes++;
+                        notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
+                      }
+                      if (notes.length > 0) toolResultStr = `${toolResultStr}
+
+${notes.join("\n\n")}`;
                     }
                   }
                 }
