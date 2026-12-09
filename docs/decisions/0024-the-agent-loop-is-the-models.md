@@ -57,6 +57,16 @@ around it rather than in front of it:
   then one edit broke five more; the model did not notice and spent the next ten minutes rewriting
   the file. The note is repeated on each such run (an earlier result of the same command is elided
   once it runs again), at most six times a task.
+- **A test no change makes pass is questioned.** When a test has failed in four or more runs of the
+  same command, with the code changed between each, and has never passed, the result names it and
+  asks the model to check it by hand against the request: a test expecting something the request
+  does not say is wrong, and otherwise the path it takes through the code shows the bug. In round
+  10, `js-lru` ran its tests nineteen times; its own test expected an eviction from a cache that was
+  not yet full, and fixing the code for it broke the tests that were right, over and over. Reruns
+  with nothing changed do not count, nor does a suite where nothing passes (a syntax error or a
+  failed import breaks every test at once). node's `describe()` rows are left out: they only
+  repeat their tests. When a test run's output is longer than the model is shown, the result also
+  lists the failing tests COMU read from all of it.
 - **Results are text**: numbered lines from `read_file`, `path:line: text` matches, a command's
   exit code and the end of its output, an edit's changed lines. `edit_file` accepts `oldText`
   pasted with the line numbers still on.

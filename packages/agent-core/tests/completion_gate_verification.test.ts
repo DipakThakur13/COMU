@@ -387,6 +387,40 @@ describe("tests that passed before and fail now", () => {
   });
 });
 
+describe("a test that no change makes pass", () => {
+  it("is named after four runs with the code changed between them", async () => {
+    // Round 10's js-lru: its own test expected an eviction from a cache not yet full, and failed nineteen times.
+    const { registry } = workspace({ initial: "", passesWhen: () => true });
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async () => ({ exitCode: 1, stdout: "ok 1 - stores\nnot ok 2 - does not change recency\n# tests 2", stderr: "" })
+    });
+    const runTests = (id: string): ModelResponse => ({ text: "", toolCalls: [{ id, name: "execute_command", arguments: { command: "node --test" } }] });
+    const requests: any[] = [];
+    const model = new ScriptedModel([
+      write("w1", "src/lru.js", "v1\n"), runTests("t1"),
+      write("w2", "src/lru.js", "v2\n"), runTests("t2"),
+      write("w3", "src/lru.js", "v3\n"), runTests("t3"),
+      write("w4", "src/lru.js", "v4\n"), runTests("t4"),
+      { text: "Done." }
+    ]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Implement `src/lru.js`.");
+
+    const results = requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    expect(results.at(-1)).toContain("This test has failed in each of your last 4 runs of `node --test`, with the code changed between them, and never passed:\n- does not change recency");
+    expect(results.filter(c => c.includes("never passed"))).toHaveLength(1);
+  });
+});
+
 describe("a model that cannot stop inspecting its finished work", () => {
   it("is told after twelve calls that change nothing, and loses its tools after twenty-four", async () => {
     // js-async on the benchmark: the fix was in by the thirteenth call, then the model ran the

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -371,5 +371,55 @@ describe("tests that passed before and fail now", () => {
     expect(note).toContain("(- is the version those tests passed with, + is now):\n--- a/src/lru.js");
     expect(note).toMatch(/Do not rewrite the whole file/);
     expect(regressionNote("npm test", ["a", "b"], [])).toMatch(/These 2 tests passed then and fail now[\s\S]*No file has changed since that run/);
+  });
+});
+
+describe("the runs of a test command in a task", () => {
+  const run = (passed: string[], failed: string[]) => ({ passed, failed });
+  const files = (v: string) => new Map([["src/lru.js", v]]);
+
+  it("leaves out node's describe() rows, which only repeat their tests", () => {
+    const out = "# Subtest: has\n    not ok 1 - does not change recency\n      ---\n      type: 'test'\n      ...\n    1..1\nnot ok 1 - has\n  ---\n  type: 'suite'\n  ...\nok 2 - size\n  ---\n  type: 'suite'\n  ...";
+    expect(testOutcome(out)).toEqual({ passed: [], failed: ["does not change recency"] });
+  });
+
+  it("names tests that passed in the best run and fail now, with that run's files", () => {
+    const h = new TestRunHistory();
+    h.record("npm test", run(["a"], ["b", "c"]), files("v1"));
+    h.record("npm test", run(["a", "b"], ["c"]), files("v2"));
+    const now = h.record("npm test", run(["b"], ["a", "c"]), files("v3"));
+    expect(now.regressed).toEqual(["a"]);
+    expect(now.bestFiles?.get("src/lru.js")).toBe("v2");
+    // Another command keeps its own runs.
+    expect(h.record("node --test", run(["b"], ["a", "c"]), files("v3")).regressed).toEqual([]);
+  });
+
+  it(`calls a test stuck after ${STUCK_TEST_RUNS} runs with changes between them, if it never passed`, () => {
+    const h = new TestRunHistory();
+    const results = [1, 2, 3, 4].map(i => h.record("npm test", run(["a"], ["wrong test"]), files(`v${i}`)));
+    expect(results.map(r => r.stuck)).toEqual([[], [], [], ["wrong test"]]);
+    expect(results[3].stuckRuns).toBe(4);
+  });
+
+  it("does not count a rerun with nothing changed, a test that once passed, or a suite that is broken as a whole", () => {
+    const h = new TestRunHistory();
+    for (let i = 0; i < 6; i++) h.record("npm test", run(["a"], ["b"]), files("same"));
+    expect(h.record("npm test", run(["a"], ["b"]), files("same")).stuck).toEqual([]);
+
+    const once = new TestRunHistory();
+    once.record("npm test", run(["a", "b"], []), files("v0"));
+    const later = [1, 2, 3, 4, 5].map(i => once.record("npm test", run(["a"], ["b"]), files(`v${i}`)));
+    expect(later.at(-1)!.stuck).toEqual([]);
+
+    const broken = new TestRunHistory();
+    const all = [1, 2, 3, 4, 5].map(i => broken.record("npm test", run([], ["a", "b"]), files(`v${i}`)));
+    expect(all.at(-1)!.stuck).toEqual([]);
+  });
+
+  it("asks for the stuck test to be checked by hand against the request", () => {
+    const note = stuckTestsNote("node --test", ["does not change recency"], 5);
+    expect(note).toContain("This test has failed in each of your last 5 runs of `node --test`, with the code changed between them, and never passed:\n- does not change recency");
+    expect(note).toMatch(/check it against the request by hand/);
+    expect(note).toMatch(/fix the test, not the code\. If the test is right, follow the path it takes/);
   });
 });

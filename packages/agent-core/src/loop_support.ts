@@ -559,12 +559,17 @@ export interface TestOutcome {
 export function testOutcome(output: string): TestOutcome | undefined {
   const passed = new Set<string>();
   const failed = new Set<string>();
+  // node's TAP reports each describe() block as a row of its own; its YAML says `type: 'suite'`.
+  const suites = new Set<string>();
+  let lastTap: string | undefined;
   let total: number | undefined;
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.replace(/\s+$/, "");
     let m: RegExpMatchArray | null;
+    if (lastTap && /^\s*type: '?suite'?$/.test(line)) suites.add(lastTap);
     // TAP, as node --test prints it when its output is not a terminal.
     if ((m = line.match(/^\s*(not )?ok \d+ - (.+?)(\s+#\s*(SKIP|TODO)\b.*)?$/i))) {
+      lastTap = m[2];
       if (!m[3]) (m[1] ? failed : passed).add(m[2]);
     } else if ((m = line.match(/^\s*([✔✓√])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/))) {
       passed.add(m[2]);
@@ -586,6 +591,10 @@ export function testOutcome(output: string): TestOutcome | undefined {
     } else if (/\bin \d+(\.\d+)?s\b/.test(line) && /\b\d+ (passed|failed)\b/.test(line)) {
       total = [...line.matchAll(/\b(\d+) (passed|failed|errors?)\b/g)].reduce((sum, x) => sum + Number(x[1]), 0);
     }
+  }
+  for (const name of suites) {
+    passed.delete(name);
+    failed.delete(name);
   }
   for (const name of failed) passed.delete(name);
   if (passed.size + failed.size === 0) return undefined;
@@ -625,4 +634,71 @@ export function regressionNote(command: string, regressed: readonly string[], di
     ? `What you changed since that run (- is the version those tests passed with, + is now):\n${shown}`
     : "No file has changed since that run, so the tests themselves or something outside the workspace differs.";
   return `COMU compared this with an earlier run of \`${command}\` that had fewer failures. ${regressed.length === 1 ? "This test passed then and fails now" : `These ${regressed.length} tests passed then and fail now`}:\n${names}\n${changed}\nFind which of these changes broke them and fix that, or put back what passed, before you change anything else. Do not rewrite the whole file: that loses what already works.`;
+}
+
+/** Runs of a test command, each after a change to the code, that a test fails before it is called stuck. */
+export const STUCK_TEST_RUNS = 4;
+
+/** What one run of a test command says against the runs of it before. */
+export interface TestRunRecord {
+  /** Tests that passed in the best earlier run and fail now, when this run fails more tests than that one. */
+  regressed: string[];
+  /** The changed files as they were in that best run, to show what changed since; with `regressed` only. */
+  bestFiles?: ReadonlyMap<string, string>;
+  /** Tests that failed in each of the last STUCK_TEST_RUNS or more runs, with a change between them, and never passed. */
+  stuck: string[];
+  /** How many such runs the stuck tests have failed in, at least. */
+  stuckRuns: number;
+}
+
+/**
+ * The runs of each test command in a task, for the two notes a model going round in circles needs:
+ * tests it broke again (regressionNote), and tests that no change has made pass (stuckTestsNote).
+ */
+export class TestRunHistory {
+  private readonly byCommand = new Map<
+    string,
+    { best?: { outcome: TestOutcome; files: Map<string, string> }; failingRuns: Map<string, number>; everPassed: Set<string>; lastFiles?: Map<string, string> }
+  >();
+
+  record(command: string, outcome: TestOutcome, files: Map<string, string>): TestRunRecord {
+    let h = this.byCommand.get(command);
+    if (!h) {
+      h = { failingRuns: new Map(), everPassed: new Set() };
+      this.byCommand.set(command, h);
+    }
+    const best = h.best;
+    const regressed = best && outcome.failed.length > best.outcome.failed.length ? regressedTests(best.outcome, outcome) : [];
+
+    // A run counts towards "stuck" only if something changed since the last one: rerunning is not trying.
+    const changed = !h.lastFiles || h.lastFiles.size !== files.size || [...files].some(([path, content]) => h!.lastFiles!.get(path) !== content);
+    const failing = new Set(outcome.failed);
+    for (const name of [...h.failingRuns.keys()]) if (!failing.has(name)) h.failingRuns.delete(name);
+    for (const name of outcome.passed) h.everPassed.add(name);
+    for (const name of outcome.failed) {
+      const runs = h.failingRuns.get(name);
+      h.failingRuns.set(name, runs === undefined ? 1 : runs + (changed ? 1 : 0));
+    }
+    // With nothing passing, the suite is broken as a whole (a syntax error, an import), not one test.
+    const stuck = outcome.passed.length === 0 ? [] : outcome.failed.filter(name => (h!.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h!.everPassed.has(name));
+    const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map(name => h!.failingRuns.get(name) ?? 0)) : 0;
+
+    const fewer = !best || outcome.failed.length < best.outcome.failed.length;
+    const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
+    if (fewer || asFew) h.best = { outcome, files };
+    h.lastFiles = files;
+    return { regressed, ...(regressed.length > 0 && best ? { bestFiles: best.files } : {}), stuck, stuckRuns };
+  }
+}
+
+/**
+ * Said when tests keep failing however the code changes. A model that writes its own tests and
+ * then fixes the code against them has no way to see that a test is wrong; it changes the code
+ * back and forth instead. In round 10, `js-lru` ran its tests nineteen times; one test expected an
+ * eviction from a cache that was not yet full and failed every time, and fixing the code for it
+ * broke the tests that were right.
+ */
+export function stuckTestsNote(command: string, stuck: readonly string[], runs: number): string {
+  const names = stuck.slice(0, 8).map(n => `- ${n}`).join("\n") + (stuck.length > 8 ? `\n- and ${stuck.length - 8} more` : "");
+  return `${stuck.length === 1 ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:\n${names}\nBefore you change the code for ${stuck.length === 1 ? "it" : "them"} again, check ${stuck.length === 1 ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
 }

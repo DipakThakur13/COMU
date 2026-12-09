@@ -19,7 +19,7 @@ import { loadProjectRules } from "./project_rules.js";
 import { mapForTask, mapForWorker } from "./repo_map.js";
 import { APPLY_WORKER_CHANGES, delegateToolDefinition, planApplication, workerResultForModel } from "./workers.js";
 import type { SubagentResult } from "@comu/protocol";
-import { formatToolResult } from "./tool_output.js";
+import { formatToolResult, MAX_COMMAND_OUTPUT } from "./tool_output.js";
 import {
   PLAN_WITHDRAWN_NOTE,
   REPEAT_NOTE,
@@ -41,9 +41,9 @@ import {
   addedParameters,
   unpassedParameterFinding,
   testOutcome,
-  regressedTests,
   regressionNote,
-  type TestOutcome,
+  stuckTestsNote,
+  TestRunHistory,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -58,8 +58,8 @@ import {
 } from "@comu/protocol";
 
 const MAX_TOOL_TARGET_CHARS = 160;
-/** Most regression notes in one task (see regressionNote): after that the model has been told enough. */
-const MAX_REGRESSION_NOTES = 6;
+/** Most times each note about test runs is given in one task (regressionNote, stuckTestsNote). */
+const MAX_TEST_NOTES = 6;
 
 /** What verification means for one task: the contract's requirement, and the checks before any change. */
 interface TaskVerificationContext {
@@ -487,9 +487,10 @@ export class AgentOrchestrator {
     let reviewed = false;
     // Findings already said in a write's result, and how often: each at most twice before the review.
     const noticedAtWrite = new Map<string, number>();
-    // The run of each test command with the fewest failures, and the changed files as they were then.
-    const bestTestRuns = new Map<string, { outcome: TestOutcome; files: Map<string, string> }>();
+    // Each test command's runs in this task, and how often each note about them has been given.
+    const testRuns = new TestRunHistory();
     let regressionNotes = 0;
+    let stuckNotes = 0;
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
     let changeMark = "";
@@ -1233,36 +1234,39 @@ export class AgentOrchestrator {
             if (diagnosticsNote) toolResultStr = `${toolResultStr}\n\n${diagnosticsNote}`;
             if (noticedNote) toolResultStr = `${toolResultStr}\n\n${noticedNote}`;
             /*
-             * Tests that passed before and fail now. Compared with the run of the same command that
-             * had the fewest failures, and said with what changed since then (see regressionNote).
+             * What this test run says against the earlier runs of the same command: tests that
+             * passed and fail again, with what changed since (regressionNote), and tests no change
+             * has made pass (stuckTestsNote). Each is said on every run it holds for, since the same
+             * command's earlier result is elided once it runs again (pruneSuperseded).
              */
-            if (tc.name === "execute_command" && result && typeof result === "object" && regressionNotes < MAX_REGRESSION_NOTES) {
-              const outcome = testOutcome(`${result.stdout ?? ""}\n${result.stderr ?? ""}`);
+            if (tc.name === "execute_command" && result && typeof result === "object") {
+              const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+              const outcome = testOutcome(output);
               const command = (describeToolTarget(tc.name, tc.arguments) ?? "").replace(/\s+/g, " ");
               if (outcome && command) {
                 const files = new Map(Array.from(changeSet.changes.values()).map(change => [change.path, change.newContent] as const));
-                const best = bestTestRuns.get(command);
-                if (best) {
-                  const regressed = regressedTests(best.outcome, outcome);
-                  /*
-                   * Said again on each such run: the same command's earlier result is elided once it
-                   * runs again (pruneSuperseded), so only the latest note is in front of the model.
-                   */
-                  if (regressed.length > 0 && outcome.failed.length > best.outcome.failed.length) {
-                    regressionNotes++;
-                    const diffs = Array.from(files)
-                      .map(([path, content]) => {
-                        const then = best.files.get(path) ?? changeSet.changes.get(path)?.originalContent ?? "";
-                        const shown = isAbsolute(path) ? relativePath(ctx.workspaceRoot, path).split("\\").join("/") : path;
-                        return then === content ? undefined : { path: shown, diff: this.diffEngine.createUnifiedDiff(shown, then, content) };
-                      })
-                      .filter((d): d is { path: string; diff: string } => d !== undefined);
-                    toolResultStr = `${toolResultStr}\n\n${regressionNote(command, regressed, diffs)}`;
-                  }
+                const run = testRuns.record(command, outcome, files);
+                const notes: string[] = [];
+                if (output.trim().length > MAX_COMMAND_OUTPUT && outcome.failed.length > 0) {
+                  notes.push(`The output above was cut. COMU read all of it: ${outcome.passed.length} passed, ${outcome.failed.length} failed:\n${outcome.failed.slice(0, 15).map(n => `- ${n}`).join("\n")}${outcome.failed.length > 15 ? `\n- and ${outcome.failed.length - 15} more` : ""}`);
                 }
-                const fewer = !best || outcome.failed.length < best.outcome.failed.length;
-                const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
-                if (fewer || asFew) bestTestRuns.set(command, { outcome, files });
+                if (run.regressed.length > 0 && run.bestFiles && regressionNotes < MAX_TEST_NOTES) {
+                  regressionNotes++;
+                  const then = run.bestFiles;
+                  const diffs = Array.from(files)
+                    .map(([path, content]) => {
+                      const before = then.get(path) ?? changeSet.changes.get(path)?.originalContent ?? "";
+                      const shown = isAbsolute(path) ? relativePath(ctx.workspaceRoot, path).split("\\").join("/") : path;
+                      return before === content ? undefined : { path: shown, diff: this.diffEngine.createUnifiedDiff(shown, before, content) };
+                    })
+                    .filter((d): d is { path: string; diff: string } => d !== undefined);
+                  notes.push(regressionNote(command, run.regressed, diffs));
+                }
+                if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
+                  stuckNotes++;
+                  notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
+                }
+                if (notes.length > 0) toolResultStr = `${toolResultStr}\n\n${notes.join("\n\n")}`;
               }
             }
           }
