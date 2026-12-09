@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -185,5 +185,20 @@ describe("options-object findings in the review", () => {
     quiet("export function slugify(title, options = {}) { const { maxLength } = options; }\n");
     quiet("function cut(slug, maxLength) {}\nexport function slugify(title, { maxLength } = {}) { return cut(title, maxLength); }\n");
     expect(interfaceFindings("Add a `slugify(title, maxLength)` function.", [{ path: "src/text.js", content: "export function slugify(title, maxLength) {}\n" }])).toEqual([]);
+  });
+});
+
+describe("a request for the same results", () => {
+  it("is recognised, and the review asks for old against new on generated inputs", () => {
+    const perf = "dedupe.py is far too slow. Make `find_duplicates` fast without changing their results in any way.";
+    expect(asksForSameResults(perf)).toBe(true);
+    expect(asksForSameResults("Speed it up; the output must stay the same.")).toBe(true);
+    expect(asksForSameResults("Clean this up, behaviour should remain unchanged.")).toBe(true);
+    expect(asksForSameResults("Add a --dry-run flag.")).toBe(false);
+    expect(asksForSameResults("Fix the bug where results are wrong.")).toBe(false);
+    const text = reviewMessage(perf, [{ path: "dedupe.py", diff: "-a\n+b" }]);
+    expect(text).toMatch(/5\. The request asks for the same results as before/);
+    expect(text).toMatch(/git show HEAD:<path>/);
+    expect(reviewMessage("Add a --dry-run flag.", [{ path: "a.js", diff: "+x" }])).not.toMatch(/5\. The request asks/);
   });
 });
