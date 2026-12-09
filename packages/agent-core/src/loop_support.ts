@@ -651,6 +651,24 @@ export interface TestRunRecord {
   stuckRuns: number;
 }
 
+/** How many tests passed: named, or worked out from the total when only failures are named. */
+function passedCount(o: TestOutcome): number {
+  if (o.passed.length > 0) return o.passed.length;
+  return o.total !== undefined ? Math.max(0, o.total - o.failed.length) : 0;
+}
+
+/**
+ * Whether a run is at least as good as another: more tests passing, then fewer failing. Passing
+ * comes first because a run that crashed (a syntax error, a failed import) names one failure and
+ * no passes: by failures alone it would be the best run of the task, and nothing after it would
+ * ever count as a step back.
+ */
+function atLeastAsGood(a: TestOutcome, b: TestOutcome): boolean {
+  const pa = passedCount(a);
+  const pb = passedCount(b);
+  return pa > pb || (pa === pb && a.failed.length <= b.failed.length);
+}
+
 /**
  * The runs of each test command in a task, for the two notes a model going round in circles needs:
  * tests it broke again (regressionNote), and tests that no change has made pass (stuckTestsNote).
@@ -683,9 +701,7 @@ export class TestRunHistory {
     const stuck = outcome.passed.length === 0 ? [] : outcome.failed.filter(name => (h!.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h!.everPassed.has(name));
     const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map(name => h!.failingRuns.get(name) ?? 0)) : 0;
 
-    const fewer = !best || outcome.failed.length < best.outcome.failed.length;
-    const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
-    if (fewer || asFew) h.best = { outcome, files };
+    if (!best || atLeastAsGood(outcome, best.outcome)) h.best = { outcome, files };
     h.lastFiles = files;
     return { regressed, ...(regressed.length > 0 && best ? { bestFiles: best.files } : {}), stuck, stuckRuns };
   }

@@ -394,6 +394,20 @@ describe("the runs of a test command in a task", () => {
     expect(h.record("node --test", run(["b"], ["a", "c"]), files("v3")).regressed).toEqual([]);
   });
 
+  it("does not keep a run that crashed as the best one", () => {
+    // Round 11's js-lru: the first run failed to load (one failure, nothing passed); by failures
+    // alone it stayed the best run, and later steps back were never named.
+    const h = new TestRunHistory();
+    h.record("node --test", run([], ["test/lru.test.js"]), files("v1"));
+    h.record("node --test", run(["a", "b", "c"], ["d"]), files("v2"));
+    expect(h.record("node --test", run(["a"], ["b", "c", "d"]), files("v3")).regressed).toEqual(["b", "c"]);
+    // pytest -q names only failures: what passed is worked out from the total.
+    const quiet = new TestRunHistory();
+    quiet.record("pytest -q", { passed: [], failed: ["t::crash"], total: 1 }, files("v1"));
+    quiet.record("pytest -q", { passed: [], failed: ["t::a"], total: 4 }, files("v2"));
+    expect(quiet.record("pytest -q", { passed: [], failed: ["t::a", "t::b"], total: 4 }, files("v3")).regressed).toEqual(["t::b"]);
+  });
+
   it(`calls a test stuck after ${STUCK_TEST_RUNS} runs with changes between them, if it never passed`, () => {
     const h = new TestRunHistory();
     const results = [1, 2, 3, 4].map(i => h.record("npm test", run(["a"], ["wrong test"]), files(`v${i}`)));
