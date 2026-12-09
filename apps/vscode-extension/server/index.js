@@ -36139,6 +36139,7 @@ ${memoryContext}` : ctx.userPrompt;
         let lastAssistantText;
         let checkRounds = 0;
         let reviewed = false;
+        const noticedAtWrite = /* @__PURE__ */ new Map();
         let idleCalls = 0;
         let changeMark = "";
         let stallNoted = false;
@@ -36512,6 +36513,7 @@ ${memoryContext}` : ctx.userPrompt;
                   let existedBefore = true;
                   const diagnosticsBefore = isMutating && ctx.diagnostics ? ctx.diagnostics.current(String(tc.arguments?.path ?? "")) : void 0;
                   let diagnosticsNote;
+                  let noticedNote;
                   let writtenContent;
                   if (isMutating) {
                     const targetPath = tc.arguments.path;
@@ -36666,6 +36668,14 @@ ${memoryContext}` : ctx.userPrompt;
                         taskId: ctx.taskId,
                         timestamp: (/* @__PURE__ */ new Date()).toISOString()
                       });
+                      {
+                        const rel = (0, import_node_path5.isAbsolute)(targetPath) ? (0, import_node_path5.relative)(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
+                        const file = [{ path: rel, content: newContent }];
+                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
+                        for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
+                        if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:
+${fresh.map((f) => `- ${f}`).join("\n")}`;
+                      }
                       if (ctx.diagnostics) {
                         const after = await ctx.diagnostics.afterWrite(targetPath, finalHash, ctx.abortSignal);
                         if (after) {
@@ -36695,6 +36705,9 @@ ${memoryContext}` : ctx.userPrompt;
                   if (diagnosticsNote) toolResultStr = `${toolResultStr}
 
 ${diagnosticsNote}`;
+                  if (noticedNote) toolResultStr = `${toolResultStr}
+
+${noticedNote}`;
                 }
                 ctx.onEvent({
                   type: "tool.completed",
