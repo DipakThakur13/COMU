@@ -553,6 +553,12 @@ export interface TestOutcome {
   passed: string[];
   failed: string[];
   total?: number;
+  /**
+   * The error each failing test stopped on, when it was not an assertion: a TypeError, an import
+   * that failed. Assertion failures are each test's own; these are what one cause shared by many
+   * tests looks like. Read from node's TAP and pytest's summary.
+   */
+  errors?: Record<string, string>;
 }
 
 /** The test run in `output`, or undefined when it names no tests. */
@@ -563,14 +569,34 @@ export function testOutcome(output: string): TestOutcome | undefined {
   const suites = new Set<string>();
   let lastTap: string | undefined;
   let total: number | undefined;
+  const errors: Record<string, string> = {};
+  // The failing TAP test whose YAML is being read: its error message and the error's name.
+  let tapFailure: { test: string; message?: string; name?: string; messageNext?: boolean } | undefined;
+  const closeTapFailure = () => {
+    if (tapFailure?.message && tapFailure.name && tapFailure.name !== "AssertionError") errors[tapFailure.test] = tapFailure.message;
+    tapFailure = undefined;
+  };
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.replace(/\s+$/, "");
     let m: RegExpMatchArray | null;
     if (lastTap && /^\s*type: '?suite'?$/.test(line)) suites.add(lastTap);
+    if (tapFailure) {
+      if (tapFailure.messageNext && line.trim()) {
+        tapFailure.message = line.trim();
+        tapFailure.messageNext = false;
+      } else if ((m = line.match(/^\s*error: (\|-?|>-?|'(.*)'|"(.*)"|(\S.*))$/))) {
+        if (m[1].startsWith("|") || m[1].startsWith(">")) tapFailure.messageNext = true;
+        else tapFailure.message = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+      } else if ((m = line.match(/^\s*name: '?([A-Za-z_$][\w$]*)'?$/)) && !tapFailure.name) {
+        tapFailure.name = m[1];
+      }
+    }
     // TAP, as node --test prints it when its output is not a terminal.
     if ((m = line.match(/^\s*(not )?ok \d+ - (.+?)(\s+#\s*(SKIP|TODO)\b.*)?$/i))) {
+      closeTapFailure();
       lastTap = m[2];
       if (!m[3]) (m[1] ? failed : passed).add(m[2]);
+      if (m[1] && !m[3]) tapFailure = { test: m[2] };
     } else if ((m = line.match(/^\s*([✔✓√])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/))) {
       passed.add(m[2]);
     } else if ((m = line.match(/^\s*([✖✕×✗])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/))) {
@@ -578,8 +604,9 @@ export function testOutcome(output: string): TestOutcome | undefined {
       if (!/^failing tests:?$/i.test(m[2])) failed.add(m[2]);
     } else if ((m = line.match(/^(\S+::.+?) (PASSED|FAILED|ERROR)\b/))) {
       (m[2] === "PASSED" ? passed : failed).add(m[1]);
-    } else if ((m = line.match(/^(FAILED|ERROR) (\S+::.+?)(?: - .*)?$/))) {
+    } else if ((m = line.match(/^(FAILED|ERROR) (\S+::.+?)(?: - (.*))?$/))) {
       failed.add(m[2]);
+      if (m[3] && !/^(AssertionError\b|assert\b)/.test(m[3])) errors[m[2]] = m[3].trim();
     } else if ((m = line.match(/^(\S+ \([\w.]+\)) \.\.\. (ok|FAIL|ERROR)$/))) {
       (m[2] === "ok" ? passed : failed).add(m[1]);
     } else if ((m = line.match(/^(FAIL|ERROR): (\S+ \([\w.]+\))$/))) {
@@ -592,13 +619,20 @@ export function testOutcome(output: string): TestOutcome | undefined {
       total = [...line.matchAll(/\b(\d+) (passed|failed|errors?)\b/g)].reduce((sum, x) => sum + Number(x[1]), 0);
     }
   }
+  closeTapFailure();
   for (const name of suites) {
     passed.delete(name);
     failed.delete(name);
+    delete errors[name];
   }
   for (const name of failed) passed.delete(name);
   if (passed.size + failed.size === 0) return undefined;
-  return { passed: [...passed], failed: [...failed], ...(total !== undefined ? { total } : {}) };
+  return {
+    passed: [...passed],
+    failed: [...failed],
+    ...(total !== undefined ? { total } : {}),
+    ...(Object.keys(errors).length > 0 ? { errors } : {})
+  };
 }
 
 /**
@@ -697,8 +731,9 @@ export class TestRunHistory {
       const runs = h.failingRuns.get(name);
       h.failingRuns.set(name, runs === undefined ? 1 : runs + (changed ? 1 : 0));
     }
-    // With nothing passing, the suite is broken as a whole (a syntax error, an import), not one test.
-    const stuck = outcome.passed.length === 0 ? [] : outcome.failed.filter(name => (h!.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h!.everPassed.has(name));
+    // Only while most tests pass is a test that never does a sign it is the test: with most failing,
+    // the suite is broken as a whole (a syntax error, an import, a helper used wrongly).
+    const stuck = outcome.passed.length < outcome.failed.length ? [] : outcome.failed.filter(name => (h!.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h!.everPassed.has(name));
     const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map(name => h!.failingRuns.get(name) ?? 0)) : 0;
 
     if (!best || atLeastAsGood(outcome, best.outcome)) h.best = { outcome, files };
@@ -776,4 +811,24 @@ export function formatMismatches(formats: readonly LineFormat[], output: string)
 export function formatMismatchNote(mismatches: ReadonlyArray<{ format: string; line: string }>): string {
   const listed = mismatches.slice(0, 4).map(m => `- \`${m.line}\` does not fit \`${m.format}\``).join("\n");
   return `COMU compared this output with the line formats the request gives. These lines start or end like one of them but do not fit it:\n${listed}\nFind where each such line is built and make it exactly what the request says.`;
+}
+
+/** The one error most failing tests stopped on, when there is one: three tests or more, and most of them. */
+export function sharedError(outcome: TestOutcome): { message: string; count: number } | undefined {
+  const counts = new Map<string, number>();
+  for (const message of Object.values(outcome.errors ?? {})) counts.set(message, (counts.get(message) ?? 0) + 1);
+  let top: { message: string; count: number } | undefined;
+  for (const [message, count] of counts) if (!top || count > top.count) top = { message, count };
+  if (!top || top.count < 3 || top.count < outcome.failed.length * 0.6) return undefined;
+  return top;
+}
+
+/**
+ * Said when most failing tests stop on the same error, which is not an assertion. In round 12,
+ * `js-lru`'s own test file called node:test's helpers wrongly (`assert is not a function`, then
+ * `t.equal is not a function`); twenty tests failed on it for ten runs while the model changed
+ * the code under test.
+ */
+export function sharedErrorNote(shared: { message: string; count: number }, failed: number): string {
+  return `${shared.count} of the ${failed} failing tests stop on the same error: \`${shared.message}\`. One cause breaks them all, so it is not in each test's own logic: look at what they share, such as how the test file imports and calls its test and assertion functions, or how the code under test is loaded, and fix that first.`;
 }

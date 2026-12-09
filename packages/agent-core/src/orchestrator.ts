@@ -43,6 +43,8 @@ import {
   testOutcome,
   regressionNote,
   stuckTestsNote,
+  sharedError,
+  sharedErrorNote,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -494,6 +496,7 @@ export class AgentOrchestrator {
     const testRuns = new TestRunHistory();
     let regressionNotes = 0;
     let stuckNotes = 0;
+    let sharedErrorNotes = 0;
     // The output line formats the request gives, and how often each misfit line has been named.
     const formats = lineFormats(ctx.userPrompt);
     const formatNoted = new Map<string, number>();
@@ -1268,7 +1271,11 @@ export class AgentOrchestrator {
                     .filter((d): d is { path: string; diff: string } => d !== undefined);
                   notes.push(regressionNote(command, run.regressed, diffs));
                 }
-                if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
+                const shared = sharedError(outcome);
+                if (shared && sharedErrorNotes < MAX_TEST_NOTES) {
+                  sharedErrorNotes++;
+                  notes.push(sharedErrorNote(shared, outcome.failed.length));
+                } else if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
                   stuckNotes++;
                   notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
                 }

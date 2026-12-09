@@ -63,10 +63,16 @@ around it rather than in front of it:
   does not say is wrong, and otherwise the path it takes through the code shows the bug. In round
   10, `js-lru` ran its tests nineteen times; its own test expected an eviction from a cache that was
   not yet full, and fixing the code for it broke the tests that were right, over and over. Reruns
-  with nothing changed do not count, nor does a suite where nothing passes (a syntax error or a
-  failed import breaks every test at once). node's `describe()` rows are left out: they only
-  repeat their tests. When a test run's output is longer than the model is shown, the result also
-  lists the failing tests COMU read from all of it.
+  with nothing changed do not count, and the note is given only while most tests pass: with most
+  failing, the suite is broken as a whole (a syntax error, a failed import). node's `describe()`
+  rows are left out: they only repeat their tests. When a test run's output is longer than the
+  model is shown, the result also lists the failing tests COMU read from all of it.
+- **One error behind many failures is named.** When most failing tests, three or more, stop on
+  the same error that is not an assertion (`assert is not a function`, `name 'now' is not
+  defined`), the result says one cause breaks them all, often how the test file imports and calls
+  its helpers or how the code under test is loaded. On this model the first test file for `js-lru`
+  made that mistake in every round; in round 12 twenty tests failed on it for ten runs while the
+  model changed the code under test.
 - **Output is held to the formats the request gives.** A request that writes an output line in
   backticks with placeholders (`would delete <path>`, `<N> files would be deleted`) gives a format.
   An output line that starts or ends with the format's fixed words, two or more, but does not fit

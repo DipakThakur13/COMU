@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -459,5 +459,38 @@ describe("output in a format the request gives", () => {
     expect(formatMismatchNote(formatMismatches(lineFormats(request), "would delete would delete old.txt"))).toContain(
       "- `would delete would delete old.txt` does not fit `would delete <path>`"
     );
+  });
+});
+
+describe("one error shared by most failing tests", () => {
+  const tap = (n: number, message: string, name = "TypeError") =>
+    `not ok ${n} - test ${n}\n  ---\n  type: 'test'\n  error: '${message}'\n  code: 'ERR_TEST_FAILURE'\n  name: '${name}'\n  ...`;
+
+  it("reads each failing test's error from TAP, leaving out assertions", () => {
+    const out = [
+      tap(1, "assert.strictEqual is not a function"),
+      "not ok 2 - test 2\n  ---\n  error: |-\n    Expected values to be strictly equal:\n\n    1 !== 2\n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  ...",
+      "ok 3 - test 3"
+    ].join("\n");
+    expect(testOutcome(out)?.errors).toEqual({ "test 1": "assert.strictEqual is not a function" });
+  });
+
+  it("reads pytest's summary, leaving out assertions", () => {
+    const out = "FAILED tests/t.py::a - NameError: name 'now' is not defined\nFAILED tests/t.py::b - AssertionError: assert 1 == 2\n2 failed in 0.1s";
+    expect(testOutcome(out)?.errors).toEqual({ "tests/t.py::a": "NameError: name 'now' is not defined" });
+  });
+
+  it("is named when three tests or more, and most of the failing ones, stop on it", () => {
+    const out = [1, 2, 3, 4].map(n => tap(n, n === 4 ? "x is not defined" : "assert is not a function")).join("\n");
+    const outcome = testOutcome(out)!;
+    expect(sharedError(outcome)).toEqual({ message: "assert is not a function", count: 3 });
+    expect(sharedErrorNote(sharedError(outcome)!, 4)).toMatch(/^3 of the 4 failing tests stop on the same error: `assert is not a function`\. One cause breaks them all/);
+    expect(sharedError(testOutcome([1, 2].map(n => tap(n, "assert is not a function")).join("\n"))!)).toBeUndefined();
+  });
+
+  it("keeps the stuck-test note for runs where most tests pass", () => {
+    const h = new TestRunHistory();
+    const results = [1, 2, 3, 4].map(i => h.record("t", { passed: ["a"], failed: ["b", "c"] }, new Map([["f", `v${i}`]])));
+    expect(results[3].stuck).toEqual([]);
   });
 });
