@@ -35852,21 +35852,41 @@ Pass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (t
       const suites = /* @__PURE__ */ new Set();
       let lastTap;
       let total;
+      const errors = {};
+      let tapFailure;
+      const closeTapFailure = () => {
+        if (tapFailure?.message && tapFailure.name && tapFailure.name !== "AssertionError") errors[tapFailure.test] = tapFailure.message;
+        tapFailure = void 0;
+      };
       for (const raw of output.split(/\r?\n/)) {
         const line = raw.replace(/\s+$/, "");
         let m;
         if (lastTap && /^\s*type: '?suite'?$/.test(line)) suites.add(lastTap);
+        if (tapFailure) {
+          if (tapFailure.messageNext && line.trim()) {
+            tapFailure.message = line.trim();
+            tapFailure.messageNext = false;
+          } else if (m = line.match(/^\s*error: (\|-?|>-?|'(.*)'|"(.*)"|(\S.*))$/)) {
+            if (m[1].startsWith("|") || m[1].startsWith(">")) tapFailure.messageNext = true;
+            else tapFailure.message = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+          } else if ((m = line.match(/^\s*name: '?([A-Za-z_$][\w$]*)'?$/)) && !tapFailure.name) {
+            tapFailure.name = m[1];
+          }
+        }
         if (m = line.match(/^\s*(not )?ok \d+ - (.+?)(\s+#\s*(SKIP|TODO)\b.*)?$/i)) {
+          closeTapFailure();
           lastTap = m[2];
           if (!m[3]) (m[1] ? failed : passed).add(m[2]);
+          if (m[1] && !m[3]) tapFailure = { test: m[2] };
         } else if (m = line.match(/^\s*([✔✓√])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/)) {
           passed.add(m[2]);
         } else if (m = line.match(/^\s*([✖✕×✗])\s+(.+?)(\s+\(?\d+(\.\d+)?\s?m?s\)?)?$/)) {
           if (!/^failing tests:?$/i.test(m[2])) failed.add(m[2]);
         } else if (m = line.match(/^(\S+::.+?) (PASSED|FAILED|ERROR)\b/)) {
           (m[2] === "PASSED" ? passed : failed).add(m[1]);
-        } else if (m = line.match(/^(FAILED|ERROR) (\S+::.+?)(?: - .*)?$/)) {
+        } else if (m = line.match(/^(FAILED|ERROR) (\S+::.+?)(?: - (.*))?$/)) {
           failed.add(m[2]);
+          if (m[3] && !/^(AssertionError\b|assert\b)/.test(m[3])) errors[m[2]] = m[3].trim();
         } else if (m = line.match(/^(\S+ \([\w.]+\)) \.\.\. (ok|FAIL|ERROR)$/)) {
           (m[2] === "ok" ? passed : failed).add(m[1]);
         } else if (m = line.match(/^(FAIL|ERROR): (\S+ \([\w.]+\))$/)) {
@@ -35878,13 +35898,20 @@ Pass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (t
           total = [...line.matchAll(/\b(\d+) (passed|failed|errors?)\b/g)].reduce((sum, x) => sum + Number(x[1]), 0);
         }
       }
+      closeTapFailure();
       for (const name of suites) {
         passed.delete(name);
         failed.delete(name);
+        delete errors[name];
       }
       for (const name of failed) passed.delete(name);
       if (passed.size + failed.size === 0) return void 0;
-      return { passed: [...passed], failed: [...failed], ...total !== void 0 ? { total } : {} };
+      return {
+        passed: [...passed],
+        failed: [...failed],
+        ...total !== void 0 ? { total } : {},
+        ...Object.keys(errors).length > 0 ? { errors } : {}
+      };
     }
     function regressedTests(before, now) {
       if (before.passed.length > 0) {
@@ -35938,7 +35965,7 @@ Find which of these changes broke them and fix that, or put back what passed, be
           const runs = h.failingRuns.get(name);
           h.failingRuns.set(name, runs === void 0 ? 1 : runs + (changed ? 1 : 0));
         }
-        const stuck = outcome.passed.length === 0 ? [] : outcome.failed.filter((name) => (h.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h.everPassed.has(name));
+        const stuck = outcome.passed.length < outcome.failed.length ? [] : outcome.failed.filter((name) => (h.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h.everPassed.has(name));
         const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map((name) => h.failingRuns.get(name) ?? 0)) : 0;
         if (!best || atLeastAsGood(outcome, best.outcome)) h.best = { outcome, files };
         h.lastFiles = files;
@@ -35989,6 +36016,17 @@ Before you change the code for ${stuck.length === 1 ? "it" : "them"} again, chec
       return `COMU compared this output with the line formats the request gives. These lines start or end like one of them but do not fit it:
 ${listed}
 Find where each such line is built and make it exactly what the request says.`;
+    }
+    function sharedError(outcome) {
+      const counts = /* @__PURE__ */ new Map();
+      for (const message of Object.values(outcome.errors ?? {})) counts.set(message, (counts.get(message) ?? 0) + 1);
+      let top;
+      for (const [message, count] of counts) if (!top || count > top.count) top = { message, count };
+      if (!top || top.count < 3 || top.count < outcome.failed.length * 0.6) return void 0;
+      return top;
+    }
+    function sharedErrorNote(shared, failed) {
+      return `${shared.count} of the ${failed} failing tests stop on the same error: \`${shared.message}\`. One cause breaks them all, so it is not in each test's own logic: look at what they share, such as how the test file imports and calls its test and assertion functions, or how the code under test is loaded, and fix that first.`;
     }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
@@ -36338,6 +36376,7 @@ ${memoryContext}` : ctx.userPrompt;
         const testRuns = new TestRunHistory();
         let regressionNotes = 0;
         let stuckNotes = 0;
+        let sharedErrorNotes = 0;
         const formats = lineFormats(ctx.userPrompt);
         const formatNoted = /* @__PURE__ */ new Map();
         let idleCalls = 0;
@@ -36933,7 +36972,11 @@ ${outcome.failed.slice(0, 15).map((n) => `- ${n}`).join("\n")}${outcome.failed.l
                         }).filter((d) => d !== void 0);
                         notes.push(regressionNote(command, run.regressed, diffs));
                       }
-                      if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
+                      const shared = sharedError(outcome);
+                      if (shared && sharedErrorNotes < MAX_TEST_NOTES) {
+                        sharedErrorNotes++;
+                        notes.push(sharedErrorNote(shared, outcome.failed.length));
+                      } else if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
                         stuckNotes++;
                         notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
                       }
