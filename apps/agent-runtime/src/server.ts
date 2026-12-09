@@ -104,7 +104,7 @@ export function resolveSandboxRequest(raw: unknown, defaults: { mode?: SandboxMo
 /**
  * The confinement for one task: the machine's sandbox with this task's policy, or the reason there
  * is none. "required" without a sandbox refuses commands; "auto" without one runs them unconfined and
- * says why. A Seatbelt task gets a private temporary folder, removed by `cleanup`.
+ * says why. A sandboxed task gets a private temporary folder, its commands' /tmp, removed by `cleanup`.
  */
 async function confinementFor(workspaceRoot: string, mode: SandboxMode, network: boolean, hide: string[]): Promise<{ confinement: CommandConfinement; cleanup: () => void }> {
   const none = () => undefined;
@@ -113,13 +113,13 @@ async function confinementFor(workspaceRoot: string, mode: SandboxMode, network:
   if (!availability.available) {
     return { confinement: mode === 'required' ? { kind: 'refuse', reason: availability.reason } : { kind: 'none', reason: availability.reason }, cleanup: none };
   }
-  const tmpDir = availability.kind === 'seatbelt' ? mkdtempSync(join(tmpdir(), 'comu-task-')) : undefined;
+  // One temporary folder per task, shared by its commands: what a command leaves in /tmp is there for
+  // the next one, as it would be outside the sandbox, and none of it outlives the task.
+  const tmpDir = mkdtempSync(join(tmpdir(), 'comu-task-'));
   const [dataDir, ...extraHidden] = hide;
   return {
-    confinement: buildConfinement(availability, { workspaceRoot, network, dataDir, extraHidden, ...(tmpDir ? { tmpDir } : {}) }),
-    cleanup: () => {
-      if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
-    }
+    confinement: buildConfinement(availability, { workspaceRoot, network, dataDir, extraHidden, tmpDir }),
+    cleanup: () => rmSync(tmpDir, { recursive: true, force: true })
   };
 }
 

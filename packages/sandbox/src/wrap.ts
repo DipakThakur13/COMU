@@ -33,8 +33,10 @@ function bubblewrap(sandbox: Sandbox, command: string, args: string[], cwd: stri
     "--ro-bind", "/", "/",
     "--dev", "/dev",
     "--proc", "/proc",
-    // ...a temporary folder of its own, gone when the command ends...
-    "--tmpfs", "/tmp"
+    // ...a /tmp of its own: the task's private folder when it has one, so a file one command leaves
+    // there is still there for the next (a model tests a CLI that way), or else an empty one that
+    // goes with the command. Never the machine's /tmp, which holds other programs' sockets...
+    ...(sandbox.tmpDir ? ["--bind", sandbox.tmpDir, "/tmp"] : ["--tmpfs", "/tmp"])
   ];
   // ...then the writable places, bound over that...
   for (const dir of sandbox.writable) if (existsSync(dir)) argv.push("--bind", dir, dir);

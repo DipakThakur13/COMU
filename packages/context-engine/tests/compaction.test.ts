@@ -4,6 +4,7 @@ import {
   conversationBudget,
   estimateConversationTokens,
   estimateTokens,
+  pruneSuperseded,
   CompactableMessage
 } from "../src/compaction.js";
 
@@ -101,5 +102,63 @@ describe("the conversation's budget", () => {
 
   it("never goes negative on a tiny window", () => {
     expect(conversationBudget(2048, big(20_000), [])).toBe(0);
+  });
+});
+
+describe("pruneSuperseded", () => {
+  const big = (label: string) => `${label}\n${"x".repeat(400)}`;
+  const call = (id: string, name: string, args: Record<string, unknown>) => ({ role: "assistant" as const, content: "", toolCalls: [{ id, name, arguments: args }] });
+  const result = (id: string, content: string) => ({ role: "tool" as const, content, toolCallId: id });
+
+  it("replaces a command's output when the same command runs again, keeping the latest", () => {
+    const messages = [
+      { role: "user" as const, content: "fix it" },
+      call("a", "execute_command", { command: "npm", args: ["test"] }),
+      result("a", big("first run: 2 failing")),
+      call("b", "execute_command", { args: ["test"], command: "npm" }),
+      result("b", big("second run: all passing"))
+    ];
+    const { messages: out, pruned } = pruneSuperseded(messages);
+    expect(pruned).toBe(1);
+    expect(out[2].content).toMatch(/^\[COMU: elided the result of execute_command.*made again later/);
+    expect(out[4].content).toContain("second run: all passing");
+    // The call itself, and the pairing of call and result, are untouched.
+    expect(out[1]).toBe(messages[1]);
+    expect(out[2].toolCallId).toBe("a");
+  });
+
+  it("replaces a read of a file by a later read of all of it, but not by a later read of part of it", () => {
+    const messages = [
+      call("r1", "read_file", { path: "a.ts", startLine: 1, endLine: 40 }),
+      result("r1", big("lines 1-40")),
+      call("r2", "read_file", { path: "a.ts" }),
+      result("r2", big("whole file")),
+      call("r3", "read_file", { path: "a.ts", startLine: 10, endLine: 20 }),
+      result("r3", big("lines 10-20"))
+    ];
+    const { messages: out, pruned } = pruneSuperseded(messages);
+    expect(pruned).toBe(1);
+    expect(out[1].content).toMatch(/elided the result of read_file "a.ts"/);
+    expect(out[3].content).toContain("whole file");
+    expect(out[5].content).toContain("lines 10-20");
+  });
+
+  it("keeps both results of an edit made twice, and anything not repeated", () => {
+    const messages = [
+      call("e1", "edit_file", { path: "a.ts", oldText: "x", newText: "y" }),
+      result("e1", big("edited a.ts")),
+      call("e2", "edit_file", { path: "a.ts", oldText: "x", newText: "y" }),
+      result("e2", big("oldText not found")),
+      call("s1", "search_text", { query: "foo" }),
+      result("s1", big("3 matches"))
+    ];
+    const { messages: out, pruned } = pruneSuperseded(messages);
+    expect(pruned).toBe(0);
+    expect(out).toEqual(messages);
+  });
+
+  it("leaves short results alone: a note would be no shorter", () => {
+    const messages = [call("a", "execute_command", { command: "ls" }), result("a", "a.ts"), call("b", "execute_command", { command: "ls" }), result("b", "a.ts b.ts")];
+    expect(pruneSuperseded(messages).pruned).toBe(0);
   });
 });

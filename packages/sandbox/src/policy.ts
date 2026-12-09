@@ -20,7 +20,7 @@ import type { SandboxAvailability } from "./detect.js";
  *   ones on a developer's machine are keys in all but name: the SSH and GPG agents sign with the
  *   user's keys, Docker's socket is the whole machine. The per-user runtime folder, the container
  *   engines' sockets, the system bus and wherever SSH_AUTH_SOCK points are hidden like credentials.
- *   (Sockets in /tmp are already out of reach: the sandbox has a /tmp of its own.)
+ *   (Sockets in /tmp are already out of reach: the sandbox has a /tmp of its own, the task's.)
  * - Network: off unless asked for. Loopback still works, so a test can start a server and talk to it.
  *
  * Only paths that exist are listed: a sandbox cannot bind what is not there, and nothing needs hiding
@@ -34,7 +34,10 @@ export interface ConfinementRequest {
   home?: string;
   /** COMU's own data folder (sessions, caches), hidden from commands. */
   dataDir?: string;
-  /** A private temporary folder for this task, for a sandbox that does not make its own. */
+  /**
+   * A private temporary folder for this task, kept across its commands and removed with it. Seatbelt
+   * points TMPDIR at it; bubblewrap mounts it as the command's /tmp.
+   */
   tmpDir?: string;
   /** More paths to hide. Test seam. */
   extraHidden?: string[];
@@ -98,7 +101,8 @@ export function buildConfinement(availability: Extract<SandboxAvailability, { av
   const writable = unique([
     workspace,
     ...(request.extraWritable ?? []).filter(existsSync).map(real),
-    ...(request.tmpDir ? [real(request.tmpDir)] : []),
+    // Seatbelt writes the task's temporary folder where it is; bubblewrap mounts it at /tmp instead.
+    ...(request.tmpDir && availability.kind === "seatbelt" ? [real(request.tmpDir)] : []),
     ...CACHE_DIRS.map(d => path.join(home, d)).filter(existsSync).map(real)
   ]);
   // A credential folder that holds the workspace would hide the workspace itself: never hidden.

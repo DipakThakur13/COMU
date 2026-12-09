@@ -9,8 +9,8 @@ import { buildConfinement, confineCommand, detectSandbox, seatbeltProfile, type 
  * The sandbox, for real: commands run under bubblewrap on this machine and try what a malicious test
  * script would. Skipped where no sandbox is available (the reason is printed), never faked.
  *
- * Fixtures live under /var/tmp, not /tmp: inside the sandbox /tmp is a fresh, empty folder, so files
- * under /tmp would be invisible for the wrong reason.
+ * Fixtures live under /var/tmp, not /tmp: inside the sandbox /tmp is the task's own folder (or a
+ * fresh, empty one), so files under the machine's /tmp would be invisible for the wrong reason.
  */
 let availability: SandboxAvailability;
 let base: string;
@@ -33,9 +33,15 @@ beforeAll(async () => {
 afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
 
 /** Asynchronous on purpose: a test that serves a socket from this process must keep answering. */
-function inSandbox(script: string, options: { network?: boolean; extraHidden?: string[] } = {}) {
+function inSandbox(script: string, options: { network?: boolean; extraHidden?: string[]; tmpDir?: string } = {}) {
   if (!availability.available) throw new Error("no sandbox");
-  const confinement = buildConfinement(availability, { workspaceRoot: workspace, network: options.network ?? false, home, extraHidden: options.extraHidden });
+  const confinement = buildConfinement(availability, {
+    workspaceRoot: workspace,
+    network: options.network ?? false,
+    home,
+    extraHidden: options.extraHidden,
+    ...(options.tmpDir ? { tmpDir: options.tmpDir } : {})
+  });
   const wrapped = confineCommand(confinement, process.execPath, ["-e", script], workspace);
   const env: Record<string, string | undefined> = { ...process.env, ...wrapped.env };
   for (const name of wrapped.unset) delete env[name];
@@ -83,12 +89,27 @@ describe.skipIf(process.platform !== "linux")("bubblewrap", () => {
     expect(confinement.hidden).toEqual(expect.arrayContaining([path.join(home, ".ssh"), path.join(home, ".npmrc")]));
   });
 
-  it("gives each command a /tmp of its own", async ({ skip }) => {
+  it("gives a command with no task folder a /tmp of its own, gone when it ends", async ({ skip }) => {
     if (!availability.available) skip();
     const marker = `/tmp/comu-sandbox-marker-${process.pid}`;
     const { out } = await inSandbox(`require("fs").writeFileSync(${JSON.stringify(marker)}, "x"); console.log(process.env.TMPDIR)`);
     expect(out).toBe("/tmp");
     expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it("gives a task's commands one /tmp, its own: a file one leaves is there for the next", async ({ skip }) => {
+    if (!availability.available) skip();
+    const taskTmp = fs.mkdtempSync(path.join(base, "task-tmp-"));
+    const marker = `/tmp/comu-sandbox-shared-${process.pid}`;
+    const first = await inSandbox(`require("fs").writeFileSync(${JSON.stringify(marker)}, "left by the first"); console.log("written")`, { tmpDir: taskTmp });
+    expect(first.out).toBe("written");
+    const second = await inSandbox(`console.log(require("fs").readFileSync(${JSON.stringify(marker)}, "utf8"))`, { tmpDir: taskTmp });
+    expect(second.out).toBe("left by the first");
+    // It lands in the task's folder, never in the machine's /tmp.
+    expect(fs.readFileSync(path.join(taskTmp, path.basename(marker)), "utf8")).toBe("left by the first");
+    expect(fs.existsSync(marker)).toBe(false);
+    // And the workspace is still the workspace, not a folder inside the task's /tmp.
+    expect(second.confinement.writable).not.toContain(taskTmp);
   });
 
   it("cuts the network but keeps loopback, so a test can still talk to its own server", async ({ skip }) => {

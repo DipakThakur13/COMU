@@ -190,3 +190,68 @@ export function compactMessages<M extends CompactableMessage>(input: M[], option
 
   return result(total > options.budgetTokens);
 }
+
+/**
+ * Tool results that a later call has made stale, replaced with a note. Lossless: what the result
+ * said is in the later one.
+ *
+ * Unlike compaction this runs on every request, whatever the window, because a conversation is
+ * resent whole each time: a file read four times and a test run ten times were sent four and ten
+ * times over on every later request. Against a provider that limits tokens per minute that is time
+ * as well as money; one task spent most of its fifteen minutes waiting on the limit while resending
+ * the same outputs.
+ *
+ * A result is superseded by a later call of the same tool with the same arguments, for tools that
+ * look rather than change (a read, a search, a listing) and for commands, whose latest output is the
+ * current one; and a read of a file by a later read of the whole of it. An edit made twice keeps
+ * both results: the first one says it worked, and that is not in the second.
+ */
+const RESTATED_BY_REPEATING = new Set(["read_file", "list_directory", "find_files", "search_text", "list_symbols", "get_workspace_tree", "git_diff", "execute_command"]);
+
+export function pruneSuperseded<M extends CompactableMessage>(messages: M[]): { messages: M[]; pruned: number } {
+  const calls = new Map<string, { name: string; arguments: any }>();
+  for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, c);
+
+  const keyOf = (call: { name: string; arguments: any }) => `${call.name}\u0000${stableJson(call.arguments)}`;
+  const wholeRead = (call: { name: string; arguments: any }) => {
+    if (call.name !== "read_file" || !call.arguments || typeof call.arguments !== "object") return undefined;
+    const { path, startLine, endLine } = call.arguments as { path?: unknown; startLine?: unknown; endLine?: unknown };
+    return typeof path === "string" && startLine == null && endLine == null ? path : undefined;
+  };
+  const readPath = (call: { name: string; arguments: any }) =>
+    call.name === "read_file" && call.arguments && typeof call.arguments.path === "string" ? (call.arguments.path as string) : undefined;
+
+  // What later results cover, walking back from the end: a result is stale if a later one says it again.
+  const laterKeys = new Set<string>();
+  const laterWholeReads = new Set<string>();
+  const out = messages.slice();
+  let pruned = 0;
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (m.role !== "tool" || !m.toolCallId) continue;
+    const call = calls.get(m.toolCallId);
+    if (!call) continue;
+    const key = keyOf(call);
+    const path = readPath(call);
+    const text = typeof m.content === "string" ? m.content : undefined;
+    const stale = (RESTATED_BY_REPEATING.has(call.name) && laterKeys.has(key)) || (path !== undefined && laterWholeReads.has(path));
+    if (stale && text !== undefined && text.length >= 200 && !text.startsWith(ELIDED_MARK)) {
+      out[i] = { ...m, content: `${ELIDED_MARK} the result of ${describeCall(call)}: the same call was made again later, and its result is below.]` };
+      pruned++;
+    }
+    laterKeys.add(key);
+    const whole = wholeRead(call);
+    if (whole !== undefined) laterWholeReads.add(whole);
+  }
+  return { messages: out, pruned };
+}
+
+/** JSON with object keys in order, so the same arguments in another order are the same call. */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  return `{${Object.keys(value as object)
+    .sort()
+    .map(k => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`)
+    .join(",")}}`;
+}

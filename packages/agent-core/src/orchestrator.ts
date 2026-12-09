@@ -13,7 +13,7 @@ import { RepairEngine } from "@comu/repair-engine";
 import { InteractionManager } from "./interaction_manager.js";
 import { MemoryEngine } from "@comu/memory-engine";
 import { SubagentManager } from "./subagent_manager.js";
-import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget } from "@comu/context-engine";
+import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget, pruneSuperseded } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
 import { loadProjectRules } from "./project_rules.js";
 import { mapForTask, mapForWorker } from "./repo_map.js";
@@ -578,6 +578,14 @@ export class AgentOrchestrator {
           modelRequestTimeoutMs: ctx.limits.modelRequestTimeoutMs
         });
       }
+
+      /*
+       * The conversation is resent whole with every request, so a result a later call repeated (the
+       * same command run again, a file read again in full) is replaced by a note before asking.
+       * Nothing is lost, and a provider that limits tokens per minute answers sooner.
+       */
+      const superseded = pruneSuperseded(messages);
+      if (superseded.pruned > 0) messages.splice(0, messages.length, ...superseded.messages);
 
       /*
        * Fit the conversation to the model's window before asking. Without this a long task grew
