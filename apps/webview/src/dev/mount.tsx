@@ -46,6 +46,10 @@ export function mountHarness(rootElement: HTMLElement) {
   }
   if (params.get("settings") === "1") {
     useStore.getState().setSettingsOpen(true);
+    // A settings page to open on: a category ("agent") or a provider ("provider:nvidia").
+    const page = params.get("page");
+    if (page) useStore.getState().setSettingsRoute(page);
+    if (params.get("scope") === "workspace") useStore.getState().setSettingsScope("workspace");
   }
 
   createRoot(rootElement).render(

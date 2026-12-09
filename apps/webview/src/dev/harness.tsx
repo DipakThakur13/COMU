@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentEvent, ProviderConfig, WorkspaceMemoryEntry } from "@comu/protocol";
-import { EventSequencer, HostToWebviewMessage, SessionState, WebviewToHostMessage, createInitialSessionState, reduceEvent } from "@comu/ui-state";
+import { EventSequencer, HostToWebviewMessage, SETTING_KEYS, SETTING_SPECS, SessionState, SettingState, SettingValue, WebviewToHostMessage, createInitialSessionState, reduceEvent } from "@comu/ui-state";
 import { VsCodeApi, connectToHost } from "../store/store.js";
 import { FIXTURES, fixtureById } from "./fixtures.js";
 import { HARNESS_THEMES, ThemeId, applyHarnessTheme } from "./themes.js";
@@ -108,12 +108,41 @@ interface HarnessOptions {
   speed: number;
 }
 
+const HARNESS_USER: Partial<Record<string, SettingValue>> = {
+  "agent.maxSteps": 150,
+  "diagnostics.afterEdits": true,
+  "mcp.servers": { github: { command: "npx", args: ["-y", "github-mcp"] } }
+};
+const HARNESS_WORKSPACE: Partial<Record<string, SettingValue>> = {
+  defaultModel: "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "sandbox.mode": "required",
+  "agent.maxSteps": 60,
+  "mcp.servers": { tracker: { type: "http", url: "https://tracker.example.com/mcp" } }
+};
+
+function harnessConfig(): SettingState[] {
+  return SETTING_KEYS.map(key => {
+    const defaultValue = SETTING_SPECS[key].default as SettingValue;
+    const user = HARNESS_USER[key];
+    const workspace = HARNESS_WORKSPACE[key];
+    return {
+      key,
+      value: workspace ?? user ?? defaultValue,
+      defaultValue,
+      ...(user !== undefined ? { user } : {}),
+      ...(workspace !== undefined ? { workspace } : {})
+    };
+  });
+}
+
 class HarnessHost {
   private sequencer = new EventSequencer();
   private state: SessionState = createInitialSessionState();
   private timer: number | undefined;
   /** Whether the last replay pushed memory, so switching fixtures can clear it. */
   private sentMemories = false;
+  /** The configuration a person might have: a few of their own settings, a few the workspace sets. */
+  private config: SettingState[] = harnessConfig();
 
   constructor(private readonly deliver: (message: HostToWebviewMessage) => void) {}
 
@@ -130,6 +159,24 @@ class HarnessHost {
           { name: "release-notes", description: "Draft release notes from the commits since the last tag", source: "user" }
         ]
       });
+    }
+    if (message.type === "request_config") {
+      this.deliver({ type: "config_update", settings: this.config, hasWorkspace: true });
+    }
+    if (message.type === "update_setting") {
+      // As the extension does: write, then report the whole configuration again.
+      this.config = this.config.map(setting => {
+        if (setting.key !== message.key) return setting;
+        const next: SettingState = { ...setting };
+        if (message.scope === "user") {
+          if (message.value === undefined) delete next.user;
+          else next.user = message.value;
+        } else if (message.value === undefined) delete next.workspace;
+        else next.workspace = message.value;
+        next.value = next.workspace ?? next.user ?? next.defaultValue;
+        return next;
+      });
+      this.deliver({ type: "config_update", settings: this.config, hasWorkspace: true });
     }
     if (message.type === "list_conversations") {
       this.deliver({ type: "conversations_update", conversations: CONVERSATIONS });

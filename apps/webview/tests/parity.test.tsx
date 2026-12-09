@@ -224,7 +224,7 @@ describe("Onboarding", () => {
   it("fills the composer rather than submitting, so a first click never starts a task", () => {
     const onSuggest = vi.fn();
     render(<Onboarding providers={[ollama]} onSuggest={onSuggest} onOpenSettings={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Fix the failing tests" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Fix the failing tests/ }));
     expect(onSuggest).toHaveBeenCalledWith("Fix the failing tests in this repository.");
   });
 
@@ -267,10 +267,11 @@ describe("Settings", () => {
         onTest={() => {}}
       />
     );
+    // The view opens on that provider's page, and points it out.
     const card = container.querySelector("#provider-card-experiential");
     expect(card).toBeTruthy();
     expect(card?.className).toMatch(/highlighted/);
-    expect(container.querySelector("#provider-card-ollama")?.className).not.toMatch(/highlighted/);
+    expect(container.querySelector("#provider-card-ollama")).toBeNull();
   });
 
   it("can reveal only the key being typed, never a stored one", () => {
@@ -279,6 +280,7 @@ describe("Settings", () => {
         providers={[cloud]}
         testResults={{}}
         testing={undefined}
+        route="provider:experiential"
         onClose={() => {}}
         onSave={() => {}}
         onRemove={() => {}}

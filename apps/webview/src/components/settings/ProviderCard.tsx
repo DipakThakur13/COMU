@@ -8,7 +8,7 @@ import styles from "./settings.module.css";
  * means one failed, labelled with why; grey means there is nothing to show, either no credential or
  * a credential nothing has probed yet. A stored key alone never turns it green.
  */
-function toneFor(status: ProviderConfig["status"]): { tone: StatusTone; label: string } {
+export function toneFor(status: ProviderConfig["status"]): { tone: StatusTone; label: string } {
   switch (status) {
     case "CONNECTED":
       return { tone: "ok", label: "Connected" };

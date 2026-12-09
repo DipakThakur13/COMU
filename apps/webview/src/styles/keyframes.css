@@ -20,3 +20,15 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
+
+/* Work in progress along an edge: a band of the signal travelling across. */
+@keyframes comu-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+/* A sheet arriving from below. */
+@keyframes comu-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}

@@ -5,6 +5,7 @@ import type { ProviderConfig } from "@comu/protocol";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SETTING_KEYS, SETTING_SPECS, type SettingKey, type SettingValue } from "@comu/ui-state";
 import { SettingsView } from "../src/components/settings/SettingsView.js";
 import { ProviderCard, formatCheckedAt } from "../src/components/settings/ProviderCard.js";
 
@@ -207,41 +208,163 @@ describe("ProviderCard", () => {
 
 describe("SettingsView", () => {
   const providers = [cloud, local, { ...cloud, providerId: "openai", displayName: "OpenAI-Compatible", hasCredential: true, status: "CONNECTED" as const }];
+  const noop = () => {};
 
-  it("puts usable providers first, because that is the common question", () => {
-    const { container } = render(
-      <SettingsView providers={providers} testResults={{}} testing={undefined} onClose={() => {}} onSave={() => {}} onRemove={() => {}} onTest={() => {}} />
-    );
-    const names = [...container.querySelectorAll("h3")].map(h => h.textContent);
+  function settingsConfig(over: Partial<Record<SettingKey, { user?: SettingValue; workspace?: SettingValue }>> = {}) {
+    return {
+      hasWorkspace: true,
+      settings: SETTING_KEYS.map(key => {
+        const defaultValue = SETTING_SPECS[key].default as SettingValue;
+        const { user, workspace } = over[key] ?? {};
+        return { key, defaultValue, value: workspace ?? user ?? defaultValue, ...(user !== undefined ? { user } : {}), ...(workspace !== undefined ? { workspace } : {}) };
+      })
+    };
+  }
+
+  function view(over: Partial<React.ComponentProps<typeof SettingsView>> = {}) {
+    return render(<SettingsView providers={providers} testResults={{}} testing={undefined} onClose={noop} onSave={noop} onRemove={noop} onTest={noop} {...over} />);
+  }
+
+  it("opens on a home with every category and what it is set to now", () => {
+    view({ config: settingsConfig({ "agent.maxSteps": { user: 150 }, "sandbox.network": { workspace: true } }) });
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    const categories = screen.getAllByRole("button").map(b => b.textContent ?? "");
+    for (const title of ["Models & providers", "Permissions", "Agent", "Sandbox", "Local models", "MCP servers", "Advanced"]) {
+      expect(categories.some(text => text.startsWith(title))).toBe(true);
+    }
+    expect(screen.getByRole("button", { name: /Agent 150 steps · 30 min/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Sandbox Automatic · network on/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Models & providers 2 connected/ })).toBeTruthy();
+  });
+
+  it("goes down a level to a category and a provider, and back up with Back, the breadcrumb and Esc", () => {
+    const onClose = vi.fn();
+    view({ onClose, config: settingsConfig() });
+    fireEvent.click(screen.getByRole("button", { name: /^Models & providers/ }));
+    expect(screen.getByRole("heading", { name: "Models & providers" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^OpenAI-Compatible/ }));
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getAllByRole("button").map(b => b.textContent)).toEqual(["Settings", "Models & providers"]);
+    expect(screen.getByLabelText("API key")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Models & providers" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("lists usable providers first, because that is the common question", () => {
+    view({ route: "models", onRoute: noop, config: settingsConfig() });
+    const names = within(screen.getByRole("region", { name: "Providers" }))
+      .getAllByRole("button")
+      .map(b => b.getAttribute("aria-label")?.split(":")[0]);
     expect(names).toEqual(["Ollama (Local)", "OpenAI-Compatible", "GPT-6 Astra (Experiential Labs)"]);
   });
 
   it("closes on request", () => {
     const onClose = vi.fn();
-    render(<SettingsView providers={providers} testResults={{}} testing={undefined} onClose={onClose} onSave={() => {}} onRemove={() => {}} onTest={() => {}} />);
+    view({ onClose });
     fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(onClose).toHaveBeenCalled();
   });
 
   it("says so rather than rendering nothing when no catalogue has arrived", () => {
-    render(<SettingsView providers={[]} testResults={{}} testing={undefined} onClose={() => {}} onSave={() => {}} onRemove={() => {}} onTest={() => {}} />);
+    view({ providers: [], route: "models", onRoute: noop });
     expect(screen.getByText("No providers available")).toBeTruthy();
   });
 
-  it("routes save, remove and test to the right provider", () => {
+  it("opens on the provider the host deep-linked to, and routes save, remove and test to it", () => {
     const onSave = vi.fn();
-    const onRemove = vi.fn();
     const onTest = vi.fn();
-    const { container } = render(
-      <SettingsView providers={[cloud]} testResults={{}} testing={undefined} onClose={() => {}} onSave={onSave} onRemove={onRemove} onTest={onTest} />
-    );
+    const { container } = view({ providers: [cloud], target: "experiential", onSave, onTest });
     const section = container.querySelector("section")!;
     fireEvent.change(within(section).getByLabelText("API key"), { target: { value: "k" } });
     fireEvent.click(within(section).getByRole("button", { name: /Save/ }));
     expect(onSave).toHaveBeenCalledWith("experiential", "k", "https://api.experientiallabs.ai/v1");
-
     fireEvent.click(within(section).getByRole("button", { name: /Test connection/ }));
     expect(onTest).toHaveBeenCalledWith("experiential", "k", "https://api.experientiallabs.ai/v1");
+  });
+
+  it("saves a change at the scope chosen at the top, and says when the workspace decides instead", () => {
+    const onUpdateSetting = vi.fn();
+    const onScope = vi.fn();
+    const config = settingsConfig({ "agent.maxSteps": { user: 150, workspace: 60 } });
+    const { rerender } = view({ route: "agent", onRoute: noop, config, scope: "user", onScope, onUpdateSetting });
+    expect(screen.getByText(/This workspace sets 60 steps, which applies here/)).toBeTruthy();
+
+    const steps = screen.getByRole("textbox", { name: "Most steps per message" }) as HTMLInputElement;
+    expect(steps.value).toBe("150");
+    fireEvent.change(steps, { target: { value: "200" } });
+    fireEvent.keyDown(steps, { key: "Enter" });
+    expect(onUpdateSetting).toHaveBeenCalledWith("agent.maxSteps", "user", 200);
+
+    fireEvent.click(screen.getByRole("switch", { name: "Report problems after edits" }));
+    expect(onUpdateSetting).toHaveBeenCalledWith("diagnostics.afterEdits", "user", false);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Workspace" }));
+    expect(onScope).toHaveBeenCalledWith("workspace");
+    rerender(<SettingsView providers={providers} testResults={{}} testing={undefined} onClose={noop} onSave={noop} onRemove={noop} onTest={noop} route="agent" onRoute={noop} config={config} scope="workspace" onScope={onScope} onUpdateSetting={onUpdateSetting} />);
+    expect((screen.getByRole("textbox", { name: "Most steps per message" }) as HTMLInputElement).value).toBe("60");
+    fireEvent.click(screen.getByRole("button", { name: "Stop setting it for this workspace" }));
+    expect(onUpdateSetting).toHaveBeenCalledWith("agent.maxSteps", "workspace", undefined);
+  });
+
+  it("refuses an out-of-range number before asking the host, and says why", () => {
+    const onUpdateSetting = vi.fn();
+    view({ route: "agent", onRoute: noop, config: settingsConfig(), onUpdateSetting });
+    const minutes = screen.getByRole("textbox", { name: "Most minutes per message" });
+    fireEvent.change(minutes, { target: { value: "500" } });
+    fireEvent.blur(minutes);
+    expect(screen.getByRole("alert").textContent).toMatch(/from 1 to 120/);
+    expect(onUpdateSetting).not.toHaveBeenCalled();
+  });
+
+  it("offers a workspace scope only when a folder is open", () => {
+    view({ route: "sandbox", onRoute: noop, config: { ...settingsConfig(), hasWorkspace: false } });
+    expect((screen.getByRole("radio", { name: "Workspace" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("picks a choice as a radio, and shows the runtime address without letting the panel change it", () => {
+    const onUpdateSetting = vi.fn();
+    const onOpenSettingsFile = vi.fn();
+    const { unmount } = view({ route: "sandbox", onRoute: noop, config: settingsConfig(), onUpdateSetting });
+    const group = screen.getByRole("radiogroup", { name: "Sandbox" });
+    expect(within(group).getByRole("radio", { name: /Automatic/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(group).getByRole("radio", { name: /Required/ }));
+    expect(onUpdateSetting).toHaveBeenCalledWith("sandbox.mode", "user", "required");
+    unmount();
+
+    view({ route: "advanced", onRoute: noop, config: settingsConfig(), onUpdateSetting, onOpenSettingsFile });
+    expect(screen.queryByRole("textbox", { name: "Runtime address" })).toBeNull();
+    expect(screen.getByText("http://127.0.0.1:3456")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Edit in user settings file/ }));
+    expect(onOpenSettingsFile).toHaveBeenCalledWith("user");
+  });
+
+  it("finds a setting from the home by what it is called or does, and changes it there", () => {
+    const onUpdateSetting = vi.fn();
+    view({ config: settingsConfig(), onUpdateSetting });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "network" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Network in the sandbox" }));
+    expect(onUpdateSetting).toHaveBeenCalledWith("sandbox.network", "user", true);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "zzzz" } });
+    expect(screen.getByText(/No setting matches/)).toBeTruthy();
+  });
+
+  it("lists the MCP servers in settings with where each comes from", () => {
+    const onHostCommand = vi.fn();
+    view({
+      route: "mcp",
+      onRoute: noop,
+      onHostCommand,
+      config: settingsConfig({ "mcp.servers": { user: { github: { command: "npx", args: ["-y", "github-mcp"] } }, workspace: { tracker: { type: "http", url: "https://t.example/mcp" } } } })
+    });
+    expect(screen.getByText("npx -y github-mcp")).toBeTruthy();
+    expect(screen.getByText("https://t.example/mcp")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Servers and status/ }));
+    expect(onHostCommand).toHaveBeenCalledWith("comu.mcp.showServers");
   });
 });
 

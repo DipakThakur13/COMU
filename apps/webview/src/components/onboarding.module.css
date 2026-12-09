@@ -1,151 +1,283 @@
-/*
- * The empty state: a welcome, a few tips for the keys that matter, and suggestions to start from.
- * Sized for a 280px sidebar first.
- */
+/* The home screen: a hero, the setup card when needed, starters, recent conversations, keys. */
 
 .wrap {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: var(--comu-space-5);
-  padding: var(--comu-space-5) var(--comu-space-3) var(--comu-space-4);
-  min-width: 0;
-  overflow-y: auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: var(--comu-space-6) var(--comu-page) var(--comu-space-4);
 }
 
 .hero {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--comu-space-3);
-  padding: var(--comu-space-3);
-  border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-md);
+  gap: var(--comu-space-2);
+}
+
+/* COMU's mark as an app icon: the one place the signal fills a shape on this screen. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--comu-signal);
+  color: var(--comu-text-on-signal);
 }
 
 .title {
-  margin: 0;
-  line-height: 0;
+  margin: var(--comu-space-2) 0 0;
+  color: var(--comu-text);
+  font-size: var(--comu-text-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
 }
 
 .subtitle {
   margin: 0;
-  max-width: 40ch;
-  color: var(--comu-text);
-  font-size: var(--comu-text-sm);
-  line-height: var(--comu-line);
-}
-
-.tips {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  max-width: 44ch;
   color: var(--comu-text-muted);
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-md);
 }
 
-.tips kbd {
-  padding: 0 4px;
-  border: 1px solid var(--comu-border);
-  border-radius: 3px;
-  font-family: var(--comu-font);
-  font-size: 10px;
-}
-
-/* ── Setup ──────────────────────────────────────────────────────────────── */
-
+/* ── Setup ─────────────────────────────────────────────────────── */
 .setup {
   display: flex;
-  flex-direction: column;
-  gap: var(--comu-space-2);
+  gap: var(--comu-space-3);
   padding: var(--comu-space-3);
-  border: 1px solid var(--comu-focus);
+  border: 1px solid color-mix(in srgb, var(--comu-signal) 45%, transparent);
+  border-radius: var(--comu-radius-lg);
+  background: var(--comu-signal-soft);
+}
+
+.setupIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border-radius: var(--comu-radius-md);
+  background: var(--comu-signal);
+  color: var(--comu-text-on-signal);
+}
+
+.setupText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--comu-space-1);
   min-width: 0;
 }
 
 .setupTitle {
   margin: 0;
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-md);
   font-weight: 600;
-  color: var(--comu-text);
 }
 
 .setupBody {
   margin: 0;
   color: var(--comu-text-muted);
-  font-size: var(--comu-text-xs);
-  line-height: var(--comu-line);
+  font-size: var(--comu-text-sm);
 }
 
 .setupActions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--comu-space-2);
+  margin-top: var(--comu-space-1);
 }
 
-/* ── Suggestions ────────────────────────────────────────────────────────── */
-
-.suggestions {
+/* ── Sections ──────────────────────────────────────────────────── */
+.section {
   display: flex;
   flex-direction: column;
   gap: var(--comu-space-2);
-  min-width: 0;
 }
 
-.suggestionsTitle {
-  margin: 0;
-  font-size: var(--comu-text-xs);
-  font-weight: 600;
-  color: var(--comu-text-muted);
-}
-
-.chips {
+.sectionHead {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--comu-space-2);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--comu-text-faint);
+  font-size: var(--comu-label-size);
+  font-weight: 600;
+  letter-spacing: var(--comu-label-tracking);
+  text-transform: uppercase;
+}
+
+.sectionLink {
+  padding: 0;
+  color: var(--comu-text-link);
+  font-size: var(--comu-text-xs);
+}
+
+.sectionLink:hover {
+  text-decoration: underline;
+}
+
+/* ── Starters ──────────────────────────────────────────────────── */
+.starters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--comu-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.starter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--comu-space-2);
+  width: 100%;
+  height: 100%;
+  padding: 10px var(--comu-space-3);
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-layer-1);
+  text-align: left;
+  transition: border-color var(--comu-motion-fast) var(--comu-ease), background var(--comu-motion-fast) var(--comu-ease);
+}
+
+.starter:hover {
+  border-color: var(--comu-border-strong);
+  background: var(--comu-layer-2);
+}
+
+.starter:hover .starterIcon {
+  background: var(--comu-signal);
+  color: var(--comu-text-on-signal);
+}
+
+.starterIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-layer-3);
+  color: var(--comu-text);
+  transition: background var(--comu-motion-fast) var(--comu-ease);
+}
+
+.starterText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
 }
 
-.chip {
+.starterLabel {
+  color: var(--comu-text);
+  font-size: var(--comu-text-md);
+  font-weight: 500;
+}
+
+.starterDetail {
+  color: var(--comu-text-muted);
+  font-size: var(--comu-text-xs);
+}
+
+/* ── Recent ────────────────────────────────────────────────────── */
+.recent {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-layer-1);
+  list-style: none;
+  overflow: hidden;
+}
+
+.recent li + li {
+  border-top: 1px solid var(--comu-rule);
+}
+
+.recentItem {
   display: flex;
   align-items: center;
   gap: var(--comu-space-2);
   width: 100%;
-  padding: 7px 10px;
-  border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-md);
-  background: transparent;
-  color: var(--comu-text);
-  font-size: var(--comu-text-sm);
+  padding: 7px var(--comu-space-3);
   text-align: left;
-  transition: background var(--comu-motion-fast) var(--comu-ease);
 }
 
-.chip > span {
-  flex: 1;
-  min-width: 0;
+.recentItem:hover {
+  background: var(--comu-layer-2);
 }
 
-.chipArrow {
+.recentIcon {
+  flex: none;
   color: var(--comu-text-faint);
 }
 
-.chip:hover {
-  background: var(--comu-hover);
+.recentTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--comu-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.chip:hover .chipArrow {
-  color: var(--comu-text);
+.recentMeta {
+  flex: none;
+  color: var(--comu-text-faint);
+  font-size: var(--comu-text-xs);
 }
 
-.chip:focus-visible {
+/* ── Keys ──────────────────────────────────────────────────────── */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--comu-space-2) var(--comu-space-4);
+  margin: 0;
+  padding: 0;
+  color: var(--comu-text-faint);
+  font-size: var(--comu-text-xs);
+  list-style: none;
+}
+
+.keys li {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.keys span {
+  margin-left: 2px;
+}
+
+.keys kbd {
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--comu-border);
+  border-bottom-width: 2px;
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-layer-1);
+  color: var(--comu-text-muted);
+  font-family: var(--comu-font);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.wrap :focus-visible {
   outline: 1px solid var(--comu-focus);
-  outline-offset: -1px;
+  outline-offset: 1px;
 }

@@ -6,14 +6,14 @@ import { MessageText } from "./MessageText.js";
 import styles from "./chat.module.css";
 
 /**
- * The conversation, row by row, in the structure of an agent's chat panel in an editor:
+ * The conversation, row by row:
  *
- *   - what you said, in a box, with "Rewind code to here" when you point at it;
- *   - the agent's words as plain text, with Copy when you point at them;
- *   - each tool call as one compact line (an icon for its kind, the action, the file as a chip,
- *     its measurement) that opens to show what it did;
+ *   - what you said, in a bubble on the right, with "Rewind code to here" when you point at it;
+ *   - COMU's words as prose on the page, with Copy when you point at them;
+ *   - each tool call as a node on the timeline (its kind, the action, the file as a chip, its
+ *     measurement) that opens to show what it did;
  *   - thinking behind a "Thought" disclosure;
- *   - a quiet line at the end of a turn saying how it ended.
+ *   - a capsule at the end of a turn saying how it ended, and what it took.
  *
  * Rows come from @comu/ui-state exactly as every other surface gets them. Memoised on identity, so
  * appending an event does not redraw the conversation above it.
@@ -161,8 +161,10 @@ function TurnEnd({ entry, facts }: { entry: ActivityItem; facts?: string }) {
   const icon: IconName = entry.status === "completed" ? "check" : entry.status === "failed" ? "error" : entry.status === "pending" ? "approval" : "warning";
   return (
     <div className={styles.turnEnd} data-level="outcome" data-status={entry.status} role={entry.status === "failed" ? "alert" : undefined}>
-      <Icon name={icon} size={12} />
-      <span className={styles.turnEndTitle}>{TURN_END_TITLE[entry.title] ?? entry.title}</span>
+      <span className={styles.turnEndTitle}>
+        <Icon name={icon} size={11} />
+        {TURN_END_TITLE[entry.title] ?? entry.title}
+      </span>
       {entry.shortDescription ? <span className={styles.turnEndReason}>{entry.shortDescription}</span> : null}
       {facts ? <span className={styles.turnEndFacts}>{facts}</span> : null}
     </div>

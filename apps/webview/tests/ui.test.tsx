@@ -145,12 +145,18 @@ describe("Top bar", () => {
     expect(screen.getByRole("status", { name: "Waiting for you" })).toBeTruthy();
   });
 
-  it("keeps everything else one menu away: changed files, details, MCP servers, providers, a new tab", () => {
+  it("opens settings from the bar", () => {
+    const props = bar();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(props.onSettings).toHaveBeenCalled();
+  });
+
+  it("keeps everything else one menu away: changed files, details, undo, MCP servers, a new tab", () => {
     const props = bar({ changeCount: 2, hasDetails: true });
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     const menu = screen.getByRole("menu", { name: "More" });
     const items = within(menu).getAllByRole("menuitem").map(i => i.textContent);
-    expect(items).toEqual(["Changed files (2)", "Task details", "Undo last turn", "MCP servers", "Models and providers", "Open in new tab"]);
+    expect(items).toEqual(["Changed files (2)", "Task details", "Undo last turn", "MCP servers", "Open in new tab"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /MCP servers/ }));
     expect(props.onHostCommand).toHaveBeenCalledWith("comu.mcp.showServers");
     expect(screen.queryByRole("menu")).toBeNull();

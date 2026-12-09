@@ -65,9 +65,9 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 /**
  * The prompt box: the input, and inside its own footer everything that governs what is sent.
  *
- * Left to right: how much COMU may do (one control; Shift+Tab cycles it), the open file as a chip
- * that goes with the message unless dismissed, then @ for files and / for commands, the model, and
- * one button that sends, or stops while COMU works.
+ * Above the input, the open file as a chip that goes with the message unless dismissed. Below it,
+ * left to right: how much COMU may do (one control; Shift+Tab cycles it), @ for files and / for
+ * commands, then the model and one button that sends, or stops while COMU works.
  */
 export function PromptBox({
   text,
@@ -258,6 +258,23 @@ export function PromptBox({
           </ul>
         ) : null}
 
+        {editor.file ? (
+          <div className={styles.contextRow}>
+            <span className={styles.editorChip} data-off={!attachEditor || undefined} title={attachEditor ? `${editor.file.path} goes with your message` : `${editor.file.path} is left out`}>
+              <button type="button" className={styles.editorChipLabel} onClick={() => onAttachEditor(!attachEditor)} aria-pressed={attachEditor}>
+                <Icon name="file" size={11} />
+                <span className={styles.editorChipName}>{editor.file.name}</span>
+                {selectionLines > 0 ? <span className={styles.editorChipLines}>{selectionLines === 1 ? "1 line" : `${selectionLines} lines`}</span> : null}
+              </button>
+              {attachEditor ? (
+                <button type="button" className={styles.editorChipClose} aria-label={`Don't send ${editor.file.name}`} onClick={() => onAttachEditor(false)}>
+                  <Icon name="close" size={9} />
+                </button>
+              ) : null}
+            </span>
+          </div>
+        ) : null}
+
         <textarea
           ref={inputRef}
           className={styles.promptInput}
@@ -310,29 +327,14 @@ export function PromptBox({
             ) : null}
           </div>
 
-          {editor.file ? (
-            <span className={styles.editorChip} data-off={!attachEditor || undefined} title={attachEditor ? `${editor.file.path} goes with your message` : `${editor.file.path} is left out`}>
-              <button type="button" className={styles.editorChipLabel} onClick={() => onAttachEditor(!attachEditor)} aria-pressed={attachEditor}>
-                <Icon name="file" size={11} />
-                <span className={styles.editorChipName}>{editor.file.name}</span>
-                {selectionLines > 0 ? <span className={styles.editorChipLines}>{selectionLines === 1 ? "1 line" : `${selectionLines} lines`}</span> : null}
-              </button>
-              {attachEditor ? (
-                <button type="button" className={styles.editorChipClose} aria-label={`Don't send ${editor.file.name}`} onClick={() => onAttachEditor(false)}>
-                  <Icon name="close" size={9} />
-                </button>
-              ) : null}
-            </span>
-          ) : null}
-
-          <span className={styles.footerSpacer} />
-
           <button type="button" className={styles.iconButton} title="Mention a file (@)" aria-label="Mention a file" disabled={answering !== undefined} onClick={() => insertAt("@")}>
             <Icon name="at" size={13} />
           </button>
           <button type="button" className={styles.iconButton} title="Commands (/)" aria-label="Commands" disabled={answering !== undefined || busy} onClick={() => insertAt("/")}>
             <Icon name="slash" size={13} />
           </button>
+
+          <span className={styles.footerSpacer} />
 
           <div className={`${styles.menuAnchor} ${styles.modelAnchor}`}>
             <button

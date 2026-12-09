@@ -23,10 +23,9 @@ function conversationTitle(turns: Array<{ prompt: string }>, livePrompt?: string
 }
 
 /**
- * The panel, built as a chat with an agent in an editor: a bar across the top (history, the
- * conversation's name, a new conversation, a menu), the conversation, anything waiting on you
- * docked above the prompt box, and the prompt box. Everything else opens as its own view from the
- * bar and comes back with Esc.
+ * The panel: a bar across the top (history, the conversation's name, a new conversation,
+ * settings, a menu), the conversation, anything waiting on you docked above the prompt box, and
+ * the prompt box. Everything else opens as its own view from the bar and comes back with Esc.
  */
 export function App() {
   const session = useStore(s => s.session);
@@ -43,6 +42,9 @@ export function App() {
   const providerTests = useStore(s => s.providerTests);
   const testingProvider = useStore(s => s.testingProvider);
   const settingsTarget = useStore(s => s.settingsTarget);
+  const settingsRoute = useStore(s => s.settingsRoute);
+  const settingsScope = useStore(s => s.settingsScope);
+  const config = useStore(s => s.config);
 
   const busy = session.status === "running" || session.status === "cancelling";
   const waiting = !!session.pendingApproval || !!session.pendingInteraction;
@@ -74,6 +76,12 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, store, ui.surface]);
 
+  // The home screen offers the latest conversations to go back to, so it asks for them once.
+  const atHome = !session.taskId && session.turns.length === 0;
+  useEffect(() => {
+    if (atHome && conversations === undefined) store.listConversations();
+  }, [atHome, conversations, store]);
+
   const back = useCallback(() => store.setSurface("activity"), [store]);
   const copy = useCallback((text: string) => {
     void navigator.clipboard?.writeText(text).catch(() => undefined);
@@ -92,6 +100,14 @@ export function App() {
             onSave={store.saveProviderKey}
             onRemove={store.removeProviderKey}
             onTest={store.testProvider}
+            route={settingsRoute}
+            onRoute={store.setSettingsRoute}
+            config={config}
+            scope={settingsScope}
+            onScope={store.setSettingsScope}
+            onUpdateSetting={store.updateSetting}
+            onOpenSettingsFile={store.openSettingsFile}
+            onHostCommand={store.runHostCommand}
           />
         </ErrorBoundary>
       </div>
@@ -181,7 +197,14 @@ export function App() {
           turnFacts={turnFacts(session)}
           emptyContent={
             session.taskId || session.turns.length > 0 ? undefined : (
-              <Onboarding providers={providers} onSuggest={store.setComposerText} onOpenSettings={() => store.setSettingsOpen(true)} />
+              <Onboarding
+                providers={providers}
+                onSuggest={store.setComposerText}
+                onOpenSettings={() => store.setSettingsOpen(true)}
+                conversations={conversations}
+                onOpenConversation={busy || waiting ? undefined : store.openConversation}
+                onShowHistory={() => store.setSurface("history")}
+              />
             )
           }
         />

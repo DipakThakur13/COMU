@@ -1,6 +1,6 @@
 /*
- * The panel, built as a chat: a bar across the top, the conversation, and the prompt box at the
- * bottom with anything waiting on you docked just above it. COMU's own tokens and mark throughout.
+ * The panel: a bar across the top, the conversation as a page with COMU's work drawn on a
+ * timeline, anything waiting on you docked above the prompt box, and the prompt box.
  */
 
 /* ── Shared controls ─────────────────────────────────────────────── */
@@ -9,18 +9,19 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: var(--comu-radius-sm);
   background: transparent;
   color: var(--comu-text-muted);
   cursor: pointer;
+  transition: background var(--comu-motion-fast) var(--comu-ease), color var(--comu-motion-fast) var(--comu-ease);
 }
 
 .iconButton:hover:not(:disabled) {
-  background: var(--comu-hover);
+  background: var(--comu-layer-2);
   color: var(--comu-text);
 }
 
@@ -42,11 +43,13 @@
 .todoHead:focus-visible,
 .thinkingToggle:focus-visible,
 .changesChip:focus-visible,
-.tab:focus-visible {
+.tab:focus-visible,
+.jump:focus-visible {
   outline: 1px solid var(--comu-focus);
-  outline-offset: -1px;
+  outline-offset: 1px;
 }
 
+/* ── Menus ───────────────────────────────────────────────────────── */
 .menuAnchor {
   position: relative;
   display: inline-flex;
@@ -54,20 +57,21 @@
 
 .menu {
   position: absolute;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 6px);
   left: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;
-  min-width: 210px;
-  max-width: min(300px, 90vw);
+  min-width: 220px;
+  max-width: min(310px, 90vw);
   max-height: 60vh;
   padding: var(--comu-space-1);
   overflow-y: auto;
   border: 1px solid var(--comu-border-strong);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
-  box-shadow: 0 6px 18px var(--comu-shadow);
+  background: var(--comu-layer-2);
+  box-shadow: var(--comu-elevation);
+  animation: comu-rise var(--comu-motion-base) var(--comu-ease);
 }
 
 .menuEnd {
@@ -76,14 +80,15 @@
 }
 
 .menuDown {
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   bottom: auto;
 }
 
 .menuSection {
-  margin: var(--comu-space-1) var(--comu-space-2) 2px;
+  margin: var(--comu-space-2) var(--comu-space-2) 2px;
   color: var(--comu-text-faint);
-  font-size: var(--comu-text-xs);
+  font-size: 10px;
+  font-weight: 600;
   letter-spacing: var(--comu-label-tracking);
   text-transform: uppercase;
 }
@@ -93,7 +98,7 @@
   align-items: flex-start;
   gap: var(--comu-space-2);
   width: 100%;
-  padding: 5px var(--comu-space-2);
+  padding: 6px var(--comu-space-2);
   border: 0;
   border-radius: var(--comu-radius-sm);
   background: transparent;
@@ -106,7 +111,11 @@
 
 .menuItem:hover:not(:disabled),
 .menuItem:focus-visible {
-  background: var(--comu-hover);
+  background: var(--comu-layer-3);
+}
+
+.menuItem[aria-checked="true"] {
+  background: var(--comu-signal-soft);
 }
 
 .menuItem:disabled {
@@ -118,7 +127,7 @@
   display: inline-flex;
   flex: none;
   width: 14px;
-  padding-top: 1px;
+  padding-top: 2px;
   color: var(--comu-text-muted);
 }
 
@@ -142,8 +151,8 @@
 
 .menuCheck {
   flex: none;
-  margin-top: 1px;
-  color: var(--comu-accent);
+  margin-top: 2px;
+  color: var(--comu-signal);
 }
 
 /* ── Top bar ─────────────────────────────────────────────────────── */
@@ -152,47 +161,71 @@
   flex: none;
   align-items: center;
   gap: 2px;
-  height: 34px;
-  padding: 0 var(--comu-space-1) 0 6px;
-  border-bottom: 1px solid var(--comu-border);
+  min-width: 0;
+  height: 40px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--comu-rule);
+  background: var(--comu-surface);
 }
 
 .title {
+  display: flex;
   flex: 1;
+  align-items: center;
   min-width: 0;
-  margin: 0 var(--comu-space-1);
+  margin: 0 0 0 4px;
   overflow: hidden;
   color: var(--comu-text);
-  font-size: var(--comu-text-sm);
+  font-size: var(--comu-text-md);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.activityLight {
+.activityChip {
+  display: inline-flex;
   flex: none;
-  width: 7px;
-  height: 7px;
-  margin-right: var(--comu-space-1);
-  background: var(--comu-status-running);
-  animation: comu-pulse 1.4s var(--comu-ease) infinite;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-signal-soft);
+  color: var(--comu-text);
+  font-size: var(--comu-text-xs);
+  font-weight: 500;
 }
 
-.activityLight[data-activity="waiting"] {
+.activityChip[data-activity="waiting"] {
+  background: var(--comu-tint-waiting);
+  color: var(--comu-status-waiting);
+}
+
+.activityCaret {
+  width: 5px !important;
+  height: 9px !important;
+  margin: 0 !important;
+}
+
+.activityDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--comu-status-waiting);
-  animation: none;
+  animation: comu-pulse 1.4s var(--comu-ease) infinite;
 }
 
 .changesChip {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 20px;
-  padding: 0 6px;
+  margin-left: 4px;
+  padding: 0 8px;
   border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-tag);
-  background: transparent;
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-layer-1);
   color: var(--comu-text-muted);
   font: inherit;
   font-size: var(--comu-text-xs);
@@ -203,6 +236,14 @@
 .changesChip:hover {
   border-color: var(--comu-border-strong);
   color: var(--comu-text);
+}
+
+.barDivider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--comu-rule);
 }
 
 /* ── Conversation ────────────────────────────────────────────────── */
@@ -218,7 +259,7 @@
 .scroller {
   flex: 1;
   min-height: 0;
-  padding: var(--comu-space-2) 0 var(--comu-space-1);
+  padding: var(--comu-space-2) 0 var(--comu-space-3);
   overflow-x: hidden;
   overflow-y: auto;
   contain: layout style;
@@ -255,41 +296,49 @@
   align-items: center;
   justify-content: center;
   gap: var(--comu-space-1);
-  margin: var(--comu-space-1) 0 0;
+  margin: var(--comu-space-2) 0 0;
   color: var(--comu-text-faint);
   font-size: var(--comu-text-xs);
 }
 
 .jump {
   position: absolute;
-  bottom: var(--comu-space-2);
+  bottom: var(--comu-space-3);
   left: 50%;
   display: inline-flex;
   align-items: center;
   gap: var(--comu-space-1);
-  padding: 3px 10px;
+  height: 26px;
+  padding: 0 12px;
   border: 1px solid var(--comu-border-strong);
-  border-radius: 999px;
-  background: var(--comu-surface-raised);
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-layer-2);
   color: var(--comu-text);
   font: inherit;
   font-size: var(--comu-text-xs);
-  box-shadow: 0 2px 8px var(--comu-shadow);
+  box-shadow: var(--comu-elevation);
   cursor: pointer;
   transform: translateX(-50%);
 }
 
-/* What you said: a box across the conversation. */
+/* What you said: a bubble on the right, so your words and COMU's never blur. */
 .userRow {
-  padding: var(--comu-space-2) var(--comu-space-3) var(--comu-space-1);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: var(--comu-space-4) var(--comu-page) var(--comu-space-2);
+}
+
+.item:first-child > .userRow {
+  padding-top: var(--comu-space-2);
 }
 
 .userBox {
   position: relative;
-  padding: 6px 10px;
-  border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
+  max-width: min(88%, 560px);
+  padding: 7px 12px;
+  border-radius: var(--comu-radius-lg) var(--comu-radius-lg) var(--comu-radius-sm) var(--comu-radius-lg);
+  background: var(--comu-layer-3);
 }
 
 .userText {
@@ -303,20 +352,21 @@
 
 .hoverAction {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 50%;
+  right: calc(100% + 4px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--comu-border);
+  border: 0;
   border-radius: var(--comu-radius-sm);
-  background: var(--comu-surface);
-  color: var(--comu-text-muted);
-  cursor: pointer;
+  background: transparent;
+  color: var(--comu-text-faint);
   opacity: 0;
+  cursor: pointer;
+  transform: translateY(-50%);
   transition: opacity var(--comu-motion-fast) var(--comu-ease);
 }
 
@@ -327,30 +377,29 @@
 }
 
 .hoverAction:hover {
+  background: var(--comu-layer-2);
   color: var(--comu-text);
-  border-color: var(--comu-border-strong);
 }
 
 .rewound {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--comu-space-1);
-  margin: var(--comu-space-1) 0 0;
+  gap: 4px;
+  margin: 4px 0 0;
   color: var(--comu-text-muted);
   font-size: var(--comu-text-xs);
 }
 
-/* The agent's words: plain text on the page. */
+/* COMU's words: prose on the page. */
 .agentRow {
   position: relative;
-  padding: var(--comu-space-1) var(--comu-space-3);
+  padding: var(--comu-space-1) var(--comu-page);
 }
 
 .agentText {
   color: var(--comu-text);
   font-size: var(--comu-text-md);
-  line-height: 1.5;
-  white-space: pre-wrap;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -360,8 +409,9 @@
 }
 
 .agentActions .hoverAction {
-  top: -2px;
-  right: -6px;
+  top: -20px;
+  right: -10px;
+  transform: none;
 }
 
 .caret {
@@ -370,22 +420,24 @@
   height: 1em;
   margin-left: 2px;
   vertical-align: text-bottom;
-  background: var(--comu-accent);
+  background: var(--comu-signal);
   animation: comu-blink var(--comu-blink) step-end infinite;
 }
 
 .thinking {
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
 .thinkingToggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--comu-space-1);
-  padding: 1px 2px;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px 0 4px;
   border: 0;
+  border-radius: var(--comu-radius-pill);
   background: transparent;
-  color: var(--comu-text-muted);
+  color: var(--comu-text-faint);
   font: inherit;
   font-size: var(--comu-text-xs);
   font-style: italic;
@@ -393,48 +445,82 @@
 }
 
 .thinkingToggle:hover {
-  color: var(--comu-text);
+  background: var(--comu-layer-1);
+  color: var(--comu-text-muted);
 }
 
 .thinkingText {
-  margin: 2px 0 var(--comu-space-1);
-  padding-left: var(--comu-space-2);
-  border-left: 1px solid var(--comu-border);
+  margin: 4px 0 6px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--comu-rule);
   color: var(--comu-text-muted);
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-sm);
   white-space: pre-wrap;
 }
 
-/* A tool call: one line, opening to what it did. */
+/*
+ * ── The timeline ──────────────────────────────────────────────────
+ * Each tool call is a node on one rail. The rail joins a node to the one before and the one after
+ * when they are tool calls too, so a run of work reads as one track and prose breaks it.
+ */
 .toolRow {
-  padding: 0 var(--comu-space-3);
+  position: relative;
+  padding: 1px var(--comu-page) 1px;
+}
+
+.toolRow::before,
+.toolRow::after {
+  position: absolute;
+  left: calc(var(--comu-page) + var(--comu-node) / 2 - 0.5px);
+  width: 1px;
+  background: var(--comu-border-strong);
+  content: "";
+  display: none;
+}
+
+.toolRow::before {
+  top: 0;
+  height: 14px;
+}
+
+.toolRow::after {
+  top: 14px;
+  bottom: 0;
+}
+
+.item:has(> .toolRow) + .item > .toolRow::before,
+.item:has(+ .item > .toolRow) > .toolRow::after {
+  display: block;
 }
 
 .toolLine {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 22px;
+  min-height: 26px;
 }
 
 .toolHead {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  max-width: 60%;
+  gap: 8px;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--comu-text);
   font: inherit;
-  font-size: var(--comu-text-sm);
+  text-align: left;
   cursor: pointer;
 }
 
 .toolHead:disabled {
   cursor: default;
+  opacity: 1;
 }
 
 .toolIcon {
@@ -442,35 +528,50 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: var(--comu-node);
+  height: var(--comu-node);
+  border: 1px solid var(--comu-border);
+  border-radius: 6px;
+  background: var(--comu-surface);
   color: var(--comu-text-muted);
 }
 
 .toolIcon[data-status="running"] {
-  color: var(--comu-status-running);
+  border-color: var(--comu-signal);
+  background: var(--comu-signal-soft);
+  color: var(--comu-text);
   animation: comu-pulse 1.4s var(--comu-ease) infinite;
 }
 
+.toolIcon[data-status="completed"] {
+  color: var(--comu-text);
+}
+
 .toolIcon[data-status="failed"] {
+  border-color: var(--comu-status-error);
+  background: var(--comu-tint-error);
   color: var(--comu-status-error);
 }
 
 .toolIcon[data-status="warning"] {
+  border-color: var(--comu-status-warn);
   color: var(--comu-status-warn);
 }
 
 .toolIcon[data-status="pending"] {
+  border-color: var(--comu-status-waiting);
+  background: var(--comu-tint-waiting);
   color: var(--comu-status-waiting);
 }
 
 .toolVerb {
+  font-size: var(--comu-text-md);
   font-weight: 600;
-  white-space: nowrap;
 }
 
 .toolTitle {
   overflow: hidden;
+  font-size: var(--comu-text-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -484,11 +585,12 @@
 .fileChip,
 .subjectChip {
   min-width: 0;
-  padding: 0 5px;
+  max-width: 100%;
   overflow: hidden;
+  padding: 1px 6px;
   border: 0;
-  border-radius: var(--comu-radius-tag);
-  background: var(--comu-surface-sunken);
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-layer-1);
   font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
   line-height: 18px;
@@ -502,6 +604,7 @@
 }
 
 .fileChip:hover {
+  background: var(--comu-layer-2);
   text-decoration: underline;
 }
 
@@ -528,16 +631,16 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
   padding: 0;
   border: 0;
   border-radius: var(--comu-radius-sm);
   background: transparent;
-  margin-left: auto;
   color: var(--comu-text-faint);
-  cursor: pointer;
   opacity: 0;
+  cursor: pointer;
 }
 
 .toolMetric + .toolChevron {
@@ -550,52 +653,61 @@
   opacity: 1;
 }
 
+.toolChevron:hover {
+  background: var(--comu-layer-2);
+  color: var(--comu-text);
+}
+
 .toolError {
-  margin: 0 0 2px 22px;
+  margin: 0 0 4px calc(var(--comu-node) + 8px);
   color: var(--comu-status-error);
   font-size: var(--comu-text-xs);
   overflow-wrap: anywhere;
 }
 
 .toolDetail {
-  margin: 2px 0 var(--comu-space-2) 7px;
-  padding: var(--comu-space-1) 0 var(--comu-space-1) 14px;
-  border-left: 1px solid var(--comu-border);
-  font-size: var(--comu-text-xs);
+  position: relative;
+  z-index: 1;
+  margin: 4px 0 8px calc(var(--comu-node) + 8px);
+  padding: 8px 10px;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-layer-1);
+  font-size: var(--comu-text-sm);
 }
 
 .detailRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--comu-space-2);
+  gap: 6px;
 }
 
 .detailPath {
+  flex: 1 1 100%;
   min-width: 0;
-  overflow: hidden;
   color: var(--comu-text-muted);
-  font-family: var(--comu-font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--comu-text-xs);
+  overflow-wrap: anywhere;
 }
 
 .detailButton {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px;
+  height: 22px;
+  padding: 0 8px;
   border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-tag);
-  background: transparent;
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-layer-2);
   color: var(--comu-text);
   font: inherit;
+  font-size: var(--comu-text-xs);
   cursor: pointer;
 }
 
 .detailButton:hover {
-  border-color: var(--comu-border-strong);
-  background: var(--comu-hover);
+  background: var(--comu-layer-3);
 }
 
 .detailText {
@@ -615,39 +727,35 @@
 .io {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   overflow: hidden;
-  border: 1px solid var(--comu-border);
   border-radius: var(--comu-radius-sm);
-  background: var(--comu-surface-code);
+  background: var(--comu-surface-sunken);
 }
 
 .ioBlock {
-  display: flex;
-  gap: var(--comu-space-2);
-  padding: var(--comu-space-1) var(--comu-space-2);
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  min-width: 0;
 }
 
 .ioBlock + .ioBlock {
-  border-top: 1px solid var(--comu-border);
+  border-top: 1px solid var(--comu-rule);
 }
 
 .ioLabel {
-  flex: none;
-  width: 26px;
+  padding: 6px 0 0 8px;
   color: var(--comu-text-faint);
+  font-family: var(--comu-font-mono);
   font-size: 10px;
-  letter-spacing: var(--comu-label-tracking);
+  font-weight: 600;
 }
 
 .ioText {
-  flex: 1;
-  min-width: 0;
-  max-height: 220px;
+  max-height: 260px;
   margin: 0;
+  padding: 6px 8px 6px 0;
   overflow: auto;
   color: var(--comu-text);
-  font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -659,17 +767,20 @@
 
 .ioExit {
   margin: 0;
-  padding: 2px var(--comu-space-2) var(--comu-space-1);
+  padding: 4px 8px;
+  border-top: 1px solid var(--comu-rule);
   color: var(--comu-status-error);
+  font-size: var(--comu-text-xs);
 }
 
 .checks,
 .fileList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   margin: 0;
   padding: 0;
+  font-size: var(--comu-text-xs);
   list-style: none;
 }
 
@@ -689,17 +800,14 @@
 }
 
 .fileLink {
-  max-width: 100%;
   padding: 0;
-  overflow: hidden;
   border: 0;
   background: transparent;
   color: var(--comu-text-link);
   font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -718,23 +826,47 @@
 .warn { color: var(--comu-status-warn); }
 .muted { color: var(--comu-text-muted); }
 
-/* How a turn ended: one quiet line. */
+/* How a turn ended: one capsule under the work, its facts beside it. */
 .turnEnd {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: var(--comu-space-1) var(--comu-space-3) var(--comu-space-3);
+  gap: 4px 8px;
+  margin: var(--comu-space-2) var(--comu-page) var(--comu-space-3);
   color: var(--comu-text-muted);
   font-size: var(--comu-text-xs);
+}
+
+.turnEndTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-layer-1);
+  color: var(--comu-text);
+  font-weight: 600;
+}
+
+.turnEnd svg {
+  flex: none;
 }
 
 .turnEnd[data-status="completed"] svg {
   color: var(--comu-status-ok);
 }
 
+.turnEnd[data-status="completed"] .turnEndTitle {
+  background: var(--comu-tint-ok);
+}
+
 .turnEnd[data-status="warning"] svg {
   color: var(--comu-status-warn);
+}
+
+.turnEnd[data-status="warning"] .turnEndTitle {
+  background: var(--comu-tint-warn);
 }
 
 .turnEnd[data-status="pending"] svg {
@@ -745,17 +877,14 @@
   color: var(--comu-status-error);
 }
 
-.turnEndTitle {
-  font-weight: 600;
+.turnEnd[data-status="failed"] .turnEndTitle {
+  background: var(--comu-tint-error);
+  color: var(--comu-status-error);
 }
 
 .turnEndReason {
+  min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.turnEndReason::before,
-.turnEndFacts::before {
-  content: "· ";
 }
 
 .turnEndFacts {
@@ -769,6 +898,11 @@
   max-height: 62vh;
   padding: 0 var(--comu-space-2) var(--comu-space-1);
   overflow-y: auto;
+  animation: comu-rise var(--comu-motion-base) var(--comu-ease);
+}
+
+.dock > * {
+  margin: 0 0 6px;
 }
 
 .todo {
@@ -776,15 +910,17 @@
   margin: 0 var(--comu-space-2) 6px;
   border: 1px solid var(--comu-border);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
+  background: var(--comu-layer-1);
+  overflow: hidden;
 }
 
 .todoHead {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  padding: 4px var(--comu-space-2);
+  height: 30px;
+  padding: 0 10px;
   border: 0;
   background: transparent;
   color: var(--comu-text);
@@ -794,33 +930,44 @@
   cursor: pointer;
 }
 
+.todoHead:hover {
+  background: var(--comu-layer-2);
+}
+
 .todoNow {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .todoCount {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-layer-2);
   color: var(--comu-text-muted);
   font-variant-numeric: tabular-nums;
+  line-height: 16px;
 }
 
 .todoList {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   margin: 0;
-  padding: 2px var(--comu-space-2) 6px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--comu-rule);
   list-style: none;
   font-size: var(--comu-text-xs);
 }
 
 .todoItem {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
   color: var(--comu-text);
 }
 
@@ -833,10 +980,6 @@
 .todoResult {
   color: var(--comu-text-muted);
   text-decoration: none;
-}
-
-.todoItem {
-  align-items: flex-start;
 }
 
 .todoItem svg {
@@ -857,7 +1000,7 @@
 }
 
 .todoItem[data-status="RUNNING"] svg {
-  color: var(--comu-accent);
+  color: var(--comu-signal);
 }
 
 .todoItem[data-status="FAILED"] svg {
@@ -868,19 +1011,19 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 2px var(--comu-space-3) 4px;
+  padding: 2px var(--comu-page) 6px;
   color: var(--comu-text-muted);
   font-size: var(--comu-text-xs);
 }
 
 .liveMark {
   flex: none;
-  width: 7px;
-  height: 7px;
-  background: var(--comu-accent);
-  animation: comu-pulse 1.4s var(--comu-ease) infinite;
+  width: 6px;
+  height: 10px;
+  background: var(--comu-signal);
+  animation: comu-blink var(--comu-blink) step-end infinite;
 }
 
 .liveLabel {
@@ -894,6 +1037,7 @@
 .liveMeta {
   flex: none;
   color: var(--comu-text-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Prompt box ──────────────────────────────────────────────────── */
@@ -906,20 +1050,43 @@
   position: relative;
   container-type: inline-size;
   border: 1px solid var(--comu-border-strong);
-  border-radius: 8px;
-  background: var(--comu-surface-prompt);
+  border-radius: var(--comu-radius-lg);
+  background: var(--comu-layer-2);
+  transition: border-color var(--comu-motion-fast) var(--comu-ease), box-shadow var(--comu-motion-fast) var(--comu-ease);
 }
 
 .promptBox:focus-within {
-  border-color: var(--comu-accent);
+  border-color: var(--comu-signal);
+  box-shadow: 0 0 0 3px var(--comu-signal-ring);
+}
+
+/* While COMU works, a band of the signal travels along the top edge. */
+.promptBox[data-busy]::before {
+  position: absolute;
+  top: -1px;
+  right: var(--comu-radius-lg);
+  left: var(--comu-radius-lg);
+  height: 2px;
+  overflow: hidden;
+  background: linear-gradient(90deg, transparent, var(--comu-signal), transparent) no-repeat;
+  background-size: 40% 100%;
+  content: "";
+  animation: comu-shimmer 1.6s linear infinite;
+}
+
+.contextRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px 0;
 }
 
 .promptInput {
   display: block;
   width: 100%;
-  min-height: 38px;
+  min-height: 40px;
   max-height: 240px;
-  padding: 9px 10px 4px;
+  padding: 10px 12px 4px;
   border: 0;
   outline: none;
   background: transparent;
@@ -939,70 +1106,71 @@
   align-items: center;
   gap: 2px;
   min-width: 0;
-  padding: 2px var(--comu-space-1) var(--comu-space-1);
+  padding: 4px 6px 6px;
 }
 
 .footerSpacer {
   flex: 1;
+  min-width: 4px;
 }
 
 .permission {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--comu-radius-tag);
-  background: transparent;
-  color: var(--comu-text-muted);
+  gap: 5px;
+  height: 24px;
+  margin-right: 2px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-surface);
+  color: var(--comu-text);
   font: inherit;
   font-size: var(--comu-text-xs);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .permission:hover:not(:disabled) {
-  background: var(--comu-hover);
-  color: var(--comu-text);
+  border-color: var(--comu-border-strong);
 }
 
 .permission[data-permission="auto"] {
+  border-color: color-mix(in srgb, var(--comu-status-warn) 50%, transparent);
   color: var(--comu-status-warn);
 }
 
 .permission[data-permission="plan"] {
-  color: var(--comu-accent);
+  border-color: color-mix(in srgb, var(--comu-status-waiting) 50%, transparent);
+  color: var(--comu-status-waiting);
 }
 
-.permission:disabled {
-  cursor: default;
+.permission[data-permission="readonly"] {
+  color: var(--comu-text-muted);
 }
 
 .editorChip {
   display: inline-flex;
-  flex: 0 0 auto;
-  max-width: 45%;
-  min-width: 0;
-  overflow: hidden;
   align-items: center;
-  height: 20px;
-  margin-left: 2px;
+  max-width: 100%;
+  min-width: 0;
+  height: 22px;
   border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-tag);
-  color: var(--comu-text-muted);
+  border-radius: var(--comu-radius-sm);
+  background: var(--comu-surface);
+  color: var(--comu-text);
   font-size: var(--comu-text-xs);
 }
 
 .editorChipLabel {
   display: inline-flex;
-  min-width: 0;
-  overflow: hidden;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
   height: 100%;
-  padding: 0 5px;
+  padding: 0 4px 0 7px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1011,16 +1179,16 @@
 }
 
 .editorChipName {
-  min-width: 4ch;
-  max-width: 120px;
+  min-width: 0;
   overflow: hidden;
+  font-family: var(--comu-font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .editorChipLines {
-  color: var(--comu-text-faint);
-  white-space: nowrap;
+  flex: none;
+  color: var(--comu-text-muted);
 }
 
 .editorChip[data-off] {
@@ -1036,13 +1204,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  width: 18px;
   height: 100%;
   padding: 0;
   border: 0;
-  border-left: 1px solid var(--comu-border);
   background: transparent;
-  color: inherit;
+  color: var(--comu-text-faint);
   cursor: pointer;
 }
 
@@ -1050,23 +1217,21 @@
   color: var(--comu-text);
 }
 
-/* Gives way first: the file going with the message matters more than the model's full name. */
 .modelAnchor {
-  flex: 0 4 auto;
-  min-width: 44px;
+  min-width: 0;
 }
 
 .modelButton {
   display: inline-flex;
-  width: 100%;
-  min-width: 0;
   align-items: center;
-  gap: 3px;
-  max-width: 140px;
-  height: 22px;
-  padding: 0 6px;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  margin-right: 4px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--comu-radius-tag);
+  border-radius: var(--comu-radius-pill);
   background: transparent;
   color: var(--comu-text-muted);
   font: inherit;
@@ -1075,7 +1240,7 @@
 }
 
 .modelButton:hover:not(:disabled) {
-  background: var(--comu-hover);
+  background: var(--comu-layer-3);
   color: var(--comu-text);
 }
 
@@ -1095,24 +1260,25 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-left: 2px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: var(--comu-accent);
-  color: var(--comu-text-on-accent);
+  border-radius: 50%;
+  background: var(--comu-signal);
+  color: var(--comu-text-on-signal);
   cursor: pointer;
+  transition: transform var(--comu-motion-fast) var(--comu-ease);
 }
 
 .send:hover:not(:disabled) {
-  background: var(--comu-accent-hover);
+  transform: scale(1.06);
 }
 
 .send:disabled {
-  background: var(--comu-secondary);
+  background: var(--comu-layer-3);
   color: var(--comu-text-faint);
+  opacity: 1;
   cursor: default;
 }
 
@@ -1121,31 +1287,29 @@
   color: var(--comu-surface);
 }
 
-.stop:hover:not(:disabled) {
-  background: var(--comu-text-muted);
-}
-
+/* Commands and files, suggested above the box. */
 .popup {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 6px);
   left: 0;
-  z-index: 30;
-  max-height: 260px;
+  z-index: 20;
+  max-height: 280px;
   margin: 0;
   padding: var(--comu-space-1);
   overflow-y: auto;
   border: 1px solid var(--comu-border-strong);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-raised);
-  box-shadow: 0 6px 18px var(--comu-shadow);
+  background: var(--comu-layer-2);
+  box-shadow: var(--comu-elevation);
   list-style: none;
 }
 
 .popupSection {
-  margin: var(--comu-space-1) 6px 2px;
+  margin: var(--comu-space-2) var(--comu-space-2) 2px;
   color: var(--comu-text-faint);
   font-size: 10px;
+  font-weight: 600;
   letter-spacing: var(--comu-label-tracking);
   text-transform: uppercase;
 }
@@ -1155,7 +1319,7 @@
   align-items: baseline;
   gap: var(--comu-space-2);
   min-width: 0;
-  padding: 4px 6px;
+  padding: 5px var(--comu-space-2);
   border-radius: var(--comu-radius-sm);
   font-size: var(--comu-text-sm);
   cursor: pointer;
@@ -1163,7 +1327,11 @@
 
 .popupItem[aria-selected="true"],
 .popupItem:hover {
-  background: var(--comu-selected);
+  background: var(--comu-layer-3);
+}
+
+.popupItem[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--comu-signal);
 }
 
 .popupItem svg {
@@ -1174,7 +1342,6 @@
 
 .popupName {
   flex: none;
-  color: var(--comu-text);
   font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
 }
@@ -1186,6 +1353,7 @@
 }
 
 .popupDetail {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--comu-text-muted);
@@ -1209,31 +1377,33 @@
 }
 
 .viewNote {
-  margin: var(--comu-space-4) var(--comu-space-3);
+  margin: var(--comu-space-5) var(--comu-page);
   color: var(--comu-text-muted);
   font-size: var(--comu-text-sm);
+  text-align: center;
 }
 
 .historySearch {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: var(--comu-space-2);
-  padding: 0 var(--comu-space-2);
-  border: 1px solid var(--comu-border-strong);
+  gap: 8px;
+  margin: var(--comu-space-3) var(--comu-page) var(--comu-space-2);
+  padding: 0 10px;
+  border: 1px solid var(--comu-border);
   border-radius: var(--comu-radius-md);
-  background: var(--comu-surface-prompt);
+  background: var(--comu-layer-1);
   color: var(--comu-text-muted);
 }
 
 .historySearch:focus-within {
-  border-color: var(--comu-accent);
+  border-color: var(--comu-signal);
+  box-shadow: 0 0 0 3px var(--comu-signal-ring);
 }
 
 .historySearch input {
   flex: 1;
   min-width: 0;
-  height: 26px;
+  height: 30px;
   border: 0;
   outline: none;
   background: transparent;
@@ -1243,21 +1413,30 @@
 }
 
 .historyGroup {
-  margin-bottom: var(--comu-space-2);
+  margin: 0 var(--comu-page) var(--comu-space-3);
 }
 
 .historyGroupName {
-  margin: var(--comu-space-2) var(--comu-space-3) 2px;
+  margin: var(--comu-space-3) 2px 6px;
   color: var(--comu-text-faint);
-  font-size: var(--comu-text-xs);
+  font-size: 10px;
+  font-weight: 600;
   letter-spacing: var(--comu-label-tracking);
   text-transform: uppercase;
 }
 
 .historyList {
   margin: 0;
-  padding: 0 var(--comu-space-1);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--comu-border);
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-layer-1);
   list-style: none;
+}
+
+.historyList li + li {
+  border-top: 1px solid var(--comu-rule);
 }
 
 .historyItem {
@@ -1265,9 +1444,8 @@
   flex-direction: column;
   gap: 1px;
   width: 100%;
-  padding: 5px var(--comu-space-2);
+  padding: 7px 10px;
   border: 0;
-  border-radius: var(--comu-radius-sm);
   background: transparent;
   color: var(--comu-text);
   font: inherit;
@@ -1276,11 +1454,11 @@
 }
 
 .historyItem:hover:not(:disabled) {
-  background: var(--comu-hover);
+  background: var(--comu-layer-2);
 }
 
 .historyItem[aria-current="true"] {
-  background: var(--comu-selected);
+  box-shadow: inset 2px 0 0 var(--comu-signal);
 }
 
 .historyItem:disabled {
@@ -1291,6 +1469,7 @@
 .historyTitle {
   overflow: hidden;
   font-size: var(--comu-text-sm);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1304,21 +1483,27 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  padding: var(--comu-space-2) var(--comu-space-2) 0;
-  border-bottom: 1px solid var(--comu-border);
+  margin: var(--comu-space-3) var(--comu-page) 0;
+  padding: 3px;
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-layer-1);
 }
 
 .tab {
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 4px var(--comu-space-2) 6px;
+  height: 24px;
+  padding: 0 var(--comu-space-2);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--comu-radius-sm);
   background: transparent;
   color: var(--comu-text-muted);
   font: inherit;
   font-size: var(--comu-text-xs);
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1327,8 +1512,9 @@
 }
 
 .tab[aria-selected="true"] {
-  border-bottom-color: var(--comu-accent);
+  background: var(--comu-layer-3);
   color: var(--comu-text);
+  font-weight: 500;
 }
 
 .tabPanel {
@@ -1336,22 +1522,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .activityLight,
+  .activityDot,
   .liveMark,
   .toolIcon[data-status="running"],
-  .caret {
+  .caret,
+  .menu,
+  .dock,
+  .promptBox[data-busy]::before {
     animation: none;
   }
 }
 
-/* A card docked above the prompt box sits flush with it. */
-.dock > * {
-  margin: 0 0 6px;
-}
-
 /*
  * A sidebar is often 300px wide: the footer keeps what governs the message (the permission, the
- * file, the model, send) and drops what the keyboard already does (@ and /).
+ * model, send) and drops what the keyboard already does (@ and /).
  */
 @container (max-width: 400px) {
   .promptFooter .iconButton,

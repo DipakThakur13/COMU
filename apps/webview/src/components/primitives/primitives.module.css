@@ -4,10 +4,11 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 26px;
-  padding: 0 10px;
+  min-height: 28px;
+  padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: var(--comu-radius-sm);
+  border-radius: var(--comu-radius-md);
+  font-weight: 500;
   font-size: var(--comu-text-sm);
   white-space: nowrap;
   transition:
@@ -60,13 +61,14 @@
 }
 
 .iconOnly {
-  min-width: 26px;
+  min-width: 28px;
   padding: 0;
 }
 
 .small {
-  min-height: 22px;
-  padding: 0 8px;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--comu-radius-sm);
   font-size: var(--comu-text-xs);
 }
 
@@ -76,12 +78,15 @@
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: var(--comu-text-sm);
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--comu-radius-pill);
+  background: var(--comu-layer-2);
+  font-size: var(--comu-text-xs);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1;
   color: var(--comu-text);
-  /* Status text like "Waiting for you" must never break inside itself. */
   white-space: nowrap;
 }
 
@@ -90,6 +95,11 @@
   flex-shrink: 0;
 }
 
+.pillRunning { background: var(--comu-signal-soft); }
+.pillOk { background: var(--comu-tint-ok); }
+.pillWarn { background: var(--comu-tint-warn); }
+.pillError { background: var(--comu-tint-error); }
+.pillWaiting { background: var(--comu-tint-waiting); }
 .pillRunning > :first-child { color: var(--comu-status-running); }
 .pillOk > :first-child { color: var(--comu-status-ok); }
 .pillWarn > :first-child { color: var(--comu-status-warn); }

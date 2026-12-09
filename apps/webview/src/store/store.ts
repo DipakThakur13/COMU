@@ -4,6 +4,10 @@ import {
   ConversationListItem,
   HostToWebviewMessage,
   PanelHostCommand,
+  SettingKey,
+  SettingScope,
+  SettingState,
+  SettingValue,
   SessionState,
   UiState,
   WebviewToHostMessage,
@@ -51,6 +55,20 @@ export interface StoreState {
    * into settings. Cleared once the card has been reached.
    */
   settingsTarget?: string;
+  /**
+   * Where the settings view is: "home", a category ("models", "permissions", "agent", "sandbox",
+   * "local", "mcp", "advanced"), or one provider ("provider:<id>").
+   */
+  settingsRoute: string;
+  /** Every COMU setting as the host last reported it; undefined until it has. */
+  config?: { settings: SettingState[]; hasWorkspace: boolean };
+  /** Which scope the settings view writes to. */
+  settingsScope: SettingScope;
+  setSettingsRoute: (route: string) => void;
+  setSettingsScope: (scope: SettingScope) => void;
+  /** Sets a setting at a scope; no value removes that scope's value. Shown at once, confirmed by the host. */
+  updateSetting: (key: SettingKey, scope: SettingScope, value?: SettingValue) => void;
+  openSettingsFile: (scope: SettingScope) => void;
   /**
    * True once the user has chosen an autonomy level in this session. The host's configured default
    * must not overwrite a deliberate choice, which is the one thing that would quietly widen what
@@ -136,6 +154,8 @@ export const useStore = create<StoreState>((set, get) => ({
   providers: [],
   providerTests: {},
   autonomyTouched: false,
+  settingsRoute: "home",
+  settingsScope: "user",
 
   post: message => {
     vscodeApi?.postMessage(message);
@@ -171,6 +191,14 @@ export const useStore = create<StoreState>((set, get) => ({
 
       case "conversations_update":
         set({ conversations: message.conversations });
+        break;
+
+      case "config_update":
+        set(state => ({
+          config: { settings: message.settings, hasWorkspace: message.hasWorkspace },
+          // A workspace scope that no longer exists cannot stay selected.
+          settingsScope: message.hasWorkspace ? state.settingsScope : "user"
+        }));
         break;
 
       case "editor_context": {
@@ -219,10 +247,15 @@ export const useStore = create<StoreState>((set, get) => ({
         break;
 
       case "open_settings":
-        set(state => ({ ui: { ...state.ui, settingsOpen: true }, settingsTarget: message.targetProviderId }));
+        set(state => ({
+          ui: { ...state.ui, settingsOpen: true },
+          settingsTarget: message.targetProviderId,
+          settingsRoute: message.targetProviderId ? `provider:${message.targetProviderId}` : "home"
+        }));
         // The catalogue may have changed since it was last pushed, and this is the one view where
         // a stale credential status is actively misleading.
         get().post({ type: "request_providers" });
+        get().post({ type: "request_config" });
         break;
 
       case "error":
@@ -237,9 +270,33 @@ export const useStore = create<StoreState>((set, get) => ({
   setSurface: surface => set(state => ({ ui: { ...state.ui, surface } })),
   setDrawer: drawer => set(state => ({ ui: { ...state.ui, drawer: state.ui.drawer === drawer ? undefined : drawer } })),
   setSettingsOpen: settingsOpen => {
-    set(state => ({ ui: { ...state.ui, settingsOpen } }));
-    if (settingsOpen) get().post({ type: "request_providers" });
+    set(state => ({ ui: { ...state.ui, settingsOpen }, ...(settingsOpen ? { settingsRoute: "home" } : {}) }));
+    if (settingsOpen) {
+      get().post({ type: "request_providers" });
+      get().post({ type: "request_config" });
+    }
   },
+  setSettingsRoute: settingsRoute => set({ settingsRoute }),
+  setSettingsScope: settingsScope => set({ settingsScope }),
+  updateSetting: (key, scope, value) => {
+    set(state => {
+      if (!state.config) return {};
+      const settings = state.config.settings.map(setting => {
+        if (setting.key !== key) return setting;
+        const next: SettingState = { ...setting };
+        if (scope === "user") {
+          if (value === undefined) delete next.user;
+          else next.user = value;
+        } else if (value === undefined) delete next.workspace;
+        else next.workspace = value;
+        next.value = next.workspace ?? next.user ?? next.defaultValue;
+        return next;
+      });
+      return { config: { ...state.config, settings } };
+    });
+    get().post({ type: "update_setting", key, scope, ...(value === undefined ? {} : { value }) });
+  },
+  openSettingsFile: scope => get().post({ type: "open_settings_file", scope }),
   setComposerText: text => set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, text } } })),
   setMode: mode => set(state => ({ ui: { ...state.ui, composer: { ...state.ui.composer, mode } } })),
   setModel: modelId => {

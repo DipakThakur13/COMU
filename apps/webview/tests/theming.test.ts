@@ -48,7 +48,7 @@ describe("Theming discipline", () => {
     expect(declarations.length).toBeGreaterThan(25);
 
     // Size, type and motion tokens are plain values by design; only colour tokens must derive.
-    const NON_COLOUR = /^--comu-(text-(xs|sm|md|lg)|font|font-mono|line|space-\d|radius-\w+|motion-\w+|ease)$/;
+    const NON_COLOUR = /^--comu-(text-(xs|sm|md|lg|xl)|font|font-mono|line|space-\d|radius-\w+|motion-\w+|ease)$/;
     const colourish = declarations.filter(
       ([, name]) => /surface|text|border|accent|status|tint|diff|focus|hover|selected|secondary|overlay/.test(name) && !NON_COLOUR.test(name)
     );

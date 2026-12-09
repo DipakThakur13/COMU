@@ -1,32 +1,35 @@
 /*
- * A permission prompt: a question, what it is about, and numbered answers. The card carries the
- * focus colour on its border, as the one place the thread stops for a person.
+ * A permission prompt: a sheet raised over the conversation, in the waiting colour, with the
+ * question, what it is about, and numbered answers. Yes is the one filled answer; the broader the
+ * grant, the quieter it looks.
  */
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--comu-space-2);
-  margin: var(--comu-space-2) var(--comu-space-3) var(--comu-space-3);
-  padding: 10px var(--comu-space-3) var(--comu-space-3);
-  border: 1px solid var(--comu-focus);
-  border-radius: var(--comu-radius-md);
-  background: var(--comu-surface);
+  gap: 10px;
+  margin: var(--comu-space-2) 0 var(--comu-space-2);
+  padding: 12px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--comu-status-waiting) 55%, transparent);
+  border-radius: var(--comu-radius-lg);
+  background: var(--comu-layer-1);
+  box-shadow: inset 0 3px 0 var(--comu-status-waiting), var(--comu-elevation);
   min-width: 0;
 }
 
 .card:focus {
   outline: none;
-  box-shadow: 0 0 0 1px var(--comu-focus);
+  box-shadow: inset 0 3px 0 var(--comu-status-waiting), 0 0 0 1px var(--comu-focus);
 }
 
 /* A push leaves the machine, so it never looks like an ordinary write. */
 .pushCard {
   border-color: var(--comu-status-error);
-  background: var(--comu-tint-error);
+  background: color-mix(in srgb, var(--comu-layer-1) 88%, var(--comu-status-error));
+  box-shadow: inset 0 3px 0 var(--comu-status-error), var(--comu-elevation);
 }
 
 .pushCard:focus {
-  box-shadow: 0 0 0 1px var(--comu-status-error);
+  box-shadow: inset 0 3px 0 var(--comu-status-error), 0 0 0 1px var(--comu-status-error);
 }
 
 .head {
@@ -37,7 +40,7 @@
 }
 
 .headIcon {
-  color: var(--comu-text-muted);
+  color: var(--comu-status-waiting);
 }
 
 .pushCard .headIcon,
@@ -48,8 +51,11 @@
 .kind {
   flex: 1;
   margin: 0;
-  font-size: var(--comu-text-xs);
-  color: var(--comu-text-muted);
+  color: var(--comu-status-waiting);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: var(--comu-label-tracking);
+  text-transform: uppercase;
 }
 
 .countdown {
@@ -67,8 +73,9 @@
 
 .title {
   margin: 0;
-  font-size: var(--comu-text-md);
+  font-size: var(--comu-text-lg);
   font-weight: 600;
+  line-height: 1.3;
   color: var(--comu-text);
 }
 
@@ -172,7 +179,7 @@
 .options {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin: var(--comu-space-1) 0 0;
   padding: 0;
   list-style: none;
@@ -181,13 +188,14 @@
 .option {
   display: flex;
   align-items: center;
-  gap: var(--comu-space-2);
+  gap: 10px;
   width: 100%;
   min-width: 0;
-  padding: 5px var(--comu-space-2);
-  border: 1px solid var(--comu-border);
-  border-radius: var(--comu-radius-sm);
-  background: transparent;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--comu-radius-md);
+  background: var(--comu-layer-2);
   color: var(--comu-text);
   font-size: var(--comu-text-sm);
   text-align: left;
@@ -197,7 +205,27 @@
 .option:focus-visible {
   outline: none;
   border-color: var(--comu-focus);
-  background: var(--comu-selected);
+  background: var(--comu-layer-3);
+}
+
+.optionYes {
+  background: var(--comu-accent);
+  color: var(--comu-text-on-accent);
+}
+
+.optionYes:hover:not(:disabled),
+.optionYes:focus-visible {
+  background: var(--comu-accent-hover);
+}
+
+.optionYes .num {
+  border-color: color-mix(in srgb, var(--comu-text-on-accent) 45%, transparent);
+  color: var(--comu-text-on-accent);
+}
+
+.optionNo {
+  border-color: var(--comu-border);
+  background: transparent;
 }
 
 .option:disabled {
@@ -205,11 +233,17 @@
 }
 
 .num {
+  display: inline-flex;
   flex: none;
-  width: 14px;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--comu-border-strong);
+  border-radius: 5px;
   color: var(--comu-text-muted);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 
 .optionLabel {
@@ -229,6 +263,10 @@
   color: var(--comu-text);
 }
 
+.optionYes .optionLabel {
+  color: var(--comu-text-on-accent);
+}
+
 .optionNarrow .optionLabel {
   color: var(--comu-text);
 }
@@ -239,7 +277,9 @@
 
 /* The broadest grant is deliberately unattractive, and asks again before it applies. */
 .optionBroad {
+  border-color: color-mix(in srgb, var(--comu-status-warn) 50%, transparent);
   border-style: dashed;
+  background: transparent;
   color: var(--comu-status-warn);
 }
 
