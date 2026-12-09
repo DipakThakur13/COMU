@@ -13,7 +13,7 @@ import { RepairEngine } from "@comu/repair-engine";
 import { InteractionManager } from "./interaction_manager.js";
 import { MemoryEngine } from "@comu/memory-engine";
 import { SubagentManager } from "./subagent_manager.js";
-import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget, pruneSuperseded } from "@comu/context-engine";
+import { WorkingSetManager, WorkingSet, compactMessages, conversationBudget, pruneSuperseded, pruneToWorkingSize, WORKING_CONVERSATION_TOKENS } from "@comu/context-engine";
 import { buildTaskSystemPrompt, sessionHistory } from "./system_prompt.js";
 import { loadProjectRules } from "./project_rules.js";
 import { mapForTask, mapForWorker } from "./repo_map.js";
@@ -586,6 +586,29 @@ export class AgentOrchestrator {
        */
       const superseded = pruneSuperseded(messages);
       if (superseded.pruned > 0) messages.splice(0, messages.length, ...superseded.messages);
+
+      /*
+       * Then keep it to a working size whatever the window: past it, old tool output (not the newest
+       * stretch of it) becomes a note naming the call. A 128k window let requests grow to 68k
+       * tokens of results the model had moved past; see pruneToWorkingSize.
+       */
+      if (ctx.limits.workingContextTokens !== 0) {
+        const working = pruneToWorkingSize(messages, { protectIndex: requestIndex, workingTokens: ctx.limits.workingContextTokens });
+        if (working.compacted) {
+          messages.splice(0, messages.length, ...working.messages);
+          ctx.onEvent({
+            type: "context.compacted",
+            eventId: newEventId("ctx"),
+            taskId: ctx.taskId,
+            timestamp: new Date().toISOString(),
+            tokensBefore: working.tokensBefore,
+            tokensAfter: working.tokensAfter,
+            budgetTokens: ctx.limits.workingContextTokens ?? WORKING_CONVERSATION_TOKENS,
+            elided: working.elided,
+            reason: "working"
+          });
+        }
+      }
 
       /*
        * Fit the conversation to the model's window before asking. Without this a long task grew

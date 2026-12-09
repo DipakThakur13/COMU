@@ -37,6 +37,13 @@ export interface CompactionOptions {
   protectIndex?: number;
   /** The most recent messages are never shortened. Default 6. */
   keepRecent?: number;
+  /**
+   * Only the recoverable stages: old tool results and old tool arguments, which the model can get
+   * back by running the tool again or reading the file. Earlier turns and messages are left whole.
+   */
+  recoverableOnly?: boolean;
+  /** Why, in the note left behind. Default "to fit the context window". */
+  reason?: string;
 }
 
 export interface CompactionResult<M extends CompactableMessage> {
@@ -106,6 +113,7 @@ function shorten(text: string, head: number, tail: number, what: string): string
 
 export function compactMessages<M extends CompactableMessage>(input: M[], options: CompactionOptions): CompactionResult<M> {
   const keepRecent = Math.max(0, options.keepRecent ?? 6);
+  const reason = options.reason ?? "to fit the context window";
   const protectIndex = options.protectIndex ?? -1;
   const messages = input.map(m => ({ ...m }));
   const tokensBefore = estimateConversationTokens(messages);
@@ -145,7 +153,7 @@ export function compactMessages<M extends CompactableMessage>(input: M[], option
     const call = m.toolCallId ? calls.get(m.toolCallId) : undefined;
     replace(i, {
       ...m,
-      content: `${ELIDED_MARK} the result of ${describeCall(call)} (${text.length} characters) to fit the context window. Run the tool again if you need it.]`
+      content: `${ELIDED_MARK} the result of ${describeCall(call)} (${text.length} characters) ${reason}. Run the tool again if you need it.]`
     });
   }
 
@@ -169,6 +177,8 @@ export function compactMessages<M extends CompactableMessage>(input: M[], option
     if (changed) replace(i, { ...m, toolCalls });
   }
 
+  if (options.recoverableOnly) return result(total > options.budgetTokens);
+
   // 3. Long old messages keep their beginning and end.
   for (let i = 0; i < messages.length && total > options.budgetTokens; i++) {
     const m = messages[i];
@@ -189,6 +199,45 @@ export function compactMessages<M extends CompactableMessage>(input: M[], option
   }
 
   return result(total > options.budgetTokens);
+}
+
+/**
+ * The conversation a task works with, kept to a working size however large the window.
+ *
+ * Every request resends the conversation whole. A model with a 128k window let a task's requests
+ * grow to 68k tokens, mostly old file reads and test runs it had moved past; against a provider
+ * that limits tokens per minute each of those requests waited its turn, and the task ran out of
+ * time. OpenCode prunes the same way: the newest tool output is kept whole, and once the
+ * conversation passes the working size, older results (oldest first) become a one-line note
+ * naming the call, which the model can make again. Nothing else is touched: the request, the
+ * model's own messages and earlier turns stay as they are, and a result inside the protected tail
+ * is never shortened.
+ */
+export const WORKING_CONVERSATION_TOKENS = 32_000;
+export const PROTECTED_TOOL_OUTPUT_TOKENS = 16_000;
+
+export function pruneToWorkingSize<M extends CompactableMessage>(
+  messages: M[],
+  options: { protectIndex?: number; workingTokens?: number; protectTokens?: number } = {}
+): CompactionResult<M> {
+  const workingTokens = options.workingTokens ?? WORKING_CONVERSATION_TOKENS;
+  const protectTokens = options.protectTokens ?? PROTECTED_TOOL_OUTPUT_TOKENS;
+  // The tail kept whole: at least the last six messages, and back until it holds protectTokens of tool output.
+  let keepRecent = Math.min(messages.length, 6);
+  let toolTokens = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "tool") toolTokens += estimateMessageTokens(m);
+    if (toolTokens > protectTokens) break;
+    keepRecent = Math.max(keepRecent, messages.length - i);
+  }
+  return compactMessages(messages, {
+    budgetTokens: workingTokens,
+    protectIndex: options.protectIndex,
+    keepRecent,
+    recoverableOnly: true,
+    reason: "to keep each request small"
+  });
 }
 
 /**

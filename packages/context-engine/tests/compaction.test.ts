@@ -5,6 +5,7 @@ import {
   estimateConversationTokens,
   estimateTokens,
   pruneSuperseded,
+  pruneToWorkingSize,
   CompactableMessage
 } from "../src/compaction.js";
 
@@ -188,5 +189,32 @@ describe("pruneSuperseded", () => {
   it("leaves short results alone: a note would be no shorter", () => {
     const messages = [call("a", "execute_command", { command: "ls" }), result("a", "a.ts"), call("b", "execute_command", { command: "ls" }), result("b", "a.ts b.ts")];
     expect(pruneSuperseded(messages).pruned).toBe(0);
+  });
+});
+
+describe("pruneToWorkingSize", () => {
+  const call = (id: string, path: string) => ({ role: "assistant" as const, content: "", toolCalls: [{ id, name: "read_file", arguments: { path } }] });
+  const result = (id: string, chars: number) => ({ role: "tool" as const, content: `${id}\n${"y".repeat(chars)}`, toolCallId: id });
+
+  it("leaves a conversation under the working size alone", () => {
+    const messages = [{ role: "user" as const, content: "go" }, call("a", "a.ts"), result("a", 2000)];
+    expect(pruneToWorkingSize(messages).compacted).toBe(false);
+  });
+
+  it("notes old results oldest first, keeps the newest stretch of output and every message whole", () => {
+    // Twenty reads of ~4k tokens each: ~80k tokens, well past a 32k working size.
+    const messages: any[] = [{ role: "user", content: "the request" }];
+    for (let i = 0; i < 20; i++) messages.push(call(`r${i}`, `f${i}.ts`), result(`r${i}`, 14_000), { role: "assistant", content: `thought ${i}` });
+    const out = pruneToWorkingSize(messages, { protectIndex: 0 });
+    expect(out.compacted).toBe(true);
+    expect(out.tokensAfter).toBeLessThanOrEqual(32_000);
+    const results = out.messages.filter(m => m.role === "tool").map(m => String(m.content));
+    expect(results[0]).toMatch(/^\[COMU: elided the result of read_file "f0.ts" \(\d+ characters\) to keep each request small\. Run the tool again/);
+    // The newest results, at least 16k tokens of them, are whole.
+    expect(results.slice(-4).every(r => !r.startsWith("[COMU: elided"))).toBe(true);
+    // The request and the model's own messages are untouched.
+    expect(out.messages[0].content).toBe("the request");
+    expect(out.messages.filter(m => m.role === "assistant" && !m.toolCalls).map(m => m.content)).toEqual(Array.from({ length: 20 }, (_, i) => `thought ${i}`));
+    expect(out.dropped).toBe(0);
   });
 });

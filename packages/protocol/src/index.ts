@@ -420,6 +420,11 @@ export interface ContextCompactedEvent extends AgentEventBase {
   budgetTokens: number;
   /** How many messages were shortened or dropped. */
   elided: number;
+  /**
+   * "window": to fit the model's context window. "working": old tool output, which the model can get
+   * again, shortened to keep each request to a working size. Absent means "window".
+   */
+  reason?: "window" | "working";
 }
 
 /**
@@ -1006,6 +1011,12 @@ export interface AgentLimits {
    * a second and a large reasoning model can take a minute on a full prompt. Defaults to 120s.
    */
   modelRequestTimeoutMs?: number;
+  /**
+   * The size, in tokens, past which old tool output in a task's conversation is shortened to a note
+   * before each request, whatever the model's window (the newest stretch of output is kept whole).
+   * Default 32k; 0 turns it off and leaves only fitting the window.
+   */
+  workingContextTokens?: number;
   maxPlanSteps?: number;
   maxSubagentsPerTask?: number;
   maxSubagentDepth?: number;
