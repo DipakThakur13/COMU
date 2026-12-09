@@ -128,7 +128,11 @@ const MAX_REVIEW_REQUEST = 4_000;
  * a reminder: the model sees its change as one piece, as a reviewer would, instead of as the last
  * edit it remembers.
  */
-export function reviewMessage(request: string, diffs: ReadonlyArray<{ path: string; diff: string }>): string {
+export function reviewMessage(
+  request: string,
+  diffs: ReadonlyArray<{ path: string; diff: string }>,
+  findings: readonly string[] = []
+): string {
   const ask = request.length > MAX_REVIEW_REQUEST ? `${request.slice(0, MAX_REVIEW_REQUEST)}…` : request;
   let shown = "";
   const cut: string[] = [];
@@ -153,6 +157,9 @@ export function reviewMessage(request: string, diffs: ReadonlyArray<{ path: stri
     "```"
   ];
   if (cut.length > 0) lines.push("", `Not shown, to keep this short; read them yourself: ${cut.join(", ")}.`);
+  if (findings.length > 0) {
+    lines.push("", "COMU checked the change against the request and found:", ...findings.map(f => `- ${f}`), "Fix these first.");
+  }
   lines.push(
     "",
     "Check, one at a time:",
@@ -228,3 +235,36 @@ export function samePlan(a: TaskPlan, b: TaskPlan): boolean {
 
 export const PLAN_WITHDRAWN_NOTE =
   "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
+
+/**
+ * Things COMU can see are wrong with a change without running anything, said in the review.
+ *
+ * Today one: a class or function the request names that a JavaScript or TypeScript module exports
+ * only as its default. "Implement src/lru.js exporting a class LRUCache" is imported as
+ * `import { LRUCache } from "./src/lru.js"`, which a default export leaves undefined. A small model
+ * wrote `export default class LRUCache` in three runs of five, with the guidance in its prompt, and its
+ * own tests imported the default, so they passed. Not said when the request asks for a default export.
+ */
+export function interfaceFindings(request: string, files: ReadonlyArray<{ path: string; content: string }>): string[] {
+  if (/\bdefault\s+export|\bexport\s+default\b|\bexports?\s+(it\s+)?as\s+(the\s+)?default\b/i.test(request)) return [];
+  const findings: string[] = [];
+  for (const { path, content } of files) {
+    if (!/\.(m|c)?(j|t)sx?$/.test(path)) continue;
+    const names = new Set<string>();
+    for (const m of content.matchAll(/export\s+default\s+(?:abstract\s+)?(?:class|(?:async\s+)?function\*?)\s+([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
+    for (const m of content.matchAll(/export\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*$/gm)) names.add(m[1]);
+    for (const name of names) {
+      if (!new RegExp(`(^|[^\\w$])${name.replace(/\$/g, "\\$")}([^\\w$]|$)`).test(request)) continue;
+      const escaped = name.replace(/\$/g, "\\$");
+      const named =
+        new RegExp(`export\\s+(?:declare\\s+)?(?:abstract\\s+)?(?:class|(?:async\\s+)?function\\*?|const|let|var)\\s+${escaped}(?![\\w$])`).test(content) ||
+        new RegExp(`export\\s*\\{[^}]*(?:^|[\\s,])${escaped}(?:\\s*[,}]|\\s+as\\s+${escaped}\\b)`).test(content);
+      if (named) continue;
+      findings.push(
+        `${path} exports \`${name}\` only as its default, but the request names \`${name}\`, so other code will import it by name: \`import { ${name} } from "./${path.replace(/^\.\//, "")}"\`, which gets undefined from a default export. Export it by name (\`export class ${name}\` / \`export function ${name}\`); keep \`export default ${name}\` as well if you like, and import it by name in your own tests.`
+      );
+    }
+  }
+  return findings;
+}
+

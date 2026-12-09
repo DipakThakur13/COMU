@@ -34,12 +34,13 @@ import {
   planFromModel,
   repeatCount,
   reviewMessage,
+  interfaceFindings,
   samePlan,
   stallNote
 } from "./loop_support.js";
 import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { resolve as resolvePath, relative as relativePath, isAbsolute } from "node:path";
 import {
   TaskPlan,
   VerificationResult,
@@ -786,7 +787,13 @@ export class AgentOrchestrator {
             path: change.path,
             diff: this.diffEngine.createUnifiedDiff(change.path, change.originalContent ?? "", change.newContent)
           }));
-          messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs) });
+          const files = Array.from(changeSet.changes.values())
+            .filter(change => typeof change.newContent === "string")
+            .map(change => ({
+              path: isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
+              content: change.newContent as string
+            }));
+          messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs, interfaceFindings(ctx.userPrompt, files)) });
           // The review may need to run something; a model that had its tools withdrawn gets a few
           // calls back for it, not a fresh budget.
           if (stallWithdrawn) {

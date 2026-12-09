@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -126,5 +126,35 @@ describe("the review message", () => {
     expect(text).toContain("+small change");
     expect(text).not.toContain("x".repeat(100));
     expect(text).toContain("Not shown, to keep this short; read them yourself: big.js.");
+  });
+});
+
+describe("interface findings in the review", () => {
+  const ask = "Implement `src/lru.js` exporting a class `LRUCache` (ES module), and write tests for it.";
+
+  it("names a class the request asks for that is exported only as the default", () => {
+    const findings = interfaceFindings(ask, [{ path: "src/lru.js", content: "export default class LRUCache {\n  constructor() {}\n}\n" }]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatch(/src\/lru\.js exports `LRUCache` only as its default/);
+    expect(findings[0]).toMatch(/import \{ LRUCache \} from "\.\/src\/lru\.js"/);
+    // The same through a trailing default export of a declared class.
+    expect(interfaceFindings(ask, [{ path: "src/lru.js", content: "class LRUCache {}\nexport default LRUCache;\n" }])).toHaveLength(1);
+  });
+
+  it("is quiet when the name is exported by name too, when the request asks for a default, or names something else", () => {
+    const quiet = (request: string, content: string, path = "src/lru.js") => expect(interfaceFindings(request, [{ path, content }])).toEqual([]);
+    quiet(ask, "export class LRUCache {}\nexport default LRUCache;\n");
+    quiet(ask, "class LRUCache {}\nexport { LRUCache };\nexport default LRUCache;\n");
+    quiet(ask, "class LRUCache {}\nexport { Other, LRUCache as LRUCache };\nexport default LRUCache;\n");
+    quiet("Add `src/lru.js` with a default export `LRUCache`.", "export default class LRUCache {}\n");
+    quiet(ask, "export default class Cache {}\n");
+    quiet(ask, "export default class LRUCache {}\n", "src/lru.py");
+    // A name that only contains the requested one is not it.
+    quiet("Export a function `parse`.", "export default function parseAll() {}\n");
+  });
+
+  it("puts what it found into the review message", () => {
+    const text = reviewMessage(ask, [{ path: "src/lru.js", diff: "+export default class LRUCache {}" }], ["src/lru.js exports `LRUCache` only as its default"]);
+    expect(text).toMatch(/COMU checked the change against the request and found:\n- src\/lru\.js exports `LRUCache` only as its default\nFix these first\./);
   });
 });
