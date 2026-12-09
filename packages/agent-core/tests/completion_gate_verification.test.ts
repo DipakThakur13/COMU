@@ -421,6 +421,34 @@ describe("a test that no change makes pass", () => {
   });
 });
 
+describe("output that does not fit the format the request gives", () => {
+  it("is named in the command's result, each line at most twice", async () => {
+    // Round 11's js-cli-flag: `would delete would delete old.txt`, seen four times, reported as working.
+    const { registry } = workspace({ initial: "", passesWhen: () => true });
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async () => ({ exitCode: 0, stdout: "would delete would delete old.txt\n1 files would be deleted", stderr: "" })
+    });
+    const dryRun = (id: string): ModelResponse => ({ text: "", toolCalls: [{ id, name: "execute_command", arguments: { command: `node bin/cleanup.js dir${id} --days 1 --dry-run` } }] });
+    const requests: any[] = [];
+    const model = new ScriptedModel([write("w1", "bin/cleanup.js", "x\n"), dryRun("1"), dryRun("2"), dryRun("3"), { text: "Done." }, { text: "Done." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Add a `--dry-run` option. With it, it prints `would delete <path>` for each file, then `<N> files would be deleted`.");
+
+    const results = requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    const noted = results.filter(c => c.includes("- `would delete would delete old.txt` does not fit `would delete <path>`"));
+    expect(noted).toHaveLength(2);
+  });
+});
+
 describe("a model that cannot stop inspecting its finished work", () => {
   it("is told after twelve calls that change nothing, and loses its tools after twenty-four", async () => {
     // js-async on the benchmark: the fix was in by the thirteenth call, then the model ran the

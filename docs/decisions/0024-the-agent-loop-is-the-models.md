@@ -67,6 +67,13 @@ around it rather than in front of it:
   failed import breaks every test at once). node's `describe()` rows are left out: they only
   repeat their tests. When a test run's output is longer than the model is shown, the result also
   lists the failing tests COMU read from all of it.
+- **Output is held to the formats the request gives.** A request that writes an output line in
+  backticks with placeholders (`would delete <path>`, `<N> files would be deleted`) gives a format.
+  An output line that starts or ends with the format's fixed words, two or more, but does not fit
+  it is named in the command's result, each line at most twice. Command lines (`node bin/x.js <dir>`)
+  and fragments with less fixed text are not formats. `js-cli-flag` printed
+  `would delete would delete old.txt` in four of eleven rounds; in round 11 the model saw it four
+  times and reported the flag as working.
 - **Results are text**: numbered lines from `read_file`, `path:line: text` matches, a command's
   exit code and the end of its output, an edit's changed lines. `edit_file` accepts `oldText`
   pasted with the line numbers still on.

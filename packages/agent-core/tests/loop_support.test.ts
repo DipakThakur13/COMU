@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -421,5 +421,29 @@ describe("the runs of a test command in a task", () => {
     expect(note).toContain("This test has failed in each of your last 5 runs of `node --test`, with the code changed between them, and never passed:\n- does not change recency");
     expect(note).toMatch(/check it against the request by hand/);
     expect(note).toMatch(/fix the test, not the code\. If the test is right, follow the path it takes/);
+  });
+});
+
+describe("output in a format the request gives", () => {
+  const request =
+    "Add a `--dry-run` option to the cleanup CLI (`node bin/cleanup.js <dir> --days N`). With it, it prints `would delete <path>` for each file (same as the normal `deleted <path>` lines), then a final line `<N> files would be deleted`.";
+
+  it("reads the formats with two fixed words or more, and not command lines", () => {
+    expect(lineFormats(request).map(f => [f.text, f.prefix, f.suffix])).toEqual([
+      ["would delete <path>", "would delete", undefined],
+      ["<N> files would be deleted", undefined, "files would be deleted"]
+    ]);
+    expect(lineFormats("Show the price as ` (-<discountPercent>%)` after the name.")).toEqual([]);
+  });
+
+  it("names lines that start or end like a format and do not fit it", () => {
+    const out = "would delete would delete old.txt\nwould delete a.log\n2 files would be deleted\nTotal: 2 files would be deleted\ndeleted x";
+    expect(formatMismatches(lineFormats(request), out)).toEqual([
+      { format: "would delete <path>", line: "would delete would delete old.txt" },
+      { format: "<N> files would be deleted", line: "Total: 2 files would be deleted" }
+    ]);
+    expect(formatMismatchNote(formatMismatches(lineFormats(request), "would delete would delete old.txt"))).toContain(
+      "- `would delete would delete old.txt` does not fit `would delete <path>`"
+    );
   });
 });

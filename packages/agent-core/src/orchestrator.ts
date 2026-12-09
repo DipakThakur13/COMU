@@ -44,6 +44,9 @@ import {
   regressionNote,
   stuckTestsNote,
   TestRunHistory,
+  lineFormats,
+  formatMismatches,
+  formatMismatchNote,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -491,6 +494,9 @@ export class AgentOrchestrator {
     const testRuns = new TestRunHistory();
     let regressionNotes = 0;
     let stuckNotes = 0;
+    // The output line formats the request gives, and how often each misfit line has been named.
+    const formats = lineFormats(ctx.userPrompt);
+    const formatNoted = new Map<string, number>();
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
     let changeMark = "";
@@ -1267,6 +1273,12 @@ export class AgentOrchestrator {
                   notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
                 }
                 if (notes.length > 0) toolResultStr = `${toolResultStr}\n\n${notes.join("\n\n")}`;
+              }
+              // Lines printed in a format the request gives, but not exactly: each said at most twice.
+              if (formats.length > 0) {
+                const fresh = formatMismatches(formats, output).filter(m => (formatNoted.get(m.line) ?? 0) < 2);
+                for (const m of fresh) formatNoted.set(m.line, (formatNoted.get(m.line) ?? 0) + 1);
+                if (fresh.length > 0) toolResultStr = `${toolResultStr}\n\n${formatMismatchNote(fresh)}`;
               }
             }
           }

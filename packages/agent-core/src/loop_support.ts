@@ -702,3 +702,62 @@ export function stuckTestsNote(command: string, stuck: readonly string[], runs: 
   const names = stuck.slice(0, 8).map(n => `- ${n}`).join("\n") + (stuck.length > 8 ? `\n- and ${stuck.length - 8} more` : "");
   return `${stuck.length === 1 ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:\n${names}\nBefore you change the code for ${stuck.length === 1 ? "it" : "them"} again, check ${stuck.length === 1 ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
 }
+
+/** A line the request says output should look like: `would delete <path>`, `<N> files deleted`. */
+export interface LineFormat {
+  /** As the request writes it. */
+  text: string;
+  /** The whole line; each placeholder is one run of non-space characters. */
+  pattern: RegExp;
+  /** The fixed start or end, of two words or more, that marks a line as meant to be in this format. */
+  prefix?: string;
+  suffix?: string;
+}
+
+const PLACEHOLDER = /<[A-Za-z_][\w -]*>/g;
+/** Command lines (`node bin/x.js <dir>`) are how to run something, not what it prints. */
+const COMMAND_START = /^(\$ |node |python3? |npm |npx |pnpm |yarn |deno |bun |go |cargo |java |ruby |\.\/)/;
+
+/** The output line formats a request gives in backticks, with <placeholders> in them. */
+export function lineFormats(request: string): LineFormat[] {
+  const formats: LineFormat[] = [];
+  for (const m of request.matchAll(/`([^`\n]+)`/g)) {
+    const text = m[1].trim();
+    if (!new RegExp(PLACEHOLDER.source).test(text) || COMMAND_START.test(text) || / --?[a-z]/i.test(text)) continue;
+    const parts = text.split(PLACEHOLDER);
+    const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+    const prefix = words(parts[0]) >= 2 ? parts[0].trimEnd() : undefined;
+    const suffix = words(parts[parts.length - 1]) >= 2 ? parts[parts.length - 1].trimStart() : undefined;
+    if (!prefix && !suffix) continue;
+    const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`^${parts.map(escape).join("\\S+")}$`);
+    if (!formats.some(f => f.text === text)) formats.push({ text, pattern, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}) });
+  }
+  return formats;
+}
+
+/** Output lines that start or end like one of the formats and do not fit it. */
+export function formatMismatches(formats: readonly LineFormat[], output: string): Array<{ format: string; line: string }> {
+  const found: Array<{ format: string; line: string }> = [];
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    for (const f of formats) {
+      const meant = (f.prefix && line.startsWith(f.prefix)) || (f.suffix && line.endsWith(f.suffix));
+      if (meant && !f.pattern.test(line) && !formats.some(other => other.pattern.test(line))) {
+        if (!found.some(x => x.line === line)) found.push({ format: f.text, line });
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Said when a command prints lines in a format the request gives, but not exactly. In round 11,
+ * `js-cli-flag` printed `would delete would delete old.txt` four times while testing its own
+ * change and reported it as working: the request says `would delete <path>`.
+ */
+export function formatMismatchNote(mismatches: ReadonlyArray<{ format: string; line: string }>): string {
+  const listed = mismatches.slice(0, 4).map(m => `- \`${m.line}\` does not fit \`${m.format}\``).join("\n");
+  return `COMU compared this output with the line formats the request gives. These lines start or end like one of them but do not fit it:\n${listed}\nFind where each such line is built and make it exactly what the request says.`;
+}
