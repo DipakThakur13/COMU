@@ -28832,7 +28832,7 @@ var require_process_manager = __commonJS({
           let stdoutData = Buffer.alloc(0);
           let stderrData = Buffer.alloc(0);
           const startTime = Date.now();
-          let env = env_sanitizer_1.EnvSanitizer.sanitize(process.env);
+          let env = { PYTHONDONTWRITEBYTECODE: "1", ...env_sanitizer_1.EnvSanitizer.sanitize(process.env) };
           let target = (0, executable_resolver_1.buildSpawnTarget)(plan.executable, plan.args, env);
           const confined = sandbox && (sandbox.kind === "bubblewrap" || sandbox.kind === "seatbelt") ? sandbox : void 0;
           if (confined) {
@@ -35521,7 +35521,7 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     }
     var MAX_REVIEW_DIFF = 16e3;
     var MAX_REVIEW_REQUEST = 4e3;
-    function reviewMessage(request, diffs) {
+    function reviewMessage(request, diffs, findings = []) {
       const ask = request.length > MAX_REVIEW_REQUEST ? `${request.slice(0, MAX_REVIEW_REQUEST)}\u2026` : request;
       let shown = "";
       const cut = [];
@@ -35547,6 +35547,9 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
         "```"
       ];
       if (cut.length > 0) lines.push("", `Not shown, to keep this short; read them yourself: ${cut.join(", ")}.`);
+      if (findings.length > 0) {
+        lines.push("", "COMU checked the change against the request and found:", ...findings.map((f) => `- ${f}`), "Fix these first.");
+      }
       lines.push(
         "",
         "Check, one at a time:",
@@ -35591,6 +35594,91 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
     }
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
+    function interfaceFindings(request, files) {
+      if (/\bdefault\s+export|\bexport\s+default\b|\bexports?\s+(it\s+)?as\s+(the\s+)?default\b/i.test(request)) return [];
+      const findings = [];
+      for (const { path: path5, content } of files) {
+        if (!/\.(m|c)?(j|t)sx?$/.test(path5)) continue;
+        const names = /* @__PURE__ */ new Set();
+        for (const m of content.matchAll(/export\s+default\s+(?:abstract\s+)?(?:class|(?:async\s+)?function\*?)\s+([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
+        for (const m of content.matchAll(/export\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*$/gm)) names.add(m[1]);
+        for (const name of names) {
+          if (!new RegExp(`(^|[^\\w$])${name.replace(/\$/g, "\\$")}([^\\w$]|$)`).test(request)) continue;
+          const escaped = name.replace(/\$/g, "\\$");
+          const named = new RegExp(`export\\s+(?:declare\\s+)?(?:abstract\\s+)?(?:class|(?:async\\s+)?function\\*?|const|let|var)\\s+${escaped}(?![\\w$])`).test(content) || new RegExp(`export\\s*\\{[^}]*(?:^|[\\s,])${escaped}(?:\\s*[,}]|\\s+as\\s+${escaped}\\b)`).test(content);
+          if (named) continue;
+          findings.push(
+            `${path5} exports \`${name}\` only as its default, but the request names \`${name}\`, so other code will import it by name: \`import { ${name} } from "./${path5.replace(/^\.\//, "")}"\`, which gets undefined from a default export. Export it by name (\`export class ${name}\` / \`export function ${name}\`); keep \`export default ${name}\` as well if you like, and import it by name in your own tests.`
+          );
+        }
+        findings.push(...optionsFindings(request, path5, content));
+      }
+      return findings;
+    }
+    function optionsFindings(request, path5, content) {
+      const keys = /* @__PURE__ */ new Set();
+      for (const span of request.match(/`[^`]*`/g) ?? []) {
+        for (const m of span.matchAll(/\{\s*([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*\}/g)) {
+          for (const key of m[1].split(",")) keys.add(key.trim());
+        }
+      }
+      if (keys.size === 0) return [];
+      const mentioned = (name) => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, "\\$")}([^\\w$]|$)`).test(request);
+      const constructed = new Set(Array.from(request.matchAll(/new\s+([A-Za-z_$][\w$]*)\s*\(/g), (m) => m[1]));
+      const findings = [];
+      const seen = /* @__PURE__ */ new Set();
+      const heads = /(?:function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*)?\(|^[ \t]*(?:static\s+|async\s+)*([A-Za-z_$][\w$]*)\s*\()/gm;
+      for (const m of content.matchAll(heads)) {
+        const name = m[1] ?? m[2] ?? m[3];
+        if (!name || ["if", "for", "while", "switch", "catch", "return"].includes(name)) continue;
+        const owner = name === "constructor" ? classAround(content, m.index ?? 0) : void 0;
+        if (name === "constructor" ? !(owner && constructed.has(owner)) : !mentioned(name)) continue;
+        const params = paramsAt(content, (m.index ?? 0) + m[0].length);
+        if (params === void 0) continue;
+        for (const param of splitTopLevel(params)) {
+          const bare = /^\s*(?:\.\.\.)?([A-Za-z_$][\w$]*)\s*\??\s*(?::[^=]*)?(?:=.*)?$/s.exec(param);
+          if (!bare || !keys.has(bare[1])) continue;
+          const shown = name === "constructor" ? `new ${owner}(\u2026)` : `${name}(\u2026)`;
+          const key = `${path5}:${shown}:${bare[1]}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          findings.push(
+            `${path5}: ${shown} takes \`${bare[1]}\` as a plain parameter, but the request writes it inside an options object (\`{ ${bare[1]} }\`), so callers pass an object: \`${name === "constructor" ? `new ${owner}` : name}(\u2026, { ${bare[1]}: \u2026 })\`, and \`${bare[1]}\` would be that whole object. Take the object and read the key from it (e.g. \`{ ${bare[1]} } = {}\` in the parameter list), and call it that way in your tests.`
+          );
+        }
+      }
+      return findings;
+    }
+    function paramsAt(content, from) {
+      let depth = 1;
+      for (let i = from; i < content.length && i < from + 2e3; i++) {
+        const c = content[i];
+        if (c === "(") depth++;
+        else if (c === ")" && --depth === 0) return content.slice(from, i);
+      }
+      return void 0;
+    }
+    function splitTopLevel(list) {
+      const out = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if ("([{".includes(c)) depth++;
+        else if (")]}".includes(c)) depth--;
+        else if (c === "," && depth === 0) {
+          out.push(list.slice(start, i));
+          start = i + 1;
+        }
+      }
+      if (list.slice(start).trim()) out.push(list.slice(start));
+      return out;
+    }
+    function classAround(content, index) {
+      const before = content.slice(0, index);
+      const all = Array.from(before.matchAll(/class\s+([A-Za-z_$][\w$]*)/g));
+      return all.length > 0 ? all[all.length - 1][1] : void 0;
+    }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
     function compareDiagnostics(before, after) {
@@ -36162,7 +36250,11 @@ ${memoryContext}` : ctx.userPrompt;
                 path: change.path,
                 diff: this.diffEngine.createUnifiedDiff(change.path, change.originalContent ?? "", change.newContent)
               }));
-              messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs) });
+              const files = Array.from(changeSet.changes.values()).filter((change) => typeof change.newContent === "string").map((change) => ({
+                path: (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
+                content: change.newContent
+              }));
+              messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs, interfaceFindings(ctx.userPrompt, files)) });
               if (stallWithdrawn) {
                 stallWithdrawn = false;
                 idleCalls = STALL_WITHDRAW_AT - 6;
