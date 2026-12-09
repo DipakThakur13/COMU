@@ -35911,6 +35911,15 @@ ${changed}
 Find which of these changes broke them and fix that, or put back what passed, before you change anything else. Do not rewrite the whole file: that loses what already works.`;
     }
     var STUCK_TEST_RUNS = 4;
+    function passedCount(o) {
+      if (o.passed.length > 0) return o.passed.length;
+      return o.total !== void 0 ? Math.max(0, o.total - o.failed.length) : 0;
+    }
+    function atLeastAsGood(a, b) {
+      const pa = passedCount(a);
+      const pb = passedCount(b);
+      return pa > pb || pa === pb && a.failed.length <= b.failed.length;
+    }
     var TestRunHistory = class {
       byCommand = /* @__PURE__ */ new Map();
       record(command, outcome, files) {
@@ -35931,9 +35940,7 @@ Find which of these changes broke them and fix that, or put back what passed, be
         }
         const stuck = outcome.passed.length === 0 ? [] : outcome.failed.filter((name) => (h.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h.everPassed.has(name));
         const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map((name) => h.failingRuns.get(name) ?? 0)) : 0;
-        const fewer = !best || outcome.failed.length < best.outcome.failed.length;
-        const asFew = best && outcome.failed.length === best.outcome.failed.length && outcome.passed.length >= best.outcome.passed.length;
-        if (fewer || asFew) h.best = { outcome, files };
+        if (!best || atLeastAsGood(outcome, best.outcome)) h.best = { outcome, files };
         h.lastFiles = files;
         return { regressed, ...regressed.length > 0 && best ? { bestFiles: best.files } : {}, stuck, stuckRuns };
       }
@@ -35944,6 +35951,44 @@ Find which of these changes broke them and fix that, or put back what passed, be
       return `${stuck.length === 1 ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:
 ${names}
 Before you change the code for ${stuck.length === 1 ? "it" : "them"} again, check ${stuck.length === 1 ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
+    }
+    var PLACEHOLDER = /<[A-Za-z_][\w -]*>/g;
+    var COMMAND_START = /^(\$ |node |python3? |npm |npx |pnpm |yarn |deno |bun |go |cargo |java |ruby |\.\/)/;
+    function lineFormats(request) {
+      const formats = [];
+      for (const m of request.matchAll(/`([^`\n]+)`/g)) {
+        const text = m[1].trim();
+        if (!new RegExp(PLACEHOLDER.source).test(text) || COMMAND_START.test(text) || / --?[a-z]/i.test(text)) continue;
+        const parts = text.split(PLACEHOLDER);
+        const words = (s) => s.trim().split(/\s+/).filter(Boolean).length;
+        const prefix = words(parts[0]) >= 2 ? parts[0].trimEnd() : void 0;
+        const suffix = words(parts[parts.length - 1]) >= 2 ? parts[parts.length - 1].trimStart() : void 0;
+        if (!prefix && !suffix) continue;
+        const escape2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const pattern = new RegExp(`^${parts.map(escape2).join("\\S+")}$`);
+        if (!formats.some((f) => f.text === text)) formats.push({ text, pattern, ...prefix ? { prefix } : {}, ...suffix ? { suffix } : {} });
+      }
+      return formats;
+    }
+    function formatMismatches(formats, output) {
+      const found = [];
+      for (const raw of output.split(/\r?\n/)) {
+        const line = raw.trimEnd();
+        for (const f of formats) {
+          const meant = f.prefix && line.startsWith(f.prefix) || f.suffix && line.endsWith(f.suffix);
+          if (meant && !f.pattern.test(line) && !formats.some((other) => other.pattern.test(line))) {
+            if (!found.some((x) => x.line === line)) found.push({ format: f.text, line });
+            break;
+          }
+        }
+      }
+      return found;
+    }
+    function formatMismatchNote(mismatches) {
+      const listed = mismatches.slice(0, 4).map((m) => `- \`${m.line}\` does not fit \`${m.format}\``).join("\n");
+      return `COMU compared this output with the line formats the request gives. These lines start or end like one of them but do not fit it:
+${listed}
+Find where each such line is built and make it exactly what the request says.`;
     }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
@@ -36293,6 +36338,8 @@ ${memoryContext}` : ctx.userPrompt;
         const testRuns = new TestRunHistory();
         let regressionNotes = 0;
         let stuckNotes = 0;
+        const formats = lineFormats(ctx.userPrompt);
+        const formatNoted = /* @__PURE__ */ new Map();
         let idleCalls = 0;
         let changeMark = "";
         let stallNoted = false;
@@ -36893,6 +36940,13 @@ ${outcome.failed.slice(0, 15).map((n) => `- ${n}`).join("\n")}${outcome.failed.l
                       if (notes.length > 0) toolResultStr = `${toolResultStr}
 
 ${notes.join("\n\n")}`;
+                    }
+                    if (formats.length > 0) {
+                      const fresh = formatMismatches(formats, output).filter((m) => (formatNoted.get(m.line) ?? 0) < 2);
+                      for (const m of fresh) formatNoted.set(m.line, (formatNoted.get(m.line) ?? 0) + 1);
+                      if (fresh.length > 0) toolResultStr = `${toolResultStr}
+
+${formatMismatchNote(fresh)}`;
                     }
                   }
                 }

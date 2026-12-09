@@ -81,6 +81,7 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round9-comu` | COMU | Findings about a file said when it is written, not only in the review | 10 / 13 | 3.4M |
 | `round9-reference` | reference | The bar a fourth time, straight after round 9 | 9 / 13 | 0.7M³ |
 | `round10-comu` | COMU | The review asks for proof that can fail, not pointing; a parameter no call passes; tests that passed and fail again named | **12 / 13** | 3.8M |
+| `round11-comu` | COMU | A test that has failed after every change and never passed is questioned | 11 / 13 | 3.2M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
@@ -88,7 +89,7 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 
 The reference loop scored 10, 7, 11 and 9 on the same tasks: provider throttling and the model's
 own variance move a single run by several tasks. Rounds 8 and 10 are the best runs by either agent, 12 of 13.
-Over each agent's three most recent runs COMU passed 34 of 39 (12, 10 and 12) and the reference 27
+Over each agent's three most recent runs COMU passed 33 of 39 (10, 12 and 11) and the reference 27
 of 39 (7, 11 and 9). Run back to back, COMU won rounds 3 (11 to 7) and 9 (10 to 9) and lost round 6
 (10 to 11); the reference won the baseline, 10 to 6. In round 9 COMU passed the Python tasks the reference
 dropped (`py-perf`, `py-rename`, `py-unicode`) and the reference passed the JavaScript tasks COMU
@@ -105,4 +106,8 @@ edit and rewrote the file until time ran out; COMU now names tests that passed b
 again, with the lines changed since. That note fired in round 10, but the model's own tests were
 wrong (one expected an eviction from a cache that was not yet full), so fixing the code for them
 broke the right ones; COMU now also names a test that has failed after every change and never
-passed, and asks for it to be checked against the request by hand. Each run's table is in `results/<label>/summary.md`.
+passed, and asks for it to be checked against the request by hand. In round 11 the model ignored
+both notes and swapped between two versions of the file until time ran out; its code then passed
+six of the seven hidden tests. The same round's `js-cli-flag` printed `would delete would delete
+old.txt` four times and reported the flag as working; COMU now names output lines that do not fit
+a format the request gives. Each run's table is in `results/<label>/summary.md`.

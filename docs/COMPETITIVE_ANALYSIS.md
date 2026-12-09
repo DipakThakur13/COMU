@@ -99,10 +99,10 @@ shell, read/write/edit tools, and nothing else. Both agents ran on the same smal
 Nemotron 3.5 Lightning 30B-A3B). OpenCode and Codex themselves could not be installed in the
 research environment, so the loop stands in for them.
 
-| | COMU 0.3.1 | COMU, rounds 8–10 | Reference loop, its last three runs |
+| | COMU 0.3.1 | COMU, rounds 9–11 | Reference loop, its last three runs |
 |---|---|---|---|
-| Tasks passed | 6 of 13 | **12**, 10, **12** (34 of 39) | 7, 11, 9 (27 of 39) |
-| Tokens per run | 3.1M | 3.5M–3.8M | 0.7M–1.7M |
+| Tasks passed | 6 of 13 | 10, **12**, 11 (33 of 39) | 7, 11, 9 (27 of 39) |
+| Tokens per run | 3.1M | 3.2M–3.8M | 0.7M–1.7M |
 
 What closed the gap was letting the model drive the loop (decision 0024), with COMU's checks around it:
 
