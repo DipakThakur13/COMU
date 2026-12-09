@@ -66,4 +66,19 @@ same OpenAI-compatible endpoint) once they are installed into `evals/.agents/`.
 Same model for every agent: NVIDIA Nemotron 3.5 Lightning 30B-A3B. One run per task, so a single
 task can flip between runs; compare totals, and use `--repeat` before reading much into one task.
 
-See `results/*/summary.md` for each run, and the summary table in the repository's top-level README.
+| Run | Agent | What it measured | Passed | Tokens |
+| --- | --- | --- | --- | --- |
+| `baseline-reference` | reference | The bar: a minimal OpenCode/Codex-style loop | 10 / 13 | 2.8M |
+| `baseline-comu` | COMU | COMU as 0.3.1 shipped it | 6 / 13 | 3.1M |
+| `round1-comu` | COMU | The loop the model drives: a shell, text results, checks handed back (decision 0024) | 7 / 13 | 7.3M |
+| `round3-comu` | COMU | The model reviews its own diff before handing over (0025); exact names; longer rate-limit waits | 11 / 13 | 5.3M |
+| `round3-reference` | reference | The bar again, under the same provider conditions as round 3 | 7 / 13 | 1.5M¹ |
+| `round5-comu` | COMU | A task's `/tmp` kept across its commands; repeated results not resent | 11 / 13 | 3.0M |
+
+¹ Two tasks hit the 15-minute limit and record no tokens.
+
+The reference loop scored 10 and then 7 on the same tasks, a day apart: provider throttling and the
+model's own variance move a single run by several tasks. COMU's last two runs both passed 11, and
+between them every task but one passed at least once. That one, `js-slugify`, no agent has passed in
+any run: each time the model wrote `slugify(title, maxLength)` for a request that gives the argument
+as `{ maxLength }`, or cut at the wrong place. Each run's table is in `results/<label>/summary.md`.
