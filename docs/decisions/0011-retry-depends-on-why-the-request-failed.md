@@ -54,7 +54,7 @@ invalid request and cancellation are no; an aborted request is no. Everything el
 
 | Error | Attempts | Why |
 |---|---|---|
-| `ProviderTimeoutError` | 1 | It already failed to finish in a full window |
+| `ProviderTimeoutError` | 2 | The provider sent nothing for a whole window (see below) |
 | `ProviderUnavailableError` (502, 503, 504) | 2 | Often transient, but correlated with request size |
 | `ProviderRateLimitError` (429) | up to 10, within 150s of waiting | The provider is asking for time, not refusing |
 | anything else retryable | `maxAttempts` | No reason to treat it specially |
@@ -64,6 +64,13 @@ the edge, rather than by matching status codes in the retry loop.
 
 A timeout is emitted as `model_request.timed_out` and everything else as `model_request.failed`,
 which keeps the distinction visible to anything watching the stream.
+
+*Changed after the coding benchmark.* The window used to run from the start of the request, and a
+timeout got one attempt: a request that had not finished in one window would not finish in the
+next. The window now measures silence. Every streamed delta starts it again, so a thinking model
+streaming for three minutes is not cut off, and a timeout means the provider sent nothing at all
+for two minutes, usually a busy shared endpoint holding the request in a queue. That is worth one
+more attempt, and with tasks now given thirty minutes, two windows fit.
 
 A rate limit backs off differently from the rest: it waits as long as the provider's `Retry-After`
 asks, or else 2s doubling to 30s, and stops when the waiting would pass 150s. The count only caps the
@@ -96,8 +103,8 @@ would have left that intact.
 
 ## Consequences
 
-- A task hitting the model request timeout now fails roughly three times sooner. That is the
-  intent; anything that genuinely needs longer raises `modelRequestTimeoutMs` for its own task.
+- A task hitting the model request timeout fails after two silent windows rather than three
+  full ones. Anything that genuinely needs longer raises `modelRequestTimeoutMs` for its own task.
 - A provider that reports an overload as something other than 502, 503 or 504 gets the generic count
   until it is mapped. Its gateway rate reads zero, which is why the benchmark counts the four causes
   separately rather than trusting a single total.

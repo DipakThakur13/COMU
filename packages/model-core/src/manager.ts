@@ -119,11 +119,11 @@ export class ModelRequestManager {
    *
    * A blanket retry count spends the same budget on every failure, and two of them do not earn it.
    *
-   * A timeout gets one attempt. Retrying spends another full timeout window on a request that has
-   * already shown it will not finish in one, so a slow model cost three windows before the task
-   * failed and the news arrived three times later than the information did. If the budget is too
-   * small the answer is a bigger budget, which is a per-task setting now, not another attempt at
-   * the same wall.
+   * A timeout gets two attempts. It used to get one, when the window ran from the start of the
+   * request: a request that had not finished in one window would not finish in the next, and three
+   * windows did not fit a five-minute task. The window now measures silence (see execute), so a
+   * timeout means the provider went quiet, usually a busy shared endpoint holding the request in a
+   * queue, which a second attempt often gets past; and a task has thirty minutes.
    *
    * A gateway error gets two. 502, 503 and 504 are the provider's front door giving up rather than
    * the model refusing, so one retry is worth having; but they correlate with large requests, so a
@@ -131,7 +131,7 @@ export class ModelRequestManager {
    * waiting. The rate is worth watching on its own: it should fall once prompts get smaller.
    */
   private maxAttemptsFor(error: unknown): number {
-    if (error instanceof ProviderTimeoutError) return 1;
+    if (error instanceof ProviderTimeoutError) return Math.min(2, this.config.maxAttempts);
     // A rate limit is the provider saying "not yet", not "no": it earns patience (decision 0011).
     if (error instanceof ProviderRateLimitError) return Math.max(this.config.maxAttempts, RATE_LIMIT_ATTEMPTS);
     if (error instanceof ProviderUnavailableError) return Math.min(2, this.config.maxAttempts);
@@ -211,6 +211,24 @@ export class ModelRequestManager {
         parentSignal.addEventListener("abort", onParentAbort);
       }
 
+      /*
+       * The timeout measures silence, not length: every streamed delta starts it again. A model that
+       * thinks for three minutes while streaming is working; one that has sent nothing for the whole
+       * window is stuck, or still queued at a busy provider. Measured from the start, a long healthy
+       * answer was cut off exactly like a dead connection.
+       */
+      let failTimeout: (error: Error) => void = () => {};
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        failTimeout = reject;
+      });
+      const armTimeout = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          controller.abort();
+          failTimeout(new ProviderTimeoutError(`Provider request timed out after ${this.config.modelRequestTimeoutMs}ms with nothing received`));
+        }, this.config.modelRequestTimeoutMs);
+      };
+
       const context: ModelRequestContext = {
         requestId,
         taskId,
@@ -220,16 +238,14 @@ export class ModelRequestManager {
         attempt,
         maxAttempts: this.config.maxAttempts,
         startedAt: attemptStartTime,
-        onDelta: emitDelta
+        onDelta: delta => {
+          armTimeout();
+          emitDelta(delta);
+        }
       };
 
       try {
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            controller.abort();
-            reject(new ProviderTimeoutError(`Provider request timed out after ${this.config.modelRequestTimeoutMs}ms`));
-          }, this.config.modelRequestTimeoutMs);
-        });
+        armTimeout();
 
         const generatePromise = this.provider.generate(request, context);
         const response = await Promise.race([generatePromise, timeoutPromise]);

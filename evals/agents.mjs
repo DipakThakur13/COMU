@@ -17,7 +17,7 @@ const PLACEHOLDER_KEY = "proxy-injected";
  */
 function errorOf(error) {
   if (!error) return {};
-  return { error: String(error).slice(0, 300), providerError: /\b(408|429|5\d\d)\b|PROVIDER_ERROR|Too Many Requests|model error 0\b/.test(String(error)) };
+  return { error: String(error).slice(0, 300), providerError: /\b(408|429|5\d\d)\b|PROVIDER_ERROR|Too Many Requests|timed out|model error 0\b/i.test(String(error)) };
 }
 
 function jsonLines(text) {

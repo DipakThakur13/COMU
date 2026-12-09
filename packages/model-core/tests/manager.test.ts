@@ -134,13 +134,11 @@ describe("ModelRequestManager", () => {
     expect(timedOutEvents.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("does not retry a timeout, even when attempts remain", async () => {
+  it("retries a timeout once, and then stops", async () => {
     /*
-     * Retrying spends another full timeout window on a request that has already shown it will not
-     * finish in one. With three attempts a slow model cost three windows before the task failed,
-     * and the news arrived three times later than the information did. If the budget is too small
-     * the answer is a bigger budget, which is a per-task setting, not another attempt at the same
-     * wall.
+     * The window measures silence, so a timeout means the provider sent nothing for the whole of it:
+     * a busy shared endpoint holding the request in a queue, which a second attempt often gets past.
+     * Not a third: two silent windows is the provider's answer.
      */
     let calls = 0;
     const provider = createMockProvider(async () => {
@@ -157,7 +155,22 @@ describe("ModelRequestManager", () => {
     });
 
     await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow(ProviderTimeoutError);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
+  });
+
+  it("does not time out a reply that keeps streaming, however long it takes", async () => {
+    // A thinking model can stream for minutes. Each delta starts the window again; only silence
+    // for the whole window is a timeout.
+    const provider = createMockProvider(async (_req: ModelRequest, ctx?: ModelRequestContext) => {
+      for (let i = 0; i < 6; i++) {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        ctx?.onDelta?.({ kind: "text", text: `part ${i} ` });
+      }
+      return { text: "done", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } };
+    });
+    const manager = new ModelRequestManager(provider, onEvent, { modelRequestTimeoutMs: 60, maxAttempts: 1 });
+    const res = await manager.execute("task-1", "run-1", DEFAULT_REQUEST);
+    expect(res.text).toBe("done");
   });
 
   it("retries a gateway error once and then stops", async () => {
