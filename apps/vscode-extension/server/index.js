@@ -30052,6 +30052,7 @@ var require_validation_tools = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.RunTypecheckTool = exports2.RunLinterTool = exports2.RunBuildTool = exports2.RunTestsTool = void 0;
+    exports2.foundNoTests = foundNoTests;
     var tool_core_1 = require_dist3();
     var terminal_1 = require_dist9();
     var command_resolver_1 = require_command_resolver();
@@ -30117,6 +30118,19 @@ var require_validation_tools = __commonJS({
           status = "TIMEOUT";
         else if (sanitized.exitCode !== 0)
           status = "FAIL";
+        if (status === "FAIL" && this.target === "test" && foundNoTests(sanitized.exitCode, `${sanitized.stdout}
+${sanitized.stderr}`)) {
+          return {
+            validatorId: this.name,
+            name: this.target,
+            status: "UNAVAILABLE",
+            exitCode: sanitized.exitCode,
+            stdout: sanitized.stdout,
+            stderr: "The test command ran but found no tests in this project.",
+            durationMs: sanitized.durationMs,
+            outputTruncated: false
+          };
+        }
         return {
           validatorId: this.name,
           name: this.target,
@@ -30141,6 +30155,13 @@ var require_validation_tools = __commonJS({
         };
       }
     };
+    function foundNoTests(exitCode, output) {
+      if (/^\s*#\s*fail\s+[1-9]/m.test(output) || /\b[1-9]\d*\s+(failed|errors?)\b/i.test(output))
+        return false;
+      if (exitCode === 5 && /\bno tests ran\b|\bcollected 0 items\b/i.test(output))
+        return true;
+      return /\bNO TESTS RAN\b|^Ran 0 tests\b|\bNo tests found\b|\bNo test files found\b|^\s*#\s*tests\s+0\s*$/m.test(output);
+    }
     var RunTestsTool2 = class extends BaseValidationTool {
       constructor() {
         super("run_tests", "Run the project's test suite and return structured validation results.", "test");
@@ -32657,7 +32678,7 @@ var require_dist16 = __commonJS({
                 validatorId: rule.validatorId,
                 startTime: checkStart,
                 completionTime: (/* @__PURE__ */ new Date()).toISOString(),
-                details: `Could not run: no ${rule.name.toLowerCase()} command is configured for this project.`
+                details: typeof result2.stderr === "string" && result2.stderr.trim() ? `Could not run: ${result2.stderr.trim()}` : `Could not run: no ${rule.name.toLowerCase()} command is configured for this project.`
               });
               continue;
             }
@@ -33433,7 +33454,7 @@ var require_dist19 = __commonJS({
             "- First find your way: locate the relevant code and its tests, and read them, before you change anything. Never edit a file you have not read in this task.",
             "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
             '- Use the names, file paths, signatures and exports exactly as the request states them ("export a class X" means a named export X; an argument written `{ maxLength }` is an options object, called f(x, { maxLength: 10 }), not a bare number); other code and tests will rely on them as written. Write your own tests against that same interface.',
-            canRun ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it." : "- Then re-read what you changed and make sure it does what was asked.",
+            canRun ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it. Work out each expected value from the request by hand, not from what your code returns: a test written to agree with the code cannot find a bug in it." : "- Then re-read what you changed and make sure it does what was asked.",
             "- Keep what already works working: when you change existing code, check that its existing behaviour is unchanged unless the task asks to change it" + (canRun ? ", by running it if nothing tests it." : "."),
             "- Before you finish, go through the task's requirements one by one, including every example and edge case it names, and make sure your change meets each" + (canRun ? "; test the ones you can." : "."),
             "- After a change that reaches across files (a rename, a changed signature, a moved module), search the whole workspace for the old form, in code, tests and docs, and handle every hit you find.",
@@ -35553,16 +35574,28 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       lines.push(
         "",
         "Check, one at a time:",
-        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? For each one, name the code that makes it hold, in your diff or in code you left as it was (follow the calls you rely on into the functions they reach): if you cannot point to it, it is not met. Are the names, file paths, function signatures, argument shapes and exports exactly as the request gives them ("exports a class X" is a named export X; an argument written `{ maxLength }` is an options object), since other code will use them as written? Call your code the way the request describes it, and check it works called that way.',
+        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? For each one, name the code that makes it hold, in your diff or in code you left as it was (follow the calls you rely on into the functions they reach): if you cannot point to it, it is not met. Are the names, file paths, function signatures, argument shapes and exports exactly as the request gives them ("exports a class X" is a named export X; an argument written `{ maxLength }` is an options object), since other code will use them as written? Call your code the way the request describes it, and check it works called that way. For each test you added, check its expected value against the request\'s own words, not against what the code returns: a test that agrees with a bug hides it.',
         "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
         "3. Leftovers: debugging output, scratch files and folders your commands created (git status lists them), commented-out code, the old form still used somewhere after a rename or a changed signature.",
         "4. Anything a command showed you that you did not expect (a file that was gone, a count of 0, output in another order): find out why before you call the work done; it is often the bug.",
-        ...asksForSameResults(request) ? [
-          '5. The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, "1"). Every result must be identical, order included. Then delete the scratch copy.'
-        ] : [],
+        ...extraChecks(request).map((check, i) => `${5 + i}. ${check}`),
         "Run what you can to confirm it (the tests, the program on the request's own examples). If you find a problem, fix it now and check again. When everything holds, reply with your final report (what you changed, where, how you checked it) and no tool calls."
       );
       return lines.join("\n");
+    }
+    function extraChecks(request) {
+      const checks = [];
+      if (asksForSameResults(request)) {
+        checks.push(
+          'The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, "1"). Every result must be identical, order included. Then delete the scratch copy.'
+        );
+      }
+      if (asksForSpeed(request)) {
+        checks.push(
+          "The request asks for speed. Time it rather than reason about it: build input at the size the request names (100,000 items if it names none), with many repeated values, time the new code on it, then on twice that size. Linear code takes about twice as long; four times as long means something in it is still quadratic. Look inside every loop for a lookup that scans a list (`x in a_list`, `.index(`, `.includes(`, `indexOf`, a slice, an inner loop over what you are building) and keep a set or dict beside the list for it."
+        );
+      }
+      return checks;
     }
     var STALL_NOTE_AT = 12;
     var STALL_WITHDRAW_AT = 24;
@@ -35599,6 +35632,84 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     function asksForSameResults(request) {
       return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without)\b/i.test(request);
+    }
+    function asksForSpeed(request) {
+      return /\b(too slow|slow on|faster|speed (it |this |them )?up|speed-?up|linear time|quadratic|performance|optimi[sz]e)\b|\bO\(n( log n)?\)|(?<!fail[ -])\bfast\b/i.test(request);
+    }
+    function speedFindings(request, files) {
+      if (!asksForSpeed(request)) return [];
+      const findings = [];
+      for (const { path: path5, content } of files) {
+        const python = /\.py$/.test(path5);
+        const script = /\.(m|c)?(j|t)sx?$/.test(path5);
+        if (!python && !script) continue;
+        const lines = content.split("\n");
+        const lists = /* @__PURE__ */ new Set();
+        for (const line of lines) {
+          const m = python ? /^\s*([A-Za-z_]\w*)\s*(?::[^=]*)?=\s*(?:\[\s*\]|list\(\s*\))\s*(#.*)?$/.exec(line) : /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*\[\s*\]\s*;?\s*(\/\/.*)?$/.exec(line);
+          if (m) lists.add(m[1]);
+        }
+        if (lists.size === 0) continue;
+        const reported = /* @__PURE__ */ new Set();
+        lines.forEach((line, i) => {
+          for (const name of lists) {
+            if (reported.has(name)) continue;
+            const escaped = name.replace(/\$/g, "\\$");
+            let hit = false;
+            if (python) {
+              for (const m of line.matchAll(new RegExp(`\\bin\\s+${escaped}(?![\\w.\\[(])`, "g"))) {
+                const iterating = /\bfor\s+([\w\s,()]*)$/.exec(line.slice(0, m.index ?? 0));
+                if (iterating && !/\bin\b/.test(iterating[1])) continue;
+                hit = true;
+              }
+              hit ||= new RegExp(`(^|[^\\w.])${escaped}\\.(index|count|remove)\\(`).test(line);
+            } else {
+              hit = new RegExp(`(^|[^\\w$.])${escaped}\\.(includes|indexOf|lastIndexOf|find|findIndex|some)\\(`).test(line);
+            }
+            if (!hit || !insideLoop(lines, i, python)) continue;
+            reported.add(name);
+            const set = python ? "a set (or dict)" : "a Set (or Map)";
+            findings.push(
+              `${path5}:${i + 1}: \`${line.trim()}\` looks a value up in the list \`${name}\` inside a loop. Each lookup scans the whole list, so the loop is quadratic. Keep ${set} beside the list for the lookups, and the list only for order.`
+            );
+          }
+        });
+      }
+      return findings;
+    }
+    function insideLoop(lines, at, python) {
+      const indent = (s) => /^[ \t]*/.exec(s)[0].replace(/\t/g, "    ").length;
+      const loopOnLine = python ? /\bfor\b.*\bin\b/ : /(^|[^\w$])(for|while)\s*\(|\.(forEach|map|filter|reduce|flatMap)\s*\(/;
+      if (loopOnLine.test(lines[at]) && !(python && /^\s*for\b/.test(lines[at]))) return true;
+      let level = indent(lines[at]);
+      for (let i = at - 1; i >= 0 && level > 0; i--) {
+        const line = lines[i];
+        if (!line.trim() || indent(line) >= level) continue;
+        level = indent(line);
+        const head = line.trim();
+        if (python ? /^(async\s+)?(for|while)\b/.test(head) : /^(for|while|do)\b|\.(forEach|map|filter|reduce|flatMap)\s*\(/.test(head)) return true;
+        if (python ? /^(async\s+)?(def|class)\b/.test(head) : /\bfunction\b|=>\s*\{?\s*$|^(async\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{\s*$|^class\b/.test(head)) return false;
+      }
+      return false;
+    }
+    function renamedNames(request) {
+      const names = /* @__PURE__ */ new Set();
+      const ident = "`?([A-Za-z_$][\\w$.]*)`?";
+      const re = new RegExp(`\\brename\\s+(?:(?:the|a|an|this)\\s+)?(?:(?:function|method|class|variable|constant|module|field|property|parameter|type|interface|component|hook|attribute|column|table|key|option|flag|command)\\s+)?${ident}\\s+(?:to|as|into)\\s+${ident}`, "gi");
+      for (const m of request.matchAll(re)) {
+        const [old, next] = [m[1].replace(/\.$/, ""), m[2].replace(/\.$/, "")];
+        if (old.length < 3 || old === next || /^(it|this|that|them|the|a|an)$/i.test(old)) continue;
+        names.add(old);
+      }
+      return [...names];
+    }
+    function renameLeftoverFinding(old, hits, more) {
+      if (hits.length === 0) return void 0;
+      const shown = hits.slice(0, 12).map((h) => `${h.path}:${h.line}: ${h.preview.trim().slice(0, 120)}`);
+      const rest = hits.length > 12 || more ? ` (and more; search for it yourself)` : "";
+      return `The request renames \`${old}\`, and it is still written in the workspace${rest}:
+  ${shown.join("\n  ")}
+Rename each of these too, including names that only contain it (a test called test_${old}, a ${old}_helper), unless one is plainly about something else; say in your report which you left and why.`;
     }
     function interfaceFindings(request, files) {
       if (/\bdefault\s+export|\bexport\s+default\b|\bexports?\s+(it\s+)?as\s+(the\s+)?default\b/i.test(request)) return [];
@@ -36260,7 +36371,11 @@ ${memoryContext}` : ctx.userPrompt;
                 path: (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
                 content: change.newContent
               }));
-              messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs, interfaceFindings(ctx.userPrompt, files)) });
+              const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
+              messages.push({
+                role: "user",
+                content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers])
+              });
               if (stallWithdrawn) {
                 stallWithdrawn = false;
                 idleCalls = STALL_WITHDRAW_AT - 6;
@@ -36699,6 +36814,24 @@ ${stallNote(idleCalls)}`;
           ...scope && scope.length > 0 ? { scope } : {},
           ...orientation ? { orientation } : {}
         });
+      }
+      /**
+       * Where the names a request renames are still written, searched once before the review. Round
+       * 7's py-rename left `def test_calc_total` in the tests after renaming calc_total everywhere
+       * else; the review asked about leftovers, and the model did not search.
+       */
+      async renameLeftovers(request, toolCtx) {
+        const findings = [];
+        for (const old of renamedNames(request)) {
+          try {
+            const res = await this.executor.execute("search_text", { query: old, caseSensitive: true }, toolCtx);
+            const hits = Array.isArray(res?.matches) ? res.matches : [];
+            const finding = renameLeftoverFinding(old, hits, res?.truncated === true);
+            if (finding) findings.push(finding);
+          } catch {
+          }
+        }
+        return findings;
       }
       async evaluateCompletionGate(ctx, plan, changeSet, currentVerification, startTime, steps, toolCtx, finalText, verification, diagnosis) {
         this.transition(ctx, "VERIFYING", "Evaluating completion gate and workspace integrity");
@@ -37890,8 +38023,14 @@ var require_dist21 = __commonJS({
           coding: true
         },
         performanceTier: "fast",
+        // 0.6, the vendor's setting for tool calling on this family (1.0 is for single-answer
+        // reasoning). At 1.0 on the benchmark, replies of 7,000 to 14,600 tokens took up to three and a
+        // half minutes and js-lru ran out of time; B0 recorded repetition collapse at 1.0 too. Thinking
+        // stays on: with it off the model answers a multi-step question in a third of a second, wrongly.
+        // The reasoning budget does not cut thinking short on this API: past it, the model goes on
+        // reasoning in its answer.
         defaults: {
-          temperature: 1,
+          temperature: 0.6,
           topP: 0.95,
           maxTokens: 16384,
           stream: true
