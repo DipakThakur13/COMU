@@ -137,6 +137,29 @@ sets 60 steps, which applies here.") and each row can be reset. The settings the
 the checks it makes come from one table, `packages/ui-state/src/settings.ts`, which a test holds to
 the extension's `package.json`.
 
+### In the terminal
+
+The full-screen session (`comu`) draws the same rows in the same order, as near as a terminal gets:
+
+```
+▌ add rate limiting to the login endpoint
+┌ Explored src/auth                                    3 entries
+├ Read login.ts                                        120 lines
+└ Edited login.ts                                         +12 −3
+
+  Added a per-IP limiter to the login route.
+
+✓ Task complete · 32s
+╭──────────────────────────────────────────────────────────────╮
+│ >                                                            │
+╰──────────────────────────────────────────────────────────────╯
+```
+
+Your words sit behind a bar; COMU's are plain prose. A run of steps shares a rail (┌ ├ └), each
+step's measure at the right edge and what went wrong beneath it, the rail coloured by the step's
+state. A turn ends with a glyph that says how (✓, ✗, !). The prompt box carries the signal. Colour
+only on a terminal, and never when `NO_COLOR` is set.
+
 ### Status
 
 | State | Node / dot | Glyph (pills and outcomes) | Token |

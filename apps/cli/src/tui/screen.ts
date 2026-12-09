@@ -2,16 +2,16 @@ import { threadEntries, type SessionState } from "@comu/ui-state";
 import type { Paint } from "../render.js";
 import type { Editor } from "./editor.js";
 import { fit, truncate, visibleWidth, wrap } from "./text.js";
-import { formatEntry, message } from "./transcript.js";
+import { formatEntry, isStep, message } from "./transcript.js";
 
 /**
  * One screen of the full-screen interface, from what there is to show. Pure: the same view, width
  * and height always give the same lines, exactly `height` of them, none wider than `width`.
  *
  *   comu · gpt-4o · agent · ask before edits · sandboxed · ~/repo       header
- *   > fix the failing test                                              the thread, scrolled
- *   ● Read login.ts                                                       to its end unless the
- *     └ 120 lines                                                         person scrolled up
+ *   ▌ fix the failing test                                              the thread, scrolled
+ *   ┌ Read login.ts                                    120 lines          to its end unless the
+ *   └ Edited login.ts                                     +3 −1          person scrolled up
  *   ● Thinking… (12s · esc to stop)                                     the live line
  *   ╭──────────────────────────────────────────────────────╮
  *   │ > next message█                                       │           the prompt box, or a
@@ -94,7 +94,11 @@ export function renderScreen(view: TuiView, width: number, height: number, paint
 
 function threadLines(view: TuiView, width: number, paint: Paint): string[] {
   const lines: string[] = [];
-  for (const entry of threadEntries(view.state)) lines.push(...formatEntry(entry, width, paint));
+  const entries = threadEntries(view.state);
+  entries.forEach((entry, i) => {
+    const place = { after: i > 0 && isStep(entries[i - 1]), before: i < entries.length - 1 && isStep(entries[i + 1]) };
+    lines.push(...formatEntry(entry, width, paint, place));
+  });
   // What the model is writing right now, before it becomes a row.
   const streaming = view.state.streaming?.text?.trim();
   if (streaming) lines.push("", ...message(streaming, Math.max(10, width - 2), paint));
@@ -159,10 +163,12 @@ function promptBox(editor: Editor, width: number, maxRows: number, paint: Paint)
   // Only as many rows as fit, keeping the cursor's row in view.
   const first = Math.max(0, Math.min(cursorRow - maxRows + 1, rows.length - maxRows));
   const visible = rows.slice(first, first + maxRows);
+  // The box takes your words, so it carries the signal, as the panel's prompt box does when focused.
+  const edge = paint.signal;
   const lines = [
-    paint.dim(`╭${"─".repeat(width - 2)}╮`),
-    ...visible.map((text, i) => `${paint.dim("│")} ${i + first === 0 ? paint.dim(">") : " "} ${fit(text, inner - 2)} ${paint.dim("│")}`),
-    paint.dim(`╰${"─".repeat(width - 2)}╯`)
+    edge(`╭${"─".repeat(width - 2)}╮`),
+    ...visible.map((text, i) => `${edge("│")} ${i + first === 0 ? paint.dim(">") : " "} ${fit(text, inner - 2)} ${edge("│")}`),
+    edge(`╰${"─".repeat(width - 2)}╯`)
   ];
   return { lines, cursorRow: 1 + cursorRow - first, cursorColumn: 4 + cursorColumn };
 }

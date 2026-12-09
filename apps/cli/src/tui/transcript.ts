@@ -1,27 +1,38 @@
 import { isActivityGroup, type ActivityEntry, type ActivityItem } from "@comu/ui-state";
 import type { Paint } from "../render.js";
-import { truncate, wrap } from "./text.js";
+import { truncate, visibleWidth, wrap } from "./text.js";
 
 /**
  * The thread's rows as terminal lines, in the panel's vocabulary.
  *
- * What the user said opens each turn behind a ">"; the agent's words follow, led by a dot; each
- * tool call is a dot-led line with its result beneath an elbow; an outcome closes the turn. Rows
- * come from @comu/ui-state exactly as the panel gets them, so a group of reads is one line here as
- * it is there, and a new kind of row appears in both at once.
+ * What the user said opens each turn behind a bar; COMU's words follow as plain prose. Its steps
+ * are a timeline: a run of consecutive steps is joined by a rail (┌ ├ └), each step's count or size
+ * at the right edge, and what went wrong beneath it. A turn ends with a glyph that says how
+ * (✓ done, ✗ failed, ! unverified). Rows come from @comu/ui-state exactly as the panel gets them,
+ * so a group of reads is one line here as it is there, and a new kind of row appears in both at once.
  */
 
-const DOT = "●";
+/** Where a row sits in a run of steps: whether a step comes before it and after it. */
+export interface Place {
+  after: boolean;
+  before: boolean;
+}
 
-export function formatEntry(entry: ActivityEntry, width: number, paint: Paint): string[] {
+export function isStep(entry: ActivityEntry): boolean {
+  if (entry.level === "outcome") return false;
+  if (isActivityGroup(entry)) return true;
+  return entry.category !== "USER_MESSAGE" && entry.category !== "AGENT_MESSAGE";
+}
+
+export function formatEntry(entry: ActivityEntry, width: number, paint: Paint, place: Place = { after: false, before: false }): string[] {
   const inner = Math.max(10, width - 2);
   if (!isActivityGroup(entry) && entry.category === "USER_MESSAGE") {
     const undone = (entry.details as { undone?: unknown } | undefined)?.undone;
     const lines = wrap(entry.title, inner);
     return [
       "",
-      ...lines.map((line, i) => `${i === 0 ? paint.dim(">") : " "} ${paint.bold(line)}`),
-      ...(undone ? [`  ${paint.dim("(its changes were undone)")}`] : [])
+      ...lines.map(line => `${paint.dim("▌")} ${paint.bold(line)}`),
+      ...(undone ? [`${paint.dim("▌")} ${paint.dim("(its changes were undone)")}`] : [])
     ];
   }
   if (!isActivityGroup(entry) && entry.category === "AGENT_MESSAGE") {
@@ -30,24 +41,44 @@ export function formatEntry(entry: ActivityEntry, width: number, paint: Paint): 
 
   const tone = toneOf(entry.status, paint);
   if (entry.level === "outcome") {
-    const reason = entry.shortDescription ? ` ${paint.dim("·")} ${entry.shortDescription}` : "";
-    return ["", truncate(`${tone(DOT)} ${paint.bold(entry.title)}${reason}`, width)];
+    const reason = entry.shortDescription ? ` ${paint.dim("·")} ${paint.dim(entry.shortDescription)}` : "";
+    return ["", truncate(`${tone(OUTCOME[entry.status] ?? "✓")} ${paint.bold(entry.title)}${reason}`, width)];
   }
 
   const item = isActivityGroup(entry) ? undefined : (entry as ActivityItem);
   const head = item?.verb ? `${paint.bold(item.verb)}${item.subject ? ` ${item.subject}` : ""}` : paint.bold(entry.title);
-  const lines = [truncate(`${tone(DOT)} ${head}`, width)];
+  const rail = !place.after && !place.before ? "─" : !place.after ? "┌" : place.before ? "├" : "└";
+  const quiet = entry.status === "completed";
+  const node = quiet ? paint.dim(rail) : tone(rail);
   const failed = entry.status === "failed" || entry.status === "warning";
-  const result = entry.metric ?? (failed ? entry.shortDescription : undefined) ?? (entry.toolCategory === "Worker" && entry.status === "active" ? entry.shortDescription : undefined);
-  if (result) {
-    const [first, ...rest] = wrap(firstLines(result, 3), inner - 2);
-    lines.push(`  ${paint.dim("└")} ${failed ? paint.red(first) : paint.dim(first)}`);
-    for (const line of rest) lines.push(`    ${failed ? paint.red(line) : paint.dim(line)}`);
+  const metric = entry.metric ? firstLines(entry.metric, 1).split("\n")[0] : undefined;
+  const lines = [aligned(`${node} ${head}${entry.status === "active" ? paint.dim("…") : ""}`, metric ? (failed ? paint.red(metric) : paint.dim(metric)) : "", width)];
+  const note =
+    failed || entry.status === "pending" || (entry.toolCategory === "Worker" && entry.status === "active")
+      ? entry.shortDescription && entry.shortDescription !== entry.metric
+        ? entry.shortDescription
+        : undefined
+      : undefined;
+  if (note) {
+    const continues = place.before ? paint.dim("│") : " ";
+    const colour = failed ? (entry.status === "failed" ? paint.red : paint.yellow) : entry.status === "pending" ? paint.blue : paint.dim;
+    for (const line of wrap(firstLines(note, 3), inner - 2)) lines.push(`${continues}   ${colour(line)}`);
   }
   return lines;
 }
 
-/** The agent's words: wrapped, code blocks dimmed and left unwrapped, the first line led by a dot. */
+const OUTCOME: Record<string, string> = { completed: "✓", failed: "✗", warning: "!", pending: "?", active: "●" };
+
+/** `left` and `right` on one line of `width`, the right flush with the edge; the left gives way. */
+function aligned(left: string, right: string, width: number): string {
+  if (!right) return truncate(left, width);
+  const room = width - visibleWidth(right) - 2;
+  if (room < Math.min(16, width / 2)) return truncate(left, width);
+  const cut = truncate(left, room);
+  return `${cut}${" ".repeat(Math.max(2, width - visibleWidth(cut) - visibleWidth(right)))}${right}`;
+}
+
+/** The agent's words: plain prose, wrapped and indented to the steps' text; code blocks left unwrapped. */
 export function message(text: string, width: number, paint: Paint): string[] {
   const out: string[] = [];
   let inCode = false;
@@ -67,7 +98,7 @@ export function message(text: string, width: number, paint: Paint): string[] {
     }
     for (const line of wrap(raw, width)) out.push(line);
   }
-  return out.map((line, i) => `${i === 0 ? paint.signal(DOT) : " "} ${line}`);
+  return out.map(line => `  ${line}`);
 }
 
 function firstLines(text: string, count: number): string {

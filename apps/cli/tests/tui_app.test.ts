@@ -138,9 +138,9 @@ describe("the full-screen session", () => {
     term.type("what does this repository do?");
     await screenShows(app, "│ > what does this repository do?");
     term.type(KEYS.enter);
-    const screen = await screenShows(app, /● Task complete/);
-    expect(screen).toContain("> what does this repository do?");
-    expect(screen).toContain("● It is a fixture with one note.");
+    const screen = await screenShows(app, /[✓!] Task complete/);
+    expect(screen).toContain("▌ what does this repository do?");
+    expect(screen).toContain("  It is a fixture with one note.");
 
     term.type("/quit\r");
     expect(await exit).toBe(EXIT.ok);
@@ -158,7 +158,7 @@ describe("the full-screen session", () => {
     expect(asked).toMatch(/\d\. No/);
     expect(asked).toContain("esc says no");
     await choose(app, term, "Make this edit", "1");
-    await screenShows(app, /● Task complete/);
+    await screenShows(app, /[✓!] Task complete/);
     expect(fs.readFileSync(path.join(workspace, "notes.txt"), "utf8")).toBe("original\nsecond\n");
     term.type(KEYS.ctrlD);
     expect(await exit).toBe(EXIT.ok);
@@ -171,8 +171,8 @@ describe("the full-screen session", () => {
     ]);
     const { app, term, exit } = await open({ mode: "AGENT", autonomy: "auto" });
     term.type("add a line\r");
-    const screen = await screenShows(app, /● Task complete/);
-    expect(screen).toContain("● Let me add the line.");
+    const screen = await screenShows(app, /[✓!] Task complete/);
+    expect(screen).toContain("  Let me add the line.");
     expect(screen.split("All done.").length - 1).toBe(1);
     term.type("/quit\r");
     await exit;
@@ -186,8 +186,8 @@ describe("the full-screen session", () => {
     // Typed ahead: the question has only just appeared, so this Enter answers nothing.
     term.type(KEYS.enter);
     await choose(app, term, "Make this edit", KEYS.esc);
-    const screen = await screenShows(app, /● Task (complete|failed)/);
-    expect(screen).toContain("● Not approved: Modify notes.txt");
+    const screen = await screenShows(app, /[✓✗!] Task (complete|failed)/);
+    expect(screen).toMatch(/[┌├└─] Not approved: Modify notes\.txt/);
     // The question's own row does not stay behind, still waiting.
     expect(screen).not.toContain("Waiting for your decision");
     expect(fs.readFileSync(path.join(workspace, "notes.txt"), "utf8")).toBe("original\n");
@@ -204,7 +204,7 @@ describe("the full-screen session", () => {
     await screenShows(app, "esc to stop");
     for (let i = 0; i < 400 && model.calls === 0; i++) await sleep(10);
     term.type(KEYS.esc);
-    await screenShows(app, /● (Task )?(cancelled|stopped)/i);
+    await screenShows(app, /[✓✗!?] (Task )?(cancelled|stopped)/i);
     release();
     expect(app.screenText()).not.toContain("never seen");
     term.type("/quit\r");
@@ -245,7 +245,7 @@ describe("the full-screen session", () => {
     model = new ScriptedModel([write("notes.txt", "rewritten\n"), { text: "Rewrote it." }]);
     const { app, term, exit } = await open({ mode: "AGENT", autonomy: "auto" });
     term.type("rewrite notes.txt\r");
-    await screenShows(app, /● Task complete/);
+    await screenShows(app, /[✓!] Task complete/);
     expect(fs.readFileSync(path.join(workspace, "notes.txt"), "utf8")).toBe("rewritten\n");
 
     term.type("/undo\r");
@@ -263,13 +263,13 @@ describe("the full-screen session", () => {
     model = new ScriptedModel([{ text: "First answer." }]);
     const first = await open();
     first.term.type("the first question\r");
-    await screenShows(first.app, /● Task complete/);
+    await screenShows(first.app, /[✓!] Task complete/);
     first.term.type("/quit\r");
     await first.exit;
 
     model = new ScriptedModel([]);
     const second = await open();
-    await screenShows(second.app, "> the first question");
+    await screenShows(second.app, "▌ the first question");
     second.term.type("/quit\r");
     await second.exit;
   }, 120000);
@@ -282,8 +282,8 @@ describe("the full-screen session", () => {
     term.type("/help\r");
     await screenShows(app, /\/review <file>\s+Review a file for bugs/);
     term.type("/review notes.txt\r");
-    const screen = await screenShows(app, /● Task complete/);
-    expect(screen).toContain("> /review notes.txt");
+    const screen = await screenShows(app, /[✓!] Task complete/);
+    expect(screen).toContain("▌ /review notes.txt");
     expect(model.lastPrompt).toContain("Review notes.txt for off-by-one errors.");
     term.type("/quit\r");
     await exit;
@@ -302,19 +302,19 @@ describe("the full-screen session", () => {
     model = new ScriptedModel([{ text: "A furniture CRM plan." }, { text: "A README draft." }]);
     const { app, term, exit } = await open();
     term.type("plan a CRM for furniture\r");
-    await screenShows(app, /● Task complete/);
+    await screenShows(app, /[✓!] Task complete/);
 
     term.type("/clear\r");
     await screenShows(app, "New conversation. The last one is kept: /resume goes back to it.");
     expect(app.screenText()).not.toContain("plan a CRM for furniture");
     term.type("draft the README\r");
-    await screenShows(app, /● Task complete/);
+    await screenShows(app, /[✓!] Task complete/);
     expect(model.lastPrompt).not.toContain("furniture");
 
     term.type("/resume\r");
     await choose(app, term, "Resume which conversation?", "1");
     await screenShows(app, 'Resumed "plan a CRM for furniture". The next message continues it.');
-    expect(app.screenText()).toContain("> plan a CRM for furniture");
+    expect(app.screenText()).toContain("▌ plan a CRM for furniture");
     expect(app.screenText()).not.toContain("draft the README");
     term.type("/quit\r");
     await exit;

@@ -111,14 +111,21 @@ describe("the screen", () => {
     }
   });
 
-  it("shows the thread as the panel does: the prompt, the work, the answer, the outcome", () => {
-    const text = renderScreen(view(), 80, 24, plain).lines.join("\n");
+  it("shows the thread as the panel does: the prompt, the work as a timeline, the answer, the outcome", () => {
+    const lines = renderScreen(view(), 80, 24, plain).lines;
+    const text = lines.join("\n");
     expect(text).toContain("comu gpt-4o · agent · ask before edits · sandboxed · ~/repo");
-    expect(text).toContain("> fix the failing test in parser.ts");
-    expect(text).toMatch(/● Read parser\.ts\s*\n\s+└ 120 lines/);
-    expect(text).toMatch(/● Edited parser\.ts\s*\n\s+└ \+3 −1/);
-    expect(text).toContain("● Fixed the off-by-one in parse().");
-    expect(text).toMatch(/● Task complete/);
+    expect(text).toContain("▌ fix the failing test in parser.ts");
+    // Consecutive steps share a rail, and each one's measure sits at the right edge.
+    const read = lines.find(line => line.includes("Read parser.ts"))!;
+    const edited = lines.find(line => line.includes("Edited parser.ts"))!;
+    expect(read).toMatch(/^┌ Read parser\.ts\s+120 lines\s*$/);
+    expect(edited).toMatch(/^└ Edited parser\.ts\s+\+3 −1\s*$/);
+    expect(read.trimEnd()).toHaveLength(80);
+    expect(lines.indexOf(edited)).toBe(lines.indexOf(read) + 1);
+    // COMU's words are plain prose; the turn ends with a glyph that says how.
+    expect(text).toContain("  Fixed the off-by-one in parse().");
+    expect(text).toMatch(/✓ Task complete/);
   });
 
   it("puts the cursor where the text is, and shows the live line while the task runs", () => {
