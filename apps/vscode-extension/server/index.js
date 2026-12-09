@@ -35574,7 +35574,7 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       lines.push(
         "",
         "Check, one at a time:",
-        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? For each one, name the code that makes it hold, in your diff or in code you left as it was (follow the calls you rely on into the functions they reach): if you cannot point to it, it is not met. Are the names, file paths, function signatures, argument shapes and exports exactly as the request gives them ("exports a class X" is a named export X; an argument written `{ maxLength }` is an options object), since other code will use them as written? Call your code the way the request describes it, and check it works called that way. For each test you added, check its expected value against the request\'s own words, not against what the code returns: a test that agrees with a bug hides it.',
+        '1. Every requirement in the request, including each example, output format, ordering and edge case it names. Is each met exactly, not approximately? For each one, name the code that makes it hold, in your diff or in code you left as it was (follow the calls you rely on into the functions they reach): if you cannot point to it, it is not met. Pointing is not proof: for each one you can run, run something that would fail if it did not hold (for a limit on how many run at once, count how many are in flight; for an order, use inputs whose order differs) and read what it prints. Are the names, file paths, function signatures, argument shapes and exports exactly as the request gives them ("exports a class X" is a named export X; an argument written `{ maxLength }` is an options object), since other code will use them as written? Call your code the way the request describes it, and check it works called that way. For each test you added, check its expected value against the request\'s own words, not against what the code returns: a test that agrees with a bug hides it.',
         "2. Everything the request did not ask to change: is it still exactly as before (output text, messages, order, return values, errors)? For each removed or changed line in the diff, ask whether it had to change.",
         "3. Leftovers: debugging output, scratch files and folders your commands created (git status lists them), commented-out code, the old form still used somewhere after a rename or a changed signature.",
         "4. Anything a command showed you that you did not expect (a file that was gone, a count of 0, output in another order): find out why before you call the work done; it is often the bug.",
@@ -35765,6 +35765,56 @@ Rename each of these too, including names that only contain it (a test called te
         }
       }
       return findings;
+    }
+    function addedParameters(path5, before, after) {
+      const python = /\.py$/.test(path5);
+      if (!python && !/\.(m|c)?(j|t)sx?$/.test(path5)) return [];
+      const heads = (content) => {
+        const found = /* @__PURE__ */ new Map();
+        const re = python ? /^[ \t]*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm : /(?:function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*)?\(|^[ \t]*(?:static\s+|async\s+)*([A-Za-z_$][\w$]*)\s*\((?=[^)]*\)\s*\{))/gm;
+        for (const m of content.matchAll(re)) {
+          const name = m[1] ?? m[2] ?? m[3];
+          if (!name || ["if", "for", "while", "switch", "catch", "return", "function", "constructor"].includes(name) || found.has(name)) continue;
+          const params = paramsAt(content, (m.index ?? 0) + m[0].length);
+          if (params === void 0) continue;
+          found.set(name, splitTopLevel(params).map((p) => p.trim()).filter((p) => p && p !== "self" && p !== "cls" && p !== "*" && p !== "/"));
+        }
+        return found;
+      };
+      const old = heads(before);
+      const out = [];
+      for (const [name, params] of heads(after)) {
+        const was = old.get(name);
+        if (!was || params.length <= was.length) continue;
+        if (!was.every((p, i) => paramName(p) === paramName(params[i]))) continue;
+        out.push({ name, added: params.slice(was.length).map(paramName), from: was.length });
+      }
+      return out;
+    }
+    function paramName(param) {
+      return param.replace(/^\.\.\.|^\*{1,2}/, "").split(/[=:]/)[0].trim();
+    }
+    function callPasses(line, name, index, param) {
+      const escaped = name.replace(/\$/g, "\\$");
+      const m = new RegExp(`(^|[^\\w$.])${escaped}\\s*\\(`).exec(line) ?? new RegExp(`\\.${escaped}\\s*\\(`).exec(line);
+      if (!m) return void 0;
+      const args = paramsAt(line, m.index + m[0].length);
+      if (args === void 0) return void 0;
+      const list = splitTopLevel(args).map((a) => a.trim()).filter(Boolean);
+      if (list.some((a) => a.startsWith("...") || a.startsWith("*"))) return true;
+      if (list.some((a) => new RegExp(`^${param}\\s*=(?!=)`).test(a) || new RegExp(`[{,]\\s*${param}\\s*[:,}]`).test(a))) return true;
+      return list.length > index;
+    }
+    function unpassedParameterFinding(path5, fn, calls) {
+      const sites = calls.map((c) => ({ ...c, passes: fn.added.map((p, i) => callPasses(c.preview, fn.name, fn.from + i, p)) })).filter((c) => c.passes.every((p) => p !== void 0));
+      if (sites.length === 0) return void 0;
+      const unpassed = fn.added.filter((_, i) => sites.every((c) => c.passes[i] === false));
+      if (unpassed.length === 0) return void 0;
+      const shown = sites.slice(0, 6).map((c) => `${c.path}:${c.line}: ${c.preview.trim().slice(0, 120)}`);
+      const list = unpassed.map((p) => `\`${p}\``).join(", ");
+      return `${path5}: ${fn.name}() gained ${list}, but no call passes ${unpassed.length > 1 ? "them" : "it"}, so ${unpassed.length > 1 ? "they are" : "it is"} always the default:
+  ${shown.join("\n  ")}
+Pass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (the command-line entry point, the caller the request is about), then run that path and check the effect.`;
     }
     function paramsAt(content, from) {
       let depth = 1;
@@ -36373,9 +36423,10 @@ ${memoryContext}` : ctx.userPrompt;
                 content: change.newContent
               }));
               const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
+              const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
               messages.push({
                 role: "user",
-                content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers])
+                content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers, ...unpassed])
               });
               if (stallWithdrawn) {
                 stallWithdrawn = false;
@@ -36842,6 +36893,31 @@ ${stallNote(idleCalls)}`;
             const finding = renameLeftoverFinding(old, hits, res?.truncated === true);
             if (finding) findings.push(finding);
           } catch {
+          }
+        }
+        return findings;
+      }
+      /**
+       * Parameters the change added to a function that no call passes, found with the search tool.
+       * js-cli-flag, rounds 5 and 9: `cleanup(dir, days, onDelete, dryRun = false)`, and the command
+       * still called `cleanup(dir, days, onDelete)`, so --dry-run deleted the files.
+       */
+      async unpassedParameters(changeSet, workspaceRoot, toolCtx) {
+        const findings = [];
+        for (const change of changeSet.changes.values()) {
+          if (typeof change.newContent !== "string" || typeof change.originalContent !== "string") continue;
+          const path5 = (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(workspaceRoot, change.path).split("\\").join("/") : change.path;
+          for (const fn of addedParameters(path5, change.originalContent, change.newContent).slice(0, 4)) {
+            try {
+              const escaped = fn.name.replace(/\$/g, "\\$");
+              const res = await this.executor.execute("search_text", { query: `(^|[^\\w$])${escaped}\\s*\\(`, isRegex: true, caseSensitive: true }, toolCtx);
+              const calls = (Array.isArray(res?.matches) ? res.matches : []).filter(
+                (m) => typeof m.preview === "string" && !/^\s*(export\s+)?(async\s+)?(function\b|def\b|(static\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{)/.test(m.preview)
+              );
+              const finding = unpassedParameterFinding(path5, fn, calls);
+              if (finding) findings.push(finding);
+            } catch {
+            }
           }
         }
         return findings;
