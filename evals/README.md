@@ -32,7 +32,12 @@ node evals/run.mjs --self-check           # every grader fails the untouched rep
 ```
 
 Options: `--tasks a,b` for a subset, `-j 3` tasks at once, `--repeat 3` to measure variance,
-`--timeout 900` seconds per task, `--label name` for the results folder.
+`--timeout 900` seconds per task, `--label name` for the results folder. A run the provider ended
+(rate limit or outage) without the work passing is run again from scratch after `--cool-down 90`
+seconds, up to `--provider-retries 2` times, for every agent alike; the row records `attempts`.
+On a free tier, `-j 1` keeps the provider from throttling the run itself.
+
+`node evals/compare.mjs <label> <label> …` prints runs side by side as a markdown table.
 
 Each run writes `evals/results/<label>/summary.md` and `summary.json`; `logs/` (not committed) has
 each task's full transcript, its diff and its grading output. `python3 evals/trace.py <log>` prints a

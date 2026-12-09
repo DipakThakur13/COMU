@@ -18,7 +18,7 @@ const REPO = resolve(HERE, "..");
 const TASKS_DIR = join(HERE, "tasks");
 
 function parseArgs(argv) {
-  const out = { agent: "comu", model: process.env.EVAL_MODEL, tasks: undefined, timeout: 900, concurrency: 3, label: undefined, selfCheck: false, repeat: 1 };
+  const out = { agent: "comu", model: process.env.EVAL_MODEL, tasks: undefined, timeout: 900, concurrency: 3, label: undefined, selfCheck: false, repeat: 1, providerRetries: 2, coolDown: 90 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -30,6 +30,8 @@ function parseArgs(argv) {
     else if (a === "--label") out.label = next();
     else if (a === "--repeat") out.repeat = Number(next());
     else if (a === "--self-check") out.selfCheck = true;
+    else if (a === "--provider-retries") out.providerRetries = Number(next());
+    else if (a === "--cool-down") out.coolDown = Number(next());
     else throw new Error(`unknown argument ${a}`);
   }
   return out;
@@ -140,8 +142,14 @@ async function main() {
   const jobs = [];
   for (let r = 0; r < opts.repeat; r++) for (const task of tasks) jobs.push({ task, run: r });
 
-  const results = await pool(jobs, opts.concurrency, async ({ task, run }) => {
-    const runRoot = join(root, `run${run}`);
+  /*
+   * A run the provider ended (a rate limit or an outage outlasting the agent's own retries) without
+   * the work passing says nothing about the agent, so it is run again from a fresh workspace after a
+   * pause, up to --provider-retries times. The same rule for every agent; the row records how many
+   * attempts it took.
+   */
+  const attemptJob = async ({ task, run }, attempt) => {
+    const runRoot = join(root, attempt > 1 ? `run${run}-attempt${attempt}` : `run${run}`);
     const ws = prepareWorkspace(task, runRoot);
     const home = mkdtempSync(join(tmpdir(), "comu-eval-home-"));
     const { cmd, args, env } = agent.command({ task, ws, model: opts.model, home, repo: REPO });
@@ -170,8 +178,22 @@ async function main() {
       filesChanged: diff.trim().split("\n").filter(l => l.includes("|")).length,
       ...metrics
     };
-    console.log(`${row.pass ? "PASS" : "fail"} ${name.padEnd(20)} ${String(row.seconds).padStart(4)}s ${res.timedOut ? "TIMEOUT " : ""}${metrics.toolCalls !== undefined ? `${metrics.toolCalls} tools ` : ""}${metrics.tokens ? `${metrics.tokens} tok` : ""}${metrics.providerError ? " PROVIDER-ERROR" : ""}`);
     rmSync(home, { recursive: true, force: true });
+    return row;
+  };
+
+  const results = await pool(jobs, opts.concurrency, async job => {
+    const name = opts.repeat > 1 ? `${job.task.id}.${job.run}` : job.task.id;
+    let row;
+    for (let attempt = 1; ; attempt++) {
+      row = { ...(await attemptJob(job, attempt)), attempts: attempt };
+      const retry = row.providerError && !row.pass && attempt <= opts.providerRetries;
+      console.log(
+        `${row.pass ? "PASS" : "fail"} ${name.padEnd(20)} ${String(row.seconds).padStart(4)}s ${row.timedOut ? "TIMEOUT " : ""}${row.toolCalls !== undefined ? `${row.toolCalls} tools ` : ""}${row.tokens ? `${row.tokens} tok` : ""}${row.providerError ? " PROVIDER-ERROR" : ""}${retry ? ` (attempt ${attempt}; running it again)` : ""}`
+      );
+      if (!retry) break;
+      await new Promise(r => setTimeout(r, opts.coolDown * 1000));
+    }
     return row;
   });
 
