@@ -44,6 +44,11 @@ around it rather than in front of it:
   check's output, is handed back to the model to fix, up to `maxRepairAttempts` rounds (3), within
   the task's time budget. Then the completion gate judges what it sees. Checks that cannot run make
   the task *completed, not verified*, with the reason, never *failed*.
+- **A model going round in circles is stopped.** Three identical calls in a row get a note. Once
+  something has changed, twelve calls that change nothing get a note saying so, and at twenty-four
+  the tools are withdrawn so the model writes its report (a check handed back as failing restores
+  them). On the benchmark a model fixed js-async by its thirteenth call and then ran the tests and
+  the diff thirty-eight more times, each a little differently, until the task's time ran out.
 - **Results are text**: numbered lines from `read_file`, `path:line: text` matches, a command's
   exit code and the end of its output, an edit's changed lines. `edit_file` accepts `oldText`
   pasted with the line numbers still on.

@@ -242,3 +242,45 @@ describe("reviewing the change before it is handed over (decision 0025)", () => 
     expect(result.status).toBe("completed");
   });
 });
+
+describe("a model that cannot stop inspecting its finished work", () => {
+  it("is told after twelve calls that change nothing, and loses its tools after twenty-four", async () => {
+    // js-async on the benchmark: the fix was in by the thirteenth call, then the model ran the
+    // tests and looked at the diff thirty-eight more times until the task's time ran out.
+    const { registry } = workspace({ initial: "missing", passesWhen: content => content === "right" });
+    const requests: any[] = [];
+    let n = 0;
+    const model: ModelProvider = {
+      id: "inspector",
+      name: "Inspector",
+      getCapabilities: () => ({ toolCalling: true, streaming: false, reasoning: false, vision: false, structuredOutput: true, maxContextTokens: 128000 }),
+      generate: async (req: ModelRequest) => {
+        requests.push(JSON.parse(JSON.stringify(req)));
+        n++;
+        if (n === 1) return write("w1", "src/calc.ts", "right");
+        if (!req.tools?.length) return { text: "Implemented calc in src/calc.ts; the tests pass." };
+        return { text: "", toolCalls: [{ id: `r${n}`, name: "read_file", arguments: { path: "src/calc.ts" } }] };
+      }
+    } as any;
+
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const result = await orchestrator.run({
+      taskId: "t-stall",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Implement calculator in src/calc.ts",
+      limits: { maxSteps: 60, maxToolCalls: 60, maxExecutionTimeMs: 15000 },
+      onEvent: () => {}
+    });
+
+    const toolResults = requests.flatMap(r => r.messages).filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    expect(toolResults.some(c => c.includes("You have made 12 tool calls since your last change"))).toBe(true);
+    expect(toolResults.some(c => c.includes("tools are no longer available for this task"))).toBe(true);
+    const withdrawnAt = requests.findIndex(r => !r.tools?.length);
+    expect(withdrawnAt).toBeGreaterThan(20);
+    expect(withdrawnAt).toBeLessThan(30);
+    expect(result.status).toBe("completed");
+  }, 20_000);
+});

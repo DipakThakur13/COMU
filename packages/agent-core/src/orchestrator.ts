@@ -20,7 +20,23 @@ import { mapForTask, mapForWorker } from "./repo_map.js";
 import { APPLY_WORKER_CHANGES, delegateToolDefinition, planApplication, workerResultForModel } from "./workers.js";
 import type { SubagentResult } from "@comu/protocol";
 import { formatToolResult } from "./tool_output.js";
-import { PLAN_WITHDRAWN_NOTE, REPEAT_NOTE, UPDATE_PLAN_TOOL, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, samePlan } from "./loop_support.js";
+import {
+  PLAN_WITHDRAWN_NOTE,
+  REPEAT_NOTE,
+  STALL_NOTE_AT,
+  STALL_WITHDRAWN_NOTE,
+  STALL_WITHDRAW_AT,
+  UPDATE_PLAN_TOOL,
+  callKey,
+  checksFailedMessage,
+  finishCall,
+  offeredToolNames,
+  planFromModel,
+  repeatCount,
+  reviewMessage,
+  samePlan,
+  stallNote
+} from "./loop_support.js";
 import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
 import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -457,6 +473,15 @@ export class AgentOrchestrator {
     /** Rounds of "the checks failed, fix it" given back to the model. */
     let checkRounds = 0;
     let reviewed = false;
+    // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
+    let idleCalls = 0;
+    let changeMark = "";
+    let stallNoted = false;
+    let stallWithdrawn = false;
+    const changeSignature = () =>
+      Array.from(changeSet.changes.values())
+        .map(c => `${c.path}@${c.newHash ?? c.newContent.length}`)
+        .join("|");
     /** The last few tool calls, to notice the model repeating one that is not working. */
     const recentCalls: string[] = [];
     /** Model answers in a row that only updated the plan. */
@@ -590,7 +615,7 @@ export class AgentOrchestrator {
             prompt: ctx.userPrompt,
             systemPrompt,
             messages,
-            tools
+            tools: stallWithdrawn ? [] : tools
           },
           ctx.abortSignal
         );
@@ -625,6 +650,8 @@ export class AgentOrchestrator {
 
       // "finish", "attempt_completion", "submit": the model saying it is done the way another harness
       // taught it to. Taken as done, with what it said in the call as its final message.
+      // Tools withdrawn for going round in circles: a call made anyway is not run.
+      if (stallWithdrawn && response.toolCalls?.length) response = { ...response, toolCalls: [] };
       const finishing = finishCall(response.toolCalls, name => this.registry.has(name));
       if (finishing) response = { ...response, text: response.text?.trim() ? response.text : finishing, toolCalls: [] };
 
@@ -699,6 +726,10 @@ export class AgentOrchestrator {
               role: "user",
               content: checksFailedMessage(lastVerification, lastDiagnosis, checkRounds, rounds, changeSet.changes.size === 0)
             });
+            // A failure handed back is new work: the tools come back and the count starts again.
+            idleCalls = 0;
+            stallNoted = false;
+            stallWithdrawn = false;
             continue;
           }
         }
@@ -725,6 +756,12 @@ export class AgentOrchestrator {
             diff: this.diffEngine.createUnifiedDiff(change.path, change.originalContent ?? "", change.newContent)
           }));
           messages.push({ role: "user", content: reviewMessage(ctx.userPrompt, diffs) });
+          // The review may need to run something; a model that had its tools withdrawn gets a few
+          // calls back for it, not a fresh budget.
+          if (stallWithdrawn) {
+            stallWithdrawn = false;
+            idleCalls = STALL_WITHDRAW_AT - 6;
+          }
           continue;
         }
 
@@ -1184,6 +1221,30 @@ export class AgentOrchestrator {
         if ([...workerRuns.keys()].some(id => !workersRead.has(id))) {
           workersStop.abort();
           await Promise.allSettled(workerRuns.values());
+        }
+      }
+
+      /*
+       * No progress: once something has changed, calls that change nothing are counted. A note at
+       * STALL_NOTE_AT, and at STALL_WITHDRAW_AT the next request goes without tools, so the model
+       * has to write its report. Plan updates are bookkeeping and do not count.
+       */
+      if (changeSet.changes.size > 0) {
+        const mark = changeSignature();
+        if (mark !== changeMark) {
+          changeMark = mark;
+          idleCalls = 0;
+          stallNoted = false;
+        } else {
+          idleCalls += response.toolCalls.filter(tc => tc.name !== UPDATE_PLAN_TOOL.name).length;
+        }
+        const last = messages[messages.length - 1];
+        if (idleCalls >= STALL_WITHDRAW_AT && !stallWithdrawn) {
+          stallWithdrawn = true;
+          if (last?.role === "tool") last.content = `${last.content}\n\n${STALL_WITHDRAWN_NOTE}`;
+        } else if (idleCalls >= STALL_NOTE_AT && !stallNoted) {
+          stallNoted = true;
+          if (last?.role === "tool") last.content = `${last.content}\n\n${stallNote(idleCalls)}`;
         }
       }
 

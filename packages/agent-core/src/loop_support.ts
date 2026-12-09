@@ -164,6 +164,26 @@ export function reviewMessage(request: string, diffs: ReadonlyArray<{ path: stri
   return lines.join("\n");
 }
 
+/**
+ * Calls since the last change to a file, after which the model is told it is going round in
+ * circles, and after which its tools are withdrawn so that it has to write its report.
+ *
+ * A small model sometimes finishes the work and then cannot stop: it runs the tests, looks at the
+ * diff, runs the tests again, thirty-eight times, until the task's time runs out (js-async on the
+ * benchmark). The calls vary a little each time (`| tail -5`, `| grep ok`), so the repeat note,
+ * which needs identical calls, never fires. Counting only starts once something has changed:
+ * finding one's way around a repository first is the work, not a loop.
+ */
+export const STALL_NOTE_AT = 12;
+export const STALL_WITHDRAW_AT = 24;
+
+export function stallNote(calls: number): string {
+  return `You have made ${calls} tool calls since your last change to any file. If the work is done and checked, stop calling tools now and write your final report. If something is still wrong, change it now rather than inspecting it again.`;
+}
+
+export const STALL_WITHDRAWN_NOTE =
+  "You have been inspecting without changing anything for too long, so tools are no longer available for this task. Write your final report now: what you changed, in which files, how you checked it, and anything that is still unresolved.";
+
 /** A call's identity for noticing repeats: the tool and its arguments. */
 export function callKey(name: string, args: unknown): string {
   try {
