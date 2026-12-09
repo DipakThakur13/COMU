@@ -45,6 +45,8 @@
   --comu-border-strong: var(--vscode-contrastBorder, color-mix(in srgb, var(--comu-ink) 22%, transparent));
   --comu-rule: color-mix(in srgb, var(--comu-ink) 8%, transparent);
   --comu-focus: var(--vscode-focusBorder);
+  /* The outline of a shape drawn by its fill alone: nothing, until high contrast removes fills. */
+  --comu-edge: transparent;
 
   /*
    * ── Signal: COMU's lime ──────────────────────────────────────────
@@ -149,6 +151,7 @@ body.vscode-high-contrast-light {
   --comu-layer-3: var(--comu-surface);
   --comu-border: var(--vscode-contrastBorder, var(--comu-text));
   --comu-rule: var(--vscode-contrastBorder, var(--comu-text));
+  --comu-edge: var(--vscode-contrastBorder, var(--comu-text));
   --comu-elevation: none;
   --comu-tint-ok: transparent;
   --comu-tint-warn: transparent;

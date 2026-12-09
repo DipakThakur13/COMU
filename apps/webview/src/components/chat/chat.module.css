@@ -277,9 +277,14 @@
   width: 100%;
 }
 
-/* One per row; its own formatting context so a row's margins are inside what is measured. */
+/*
+ * One per row; its own formatting context so a row's margins are inside what is measured. In an
+ * editor tab the conversation keeps to a reading column rather than running the width of the screen.
+ */
 .item {
   display: flow-root;
+  max-width: 820px;
+  margin-inline: auto;
 }
 
 .empty {
@@ -336,7 +341,8 @@
 .userBox {
   position: relative;
   max-width: min(88%, 560px);
-  padding: 7px 12px;
+  padding: 6px 11px;
+  border: 1px solid var(--comu-edge);
   border-radius: var(--comu-radius-lg) var(--comu-radius-lg) var(--comu-radius-sm) var(--comu-radius-lg);
   background: var(--comu-layer-3);
 }
@@ -612,9 +618,13 @@
   color: var(--comu-text-muted);
 }
 
+/* Yields before the subject does, so a narrow row keeps the file or query and loses the count. */
 .toolMetric {
-  flex: none;
+  flex: 0 4 auto;
+  min-width: 0;
+  overflow: hidden;
   margin-left: auto;
+  text-overflow: ellipsis;
   color: var(--comu-text-faint);
   font-family: var(--comu-font-mono);
   font-size: var(--comu-text-xs);
@@ -895,7 +905,10 @@
 /* ── Docked above the prompt box ─────────────────────────────────── */
 .dock {
   flex: none;
+  width: 100%;
+  max-width: 820px;
   max-height: 62vh;
+  margin-inline: auto;
   padding: 0 var(--comu-space-2) var(--comu-space-1);
   overflow-y: auto;
   animation: comu-rise var(--comu-motion-base) var(--comu-ease);
@@ -907,7 +920,7 @@
 
 .todo {
   flex: none;
-  margin: 0 var(--comu-space-2) 6px;
+  margin: 0 max(var(--comu-space-2), calc((100% - 820px) / 2 + var(--comu-space-2))) 6px;
   border: 1px solid var(--comu-border);
   border-radius: var(--comu-radius-md);
   background: var(--comu-layer-1);
@@ -1043,6 +1056,9 @@
 /* ── Prompt box ──────────────────────────────────────────────────── */
 .promptArea {
   flex: none;
+  width: 100%;
+  max-width: 820px;
+  margin-inline: auto;
   padding: 2px var(--comu-space-2) var(--comu-space-2);
 }
 
@@ -1368,6 +1384,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  container-type: inline-size;
 }
 
 .subViewBody {
@@ -1479,30 +1496,37 @@
   font-size: var(--comu-text-xs);
 }
 
+/*
+ * One row that never wraps: a tab bar on two ragged lines reads as two bars. The row scrolls
+ * sideways when the panel is narrower than the tabs, and the icons go first.
+ */
 .tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin: var(--comu-space-3) var(--comu-page) 0;
-  padding: 3px;
-  border-radius: var(--comu-radius-md);
-  background: var(--comu-layer-1);
+  gap: var(--comu-space-1);
+  margin: var(--comu-space-2) 0 0;
+  padding: 0 var(--comu-page);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--comu-border);
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab {
+  position: relative;
   display: inline-flex;
-  flex: 1 1 auto;
+  flex: none;
   align-items: center;
-  justify-content: center;
   gap: 5px;
-  height: 24px;
+  height: 32px;
   padding: 0 var(--comu-space-2);
   border: 0;
-  border-radius: var(--comu-radius-sm);
   background: transparent;
   color: var(--comu-text-muted);
   font: inherit;
-  font-size: var(--comu-text-xs);
+  font-size: var(--comu-text-sm);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1512,9 +1536,25 @@
 }
 
 .tab[aria-selected="true"] {
-  background: var(--comu-layer-3);
   color: var(--comu-text);
   font-weight: 500;
+}
+
+.tab[aria-selected="true"]::after {
+  position: absolute;
+  right: var(--comu-space-2);
+  bottom: -1px;
+  left: var(--comu-space-2);
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--comu-signal);
+  content: "";
+}
+
+@container (max-width: 460px) {
+  .tab > svg {
+    display: none;
+  }
 }
 
 .tabPanel {

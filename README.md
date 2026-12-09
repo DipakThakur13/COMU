@@ -169,8 +169,8 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
   `comu commands` and an ACP editor's `/` menu. A command is only text: building one never runs a
   shell, so a repository's command cannot run code by being typed.
 - **The panel, built as a chat.** The VS Code panel is now laid out the way an agent's chat in
-  the editor is. Across the top: the conversation history, the conversation's name, a new
-  conversation and a menu (changed files, task details, undo, MCP servers, models and providers,
+  the editor is. Across the top: the conversation history, the conversation's name, whose turn
+  it is, a new conversation, Settings and a menu (changed files, task details, undo, MCP servers,
   open in a new tab). Below it, the conversation: what you said in a box, COMU's replies as plain
   text with Copy, each tool call as one line (its action, the file as a link, what it measured)
   that opens to show what it did, and one quiet line saying how each turn ended, with its time,
@@ -211,6 +211,18 @@ Ollama and the rest of the open-source field ([docs/COMPETITIVE_ANALYSIS.md](doc
     `comu.agent.maxMinutes`). A task that runs out says which limit stopped it and how to continue.
 - **A new identity.** A new mark, lockup, app icon and activity-bar glyph, and COMU's own icon
   set in place of Codicons ([brand/](brand/)). See [docs/DESIGN_LANGUAGE.md](docs/DESIGN_LANGUAGE.md).
+- **The panel, redesigned.** A new look throughout, COMU's own: surfaces layered from your theme,
+  one lime signal for what is live, and COMU's steps drawn as nodes on a timeline. The home screen
+  offers starters and your recent conversations; your messages sit in bubbles; each turn ends in a
+  capsule with what it took; the permission prompt is a raised sheet with Yes as the one filled
+  answer; in an editor tab the conversation keeps to a reading column.
+- **Settings in levels, for you or for the workspace.** Settings (the sliders button in the top
+  bar) open on a searchable home with a card per category saying what it is set to. Each category
+  (Models & providers, Permissions, Agent, Sandbox, Local models, MCP servers, Advanced) is a page
+  of its own, each provider a page under Models & providers, with a breadcrumb, Back and Esc up
+  one level. Every `comu.*` setting can be changed there for you or for this workspace; a row
+  says when the other scope decides what applies and can be reset. Values are checked before they
+  are saved, and the same table drives the panel, the extension and the checks.
 
 ---
 
@@ -395,7 +407,7 @@ code --install-extension apps/vscode-extension/comu-ai-0.3.1.vsix
    generated for that session.
 
 ### 3. Connect Your AI Provider (BYOK)
-1. Open the **⋯** menu at the top right of the COMU panel and choose **Models and providers** (or pick **Add a provider…** from the model menu in the prompt box).
+1. Select **Settings** (the sliders button) at the top of the COMU panel and open **Models & providers** (or pick **Add a provider…** from the model menu in the prompt box).
 2. Choose your provider:
    - **NVIDIA**: Paste your API key from [build.nvidia.com](https://build.nvidia.com/).
    - **Experiential Labs (GPT-6 Astra)**: Connect via your Experiential Labs endpoint.
@@ -464,7 +476,9 @@ pnpm vitest run
 # Run it from a normal terminal, not from an extension host's shell.
 pnpm test
 
-# The panel's visual baselines: 144 screenshots, zero changed pixels allowed
+# The panel's visual baselines: 189 screenshots, zero changed pixels allowed. Baselines are per
+# platform and only Linux ones are committed; on another platform, create them first with
+# `pnpm --filter @comu/webview test:visual:update`.
 pnpm --filter @comu/webview test:visual
 
 # Run TypeScript typechecks across all 21 packages

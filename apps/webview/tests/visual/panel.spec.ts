@@ -21,6 +21,10 @@ const FIXTURES = [
   "changes",
   "failed",
   "settings",
+  "settings-agent",
+  "settings-models",
+  "settings-provider",
+  "settings-workspace",
   "long",
   "thread",
   "drawer-overview",
@@ -43,8 +47,18 @@ const DRAWER: Partial<Record<(typeof FIXTURES)[number], string>> = {
 /** The Changes fixture is only meaningful with that surface selected. */
 const SURFACE: Partial<Record<(typeof FIXTURES)[number], string>> = { changes: "changes" };
 
-/** Settings is a full-panel view rather than an event fixture. */
-const SETTINGS = new Set<string>(["settings"]);
+/**
+ * Settings is a full-panel view rather than an event fixture: its home, a page of rows, the page
+ * that lists providers, one provider, and a page saved for the workspace, where rows show what the
+ * other scope sets.
+ */
+const SETTINGS: Partial<Record<(typeof FIXTURES)[number], string>> = {
+  settings: "",
+  "settings-agent": "&page=agent",
+  "settings-models": "&page=models",
+  "settings-provider": "&page=provider:nvidia",
+  "settings-workspace": "&page=sandbox&scope=workspace"
+};
 const THEMES = ["dark", "light", "hc-dark"] as const;
 const WIDTHS = [280, 400, 900] as const;
 
@@ -61,9 +75,10 @@ async function openPanel(page: Page, fixture: string, theme: string, width: numb
   await page.clock.setFixedTime(FROZEN_NOW);
   const surface = SURFACE[fixture as (typeof FIXTURES)[number]];
   // speed=0 delivers the whole fixture at once: no paced replay, nothing in flight.
-  const settings = SETTINGS.has(fixture) ? "&settings=1" : "";
+  const settingsPage = SETTINGS[fixture as (typeof FIXTURES)[number]];
+  const settings = settingsPage === undefined ? "" : `&settings=1${settingsPage}`;
   const drawer = DRAWER[fixture as (typeof FIXTURES)[number]];
-  const fixtureId = SETTINGS.has(fixture) ? "idle" : drawer ? "drawer" : fixture;
+  const fixtureId = settingsPage !== undefined ? "idle" : drawer ? "drawer" : fixture;
   await page.goto(`/?fixture=${fixtureId}&theme=${theme}&width=${width}&speed=${speed}${surface ? `&surface=${surface}` : ""}${drawer ? `&drawer=${drawer}` : ""}${settings}`);
   await page.waitForSelector("body[data-comu-harness-settled='1']");
   await page.waitForFunction(() => document.fonts.status === "loaded");

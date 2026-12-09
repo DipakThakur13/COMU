@@ -382,7 +382,10 @@ describe("Phase 9: Frontend Architecture & UI Test Suite (UI-01 through UI-30)",
   });
 
   it("UI-28: Light theme works through the same tokens, with no separate palette", () => {
-    expect(tokens()).toContain("var(--vscode-panel-border");
+    // Lines and layers are mixed from the theme's own foreground, so they are faint grey on a dark
+    // theme and faint ink on a light one without either being written down.
+    expect(tokens()).toContain("--comu-ink: var(--vscode-foreground)");
+    expect(tokens()).toMatch(/--comu-border: color-mix\(in srgb, var\(--comu-ink\)/);
     // One palette, driven by the host. A second hardcoded set is how the old panel got light mode
     // wrong, so there must not be one.
     expect(tokens()).not.toMatch(/\[data-theme=["']light["']\]\s*\{[^}]*#[0-9a-fA-F]{3,6}/);

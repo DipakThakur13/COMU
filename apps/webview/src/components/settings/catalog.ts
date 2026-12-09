@@ -74,7 +74,7 @@ export const SETTING_COPY: Record<SettingKey, SettingCopy> = {
   },
   "repoMap.maxTokens": {
     label: "Repository outline",
-    description: "The most a ranked outline of the repository's definitions may add to each task's prompt. Also kept to a sixteenth of the model's context window.",
+    description: "How much of an outline of the repository's definitions, most important first, each task's prompt can carry. Never more than a sixteenth of the model's context window.",
     unit: "tokens",
     zero: "Off"
   },

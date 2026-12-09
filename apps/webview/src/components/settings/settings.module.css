@@ -108,7 +108,8 @@
 
 /* At a sidebar's width only the page's own name is shown; Back is the way up. */
 @container (max-width: 360px) {
-  .crumbs li:not(:last-child) {
+  .crumbs li:not(:last-child),
+  .crumbs li:last-child::before {
     display: none;
   }
 }
