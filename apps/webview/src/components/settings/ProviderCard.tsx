@@ -181,7 +181,7 @@ export function ProviderCard({ provider, testResult, testing, highlighted, onSav
               <Button
                 variant="ghost"
                 small
-                icon={revealed ? "close" : "search"}
+                icon={revealed ? "eyeOff" : "eye"}
                 label={revealed ? "Hide the key" : "Show the key you typed"}
                 aria-pressed={revealed}
                 disabled={key.length === 0}

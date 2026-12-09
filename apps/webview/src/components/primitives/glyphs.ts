@@ -35,6 +35,9 @@ export const GLYPHS = {
   edit: `<path d="M2.5 13.5 3 10.5 10.5 3 13 5.5 5.5 13z"/><path d="M9 4.5 11.5 7"/>`,
   diff: `<path d="M2.5 4.75h5M5 2.25v5M8.5 11.25h5"/><path d="M12.75 2.75 3.25 13.25"/>`,
   search: `<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>`,
+  // An eye drawn as a lens of straight segments, the node its pupil: show and hide what was typed.
+  eye: `<path d="M1.5 8 5 4.25h6L14.5 8 11 11.75H5z"/>${NODE(6.5, 6.5)}`,
+  eyeOff: `<path d="M1.5 8 5 4.25h6L14.5 8 11 11.75H5z"/>${NODE(6.5, 6.5)}<path d="M2.25 13.75 13.75 2.25"/>`,
   terminal: `<path d="M1.75 2.75h12.5v10.5H1.75z"/><path d="M4.5 6l2 2-2 2"/><rect x="8" y="9.25" width="3.5" height="1.5" fill="currentColor" stroke="none"/>`,
   git: `<circle cx="8" cy="8" r="2.75"/><path d="M1 8h4.25M10.75 8H15"/>`,
 
