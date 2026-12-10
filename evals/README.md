@@ -326,7 +326,9 @@ COMU's five failures:
 - `ts-money`: a zero subtotal printed as `-0.00`, where the request says "zero is never `-0.00`".
 
 Four of the five are a sentence of the request that no test of the model's checked, the shape every
-held-out failure had too. Decision 0028 answers it with tests written from the request alone.
+held-out failure had too. Decision 0028 answers it with tests written from the request alone, by a
+separate request that sees none of the conversation; its offline replay on 28 recorded runs is in the
+decision.
 
 The reference's four: `js-queue` (3 of 7 hidden tests failed: freed slots, the throwing task, and
 `onIdle`), `js-semver` (invalid versions did not throw; a prerelease satisfied a range it should not),

@@ -19,6 +19,12 @@ const MAX_CODE_FILE_CHARS = 15_000;
 const MAX_CODE_CHARS = 40_000;
 const MAX_TEST_FILE_CHARS = 12_000;
 const MAX_FAILURES_NAMED = 4;
+/**
+ * More failures than this and the separate reader most likely misread the code's interface, not
+ * found that many sentences missed: in the replay, the one run where eight of its tests failed was
+ * on code that passed every hidden test.
+ */
+const MAX_FAILURES = 2;
 const MAX_SOURCE_LINES = 40;
 
 export const ACCEPTANCE_SYSTEM_PROMPT = [
@@ -163,6 +169,19 @@ function escapeRegExp(text: string): string {
  * `pytest`, `node --test`) finds the new file the way it finds the others, and runs as it is.
  */
 export function acceptanceCommand(command: string, testPath: string, newPath: string): string {
+  return verboseUnittest(placeAcceptanceFile(command, testPath, newPath));
+}
+
+/**
+ * unittest names its tests only with `-v`; without it a run reports dots, and a failure could never
+ * become a finding. `-v` goes after `discover`, which must come straight after `unittest`.
+ */
+function verboseUnittest(command: string): string {
+  if (/(?:^|\s)(?:-v|--verbose)(?=$|\s)/.test(command)) return command;
+  return command.replace(/(\bpython[\d.]*\s+-m\s+unittest)(\s+discover\b)?/, (_all, run: string, discover?: string) => `${run}${discover ?? ""} -v`);
+}
+
+function placeAcceptanceFile(command: string, testPath: string, newPath: string): string {
   // A filter on test names would leave the new file's tests out, and a cut-off output their results.
   const unfiltered = fullOutputCommand(command).replace(/\s--test-name-pattern(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/g, "").replace(/\s-k\s+(?:"[^"]*"|'[^']*'|\S+)/g, "");
   // The file by path, with any `::test` after it dropped.
@@ -276,7 +295,7 @@ export function acceptanceFinding(run: AcceptanceRun): string | undefined {
     .filter(name => run.outcome.failed.includes(name))
     .map(name => ({ name, excerpt: run.outcome.errors?.[name] ?? failureExcerpt(run.output, name) }))
     .filter(f => !brokenTest(f.excerpt));
-  if (failed.length === 0 || passed.length === 0) return undefined;
+  if (failed.length === 0 || passed.length === 0 || failed.length > MAX_FAILURES) return undefined;
   const named = failed.slice(0, MAX_FAILURES_NAMED).map(f => {
     const source = testSource(run.file, f.name);
     return [

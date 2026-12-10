@@ -30,7 +30,7 @@ describe("where the acceptance file goes and how it runs", () => {
       "node --test /w/test/q.x.test.js test/other.test.js"
     );
     expect(acceptanceCommand("python3 -m unittest tests.test_schedule", "tests/test_schedule.py", "tests/test_comu_acceptance.py")).toBe(
-      "python3 -m unittest tests.test_comu_acceptance"
+      "python3 -m unittest -v tests.test_comu_acceptance"
     );
     expect(acceptanceCommand("python3 -m unittest tests.test_schedule.ScheduleTest.test_x -v", "tests/test_schedule.py", "tests/test_comu_acceptance.py")).toBe(
       "python3 -m unittest tests.test_comu_acceptance -v"
@@ -50,6 +50,10 @@ describe("where the acceptance file goes and how it runs", () => {
     expect(acceptanceCommand("npm test", "test/q.test.js", "test/q.n.test.js")).toBe("npm test");
     expect(acceptanceCommand("node --test test/*.test.ts", "test/q.test.ts", "test/q.n.test.ts")).toBe("node --test test/*.test.ts");
     expect(acceptanceCommand("python3 -m pytest -q", "tests/test_a.py", "tests/test_comu_acceptance.py")).toBe("python3 -m pytest -q");
+    expect(acceptanceCommand("python3 -m unittest discover -s tests", "tests/test_a.py", "tests/test_comu_acceptance.py")).toBe("python3 -m unittest discover -v -s tests");
+    expect(acceptanceCommand("cd /w && python -m unittest discover -s tests --verbose", "tests/test_a.py", "tests/test_comu_acceptance.py")).toBe(
+      "cd /w && python -m unittest discover -s tests --verbose"
+    );
     expect(commandNamesTest("node --test test/q.test.js", "test/q.test.js")).toBe(true);
     expect(commandNamesTest("node --test test/q.test.js", "test/other.test.js")).toBe(false);
     expect(commandNamesTest("node --test test/q.test.js.bak", "test/q.test.js")).toBe(false);
@@ -185,6 +189,16 @@ describe("reading the acceptance run", () => {
     expect(acceptanceFinding({ path: "p", file: JS_FILE, command: "c", outcome: testOutcome(nonePass)!, output: nonePass })).toBeUndefined();
     const ownFault = TAP.replace("test timed out after 30000ms", "q.addTask is not a function");
     expect(acceptanceFinding({ path: "p", file: JS_FILE, command: "c", outcome: testOutcome(ownFault)!, output: ownFault })).toBeUndefined();
+  });
+
+  it("says nothing when more than two of its tests fail: the reader more likely misread the code", () => {
+    const names = ["adds an item", "removes an item", "keeps the order", "clears everything"];
+    const file = `import test from "node:test";\n${names.map(n => `test("${n}", () => {});`).join("\n")}\n`;
+    const tap = (failing: number) =>
+      `TAP version 13\n${names.map((n, i) => `${i < failing ? "not ok" : "ok"} ${i + 1} - ${n}\n  ---\n  error: 'boom ${n}'\n  ...`).join("\n")}\n1..4\n# tests 4\n`;
+    const run = (failing: number) => acceptanceFinding({ path: "p", file, command: "c", outcome: testOutcome(tap(failing))!, output: tap(failing) });
+    expect(run(2)).toContain("2 of 4 passed");
+    expect(run(3)).toBeUndefined();
   });
 
   it("counts only the acceptance file's tests, not the project's run beside them", () => {
