@@ -291,6 +291,15 @@ export const TRUNCATED_NOTE =
   "Your last answer was cut off at the output limit while you were still thinking, before you called a tool: nothing was done, and that reasoning is gone. Do not work it all out again from the start. Take the step you had settled on now, with a tool call, and keep your reasoning short; if you are torn between two readings, check one with a quick command instead of reasoning through both.";
 export const MAX_TRUNCATED_IN_A_ROW = 3;
 
+/**
+ * An answer with no words and no tool call that the provider did not mark as cut off. Fresh run 1's
+ * js-semver: after reading three files the model reasoned for 16,384 tokens, the response came back
+ * empty without the "length" finish reason, and the task ended with nothing changed. Nobody means
+ * "done" by saying nothing; it is asked again, as a cut-off answer is.
+ */
+export const EMPTY_ANSWER_NOTE =
+  "Your last answer was empty: no words and no tool call, so nothing was done. If you were still working it out, take the step you had settled on now, with a tool call, and keep your reasoning short. If the work is done, write your final report.";
+
 export const PLAN_WITHDRAWN_NOTE =
   "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
 

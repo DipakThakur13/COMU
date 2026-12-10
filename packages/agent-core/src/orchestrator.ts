@@ -30,6 +30,7 @@ import {
   extraArgumentFinding,
   TRUNCATED_NOTE,
   MAX_TRUNCATED_IN_A_ROW,
+  EMPTY_ANSWER_NOTE,
   REPEAT_NOTE,
   STALL_NOTE_AT,
   STALL_WITHDRAWN_NOTE,
@@ -806,9 +807,10 @@ export class AgentOrchestrator {
 
       // Cut off at the output limit while still thinking, before any call or any word to the person:
       // the provider stopped it, not the model. (A long final report that is cut off still ends.)
-      if (response.truncated && !response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
+      // An empty answer the provider did not mark is treated the same: saying nothing is not "done".
+      if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
         truncatedInARow++;
-        messages.push({ role: "user", content: TRUNCATED_NOTE });
+        messages.push({ role: "user", content: response.truncated ? TRUNCATED_NOTE : EMPTY_ANSWER_NOTE });
         continue;
       }
       truncatedInARow = 0;

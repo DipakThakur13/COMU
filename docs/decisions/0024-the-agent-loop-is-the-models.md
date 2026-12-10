@@ -61,7 +61,10 @@ around it rather than in front of it:
   This happens at most three times in a row. In rounds 11 and 12, `js-lru` reasoned for two minutes
   about whether its test or its code was wrong, reached 16,384 tokens, and was taken as done: the
   checks ran and a repair round went on work not yet made. A cut-off answer with words in it is a
-  long report and still ends the task.
+  long report and still ends the task. An empty answer the provider did *not* mark as cut off is treated the
+  same way, with a note that says only that nothing was done: in the first fresh run, `js-semver`
+  reasoned for 16,384 tokens after reading three files, the answer came back with no words, no call
+  and no length flag, and the task ended with nothing changed. Saying nothing is never "done".
 - **A model going round in circles is stopped.** Three identical calls in a row get a note. Once
   something has changed, twelve calls that change nothing get a note saying so, and at twenty-four
   the tools are withdrawn so the model writes its report (a check handed back as failing restores

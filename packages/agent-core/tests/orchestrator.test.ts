@@ -4,7 +4,7 @@ import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
-import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW } from "../src/loop_support.js";
+import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW, EMPTY_ANSWER_NOTE } from "../src/loop_support.js";
 
 class MockModel implements ModelProvider {
   id = "mock";
@@ -407,6 +407,17 @@ describe("an answer cut off at the output limit", () => {
     const report = await ask([{ text: "A long report that ran o", truncated: true }, { text: "never asked for" }]);
     expect(report.lastMessages).toHaveLength(1);
     expect(report.res.finalText).toBe("A long report that ran o");
+  });
+
+  it("an empty answer the provider did not mark as cut off is asked again too, three times at most", async () => {
+    // Fresh run 1's js-semver: 16,384 tokens of reasoning came back with no words, no call and no
+    // "length" finish reason, and the task ended with nothing changed.
+    const empty = { text: "", thinking: "weighing the ranges" };
+    const once = await ask([empty, { text: "It reads the config." }]);
+    expect(once.lastMessages[1]).toEqual({ role: "user", content: EMPTY_ANSWER_NOTE });
+    expect(once.res.finalText).toBe("It reads the config.");
+    const many = await ask([empty, empty, empty, empty, { text: "never asked for" }]);
+    expect(many.lastMessages.filter(m => m?.content === EMPTY_ANSWER_NOTE)).toHaveLength(MAX_TRUNCATED_IN_A_ROW);
   });
 });
 
