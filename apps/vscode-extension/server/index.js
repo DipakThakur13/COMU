@@ -35554,6 +35554,20 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     }
     var MAX_REVIEW_DIFF = 16e3;
     var MAX_REVIEW_REQUEST = 4e3;
+    function sidedRequirements(requirements) {
+      const conditions = [];
+      const negations = [];
+      requirements.forEach((r, i) => {
+        const text = r.replace(/`[^`]*`/g, " ");
+        if (/\b(when|whenever|unless|only|if|except|until|as long as)\b/i.test(text)) conditions.push(i);
+        if (/\b(never|not|no|nothing|none|without|neither|nor)\b|n't\b/i.test(text)) negations.push(i);
+      });
+      return { conditions, negations };
+    }
+    function listRs(indexes) {
+      const names = indexes.map((i) => `R${i + 1}`);
+      return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+    }
     var MAX_REQUIREMENTS = 30;
     var MAX_REQUIREMENT_CHARS = 600;
     var ABBREVIATIONS = /\b(e\.g|i\.e|etc|vs|cf|approx|incl|no)\.(?=\s)/gi;
@@ -35630,10 +35644,13 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       }
       const requirements = requestRequirements(request);
       if (requirements.length >= 2) {
+        const sides = sidedRequirements(requirements);
         lines.push(
           "",
           "The request, a piece at a time:",
           ...requirements.map((r, i) => `R${i + 1}. ${r}`),
+          ...sides.conditions.length > 0 ? [`${listRs(sides.conditions)} ${sides.conditions.length === 1 ? "holds" : "hold"} only under a condition (when, unless, only, if): test both sides, the case where the condition holds and the case where it does not.`] : [],
+          ...sides.negations.length > 0 ? [`${listRs(sides.negations)} ${sides.negations.length === 1 ? "says" : "say"} something must not happen (never, not, no): test the case that would make it happen, and check that it does not.`] : [],
           "",
           'For each piece that asks for something, find the test that checks it: one whose expected value comes from the request\'s words, and that would fail if the code did not do it. Where a piece asks for several things, each needs its check. Where the request reports a problem ("X happens", "it crashes when Y", "`list` rewrites the file"), that describes what goes wrong now, not something to build: check that it no longer happens, and that what the request says should happen instead does. Where no test checks a piece, write one now, with the request\'s own expected value, and run it. A piece that only describes the situation needs none. In your final report, list each R number with the test that checks it, or "describes only".'
         );
