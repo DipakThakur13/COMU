@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -216,6 +216,30 @@ describe("a request for the same results", () => {
     expect(text).toMatch(/5\. The request asks for the same results as before/);
     expect(text).toMatch(/git show HEAD:<path>/);
     expect(reviewMessage("Add a --dry-run flag.", [{ path: "a.js", diff: "+x" }])).not.toMatch(/5\. The request asks/);
+  });
+});
+
+describe("a request that says what must not happen", () => {
+  const flag = "Add a `--dry-run` option to the cleanup CLI (`node bin/cleanup.js <dir> --days N`). With it, nothing is deleted; instead it prints `would delete <path>` for each file that would be removed (same paths and order as the normal `deleted <path>` lines), then a final line `<N> files would be deleted`. Without the flag, behaviour is unchanged.";
+
+  it("has those clauses found, and the review asks for the files to be listed before and after", () => {
+    // Round 14's js-cli-flag: the dry run printed the right lines and deleted the files anyway.
+    expect(forbiddenEffects(flag)).toEqual(["With it, nothing is deleted"]);
+    expect(forbiddenEffects("Add --check. It never writes to disk; it only reports.")).toEqual(["It never writes to disk"]);
+    expect(forbiddenEffects("The importer must not modify the source file.")).toEqual(["The importer must not modify the source file"]);
+    expect(forbiddenEffects("No files are touched in preview mode.")).toEqual(["No files are touched in preview mode"]);
+    expect(forbiddenEffects("Sync only what changed, without uploading the rest again.")).toEqual(["Sync only what changed, without uploading the rest again"]);
+    const text = reviewMessage(flag, [{ path: "bin/cleanup.js", diff: "+x" }]);
+    expect(text).toContain('The request says what must not happen: "With it, nothing is deleted"');
+    expect(text).toMatch(/list it again and compare/);
+  });
+
+  it("is not found in requests about results or about which files to edit", () => {
+    expect(forbiddenEffects("Make it faster without changing its results.")).toEqual([]);
+    expect(forbiddenEffects("Do not change the existing tests.")).toEqual([]);
+    expect(forbiddenEffects("Do not change anything else in the file.")).toEqual([]);
+    expect(forbiddenEffects("Rename it everywhere. Do not keep the old name as an alias.")).toEqual([]);
+    expect(reviewMessage("Fix the bug.", [{ path: "a.js", diff: "+x" }])).not.toMatch(/must not happen/);
   });
 });
 

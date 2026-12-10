@@ -96,7 +96,13 @@ Some requests get a check of their own, numbered after the four every review has
   where the old one listed values by their first appearance, and the second random input would
   have shown that;
 - "too slow", "faster", "linear time" and the like: time the new code at the size the request names
-  and at twice that size. Linear code takes about twice as long.
+  and at twice that size. Linear code takes about twice as long;
+- "nothing is deleted", "never writes", "must not modify", "without uploading" and the like
+  (`forbiddenEffects`): the clause is quoted back, with a request to list the files before and
+  after a run in a scratch folder and compare, since output can be right while files change. In
+  round 14, `js-cli-flag`'s dry run printed the right lines while `cleanup()` still deleted the
+  files: the flag reached the code that prints, not the code that deletes. The model saw a file
+  gone after a dry run, and a normal run after it finding nothing, and put both down to the clock.
 
 The review also asks the model to name, for each requirement, the code that makes it hold, followed
 into the functions it calls. In round 5, `js-cli-flag`'s `--dry-run` printed the right lines while
