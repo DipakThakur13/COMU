@@ -1412,3 +1412,38 @@ export function untestedTextFindings(request: string, files: ReadonlyArray<{ pat
   }
   return findings;
 }
+
+/** Whether the request reports something broken, so that a test written for it should fail on the code as it was. */
+export function reportsBugs(request: string): boolean {
+  return /\b(bugs?|crash(es|ed|ing)?|broken|reported|regressions?|does not work|doesn't work|(is|are|comes?) (out )?wrong)\b/i.test(request);
+}
+
+/** The text a test is found by in its file: a unittest or pytest id's function name, or the title as written. */
+function testKey(name: string): string {
+  const unittest = name.match(/^(\w+) \([\w.]+\)$/);
+  if (unittest) return unittest[1];
+  const pytest = name.match(/::(\w+)(?:\[.*\])?$/);
+  if (pytest) return pytest[1];
+  return name.replace(/^.* > /, "").trim();
+}
+
+/** Tests in `names` that a test file changed in the task has now and did not have before. */
+export function addedTests(names: readonly string[], testFiles: ReadonlyArray<{ before: string; after: string }>): string[] {
+  return names.filter(name => {
+    const key = testKey(name);
+    return key.length > 2 && testFiles.some(f => f.after.includes(key) && !f.before.includes(key));
+  });
+}
+
+/**
+ * Said when tests the model added for a reported problem pass on the code as it was. Such a test
+ * does not set up what the report describes, so it passes whether the problem is fixed or not. In
+ * the second held-out run, `js-ndjson` was to decode characters split across chunks; the model's
+ * test wrote each character in one chunk, passed on the old code too, and the fix it approved did
+ * not handle a split character.
+ */
+export function passesOnOldCodeFinding(command: string, tests: readonly string[]): string {
+  const shown = tests.slice(0, 8).map(t => `\`${t}\``).join(", ");
+  const more = tests.length > 8 ? ` and ${tests.length - 8} more` : "";
+  return `COMU ran \`${command}\` on a copy of the project with your changes to the code taken out and your tests kept. These tests you added passed there too: ${shown}${more}. A test that passes on the code as it was does not show a reported problem fixed. For each, find the problem in the request it is meant to show and make the test set it up exactly as the request describes (the input, the order, how and in what pieces it arrives); check that it fails on the old code and passes on yours. A test of behaviour that was already right can stay, but each reported problem needs one that fails on the old code.`;
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -821,5 +821,33 @@ describe("exact text from the request that no test checks", () => {
     expect(untestedTextFindings(request, [{ path: "src/emitter.js", content: "// Unhandled error event\nthrow err;\n" }], [])).toEqual([]);
     expect(untestedTextFindings(request, [{ path: "src/routes.ts", content: "return { status: 404, body: null };\n" }], [])).toEqual([]);
     expect(untestedTextFindings(request, [{ path: "test/emitter.test.js", content: "throw new Error(\"Unhandled error event\");\n" }], [])).toEqual([]);
+  });
+});
+
+describe("tests added for a reported problem that pass on the old code", () => {
+  it("knows a request that reports something broken", () => {
+    expect(reportsBugs("Users have reported problems with `Emitter`.")).toBe(true);
+    expect(reportsBugs("Records come out broken, or the parser throws.")).toBe(true);
+    expect(reportsBugs("The billing job crashes for customers who signed up on the 31st.")).toBe(true);
+    expect(reportsBugs("Add `src/retry.js` exporting `withRetry`.")).toBe(false);
+    expect(reportsBugs("Rename `get_user` to `fetch_user` everywhere.")).toBe(false);
+  });
+
+  it("takes as added the tests a changed test file has now and did not have before", () => {
+    const before = 'test("keeps order", () => {});\n';
+    const after = before + 'test("decodes a character split across chunks", () => {});\n';
+    expect(addedTests(["keeps order", "decodes a character split across chunks"], [{ before, after }])).toEqual(["decodes a character split across chunks"]);
+    const py = { before: "def test_old(self):\n", after: "def test_old(self):\ndef test_month_end(self):\n" };
+    expect(addedTests(["test_old (tests.test_schedule.T.test_old)", "test_month_end (tests.test_schedule.T.test_month_end)", "tests/test_schedule.py::T::test_month_end"], [py])).toEqual([
+      "test_month_end (tests.test_schedule.T.test_month_end)",
+      "tests/test_schedule.py::T::test_month_end"
+    ]);
+  });
+
+  it("names the command and the tests, and asks for each problem set up as the request describes it", () => {
+    const finding = passesOnOldCodeFinding("node --test", ["decodes multi-byte UTF-8 characters correctly"]);
+    expect(finding).toContain("COMU ran `node --test` on a copy of the project with your changes to the code taken out and your tests kept.");
+    expect(finding).toContain("`decodes multi-byte UTF-8 characters correctly`");
+    expect(finding).toContain("check that it fails on the old code and passes on yours");
   });
 });

@@ -841,3 +841,101 @@ describe("exact text from the request that the code writes and no test checks", 
     expect(review).toContain("The request gives the exact text `Unhandled error event`, and `src/emitter.js` writes it, but no test checks for it.");
   });
 });
+
+describe("tests added for a reported problem that pass on the old code", () => {
+  // The second held-out js-ndjson: the test for characters split across chunks wrote each one in a
+  // single chunk, so it passed on the old code as well, and the fix did not handle a split.
+  const setup = async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = await import("node:fs");
+    const { join, dirname } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const root = mkdtempSync(join(tmpdir(), "comu-oldcode-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/parse.js"), "old code\n");
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        mkdirSync(dirname(join(root, args.path)), { recursive: true });
+        writeFileSync(join(root, args.path), args.content);
+        return { status: "ok" };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        if (!existsSync(join(root, args.path))) throw new Error("ENOENT");
+        return { content: readFileSync(join(root, args.path), "utf8"), hash: "h" };
+      }
+    });
+    const ranIn: string[] = [];
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      // The split-character test passes on either code; the order test only on the new code.
+      execute: async (_args: any, context: any) => {
+        const where = context.workspace.rootPath as string;
+        ranIn.push(where);
+        const fixed = readFileSync(join(where, "src/parse.js"), "utf8").includes("new code");
+        const stdout = `TAP version 13\nok 1 - decodes a character split across chunks\n${fixed ? "ok" : "not ok"} 2 - keeps records in order\n1..2\n`;
+        return { exitCode: fixed ? 0 : 1, stdout, stderr: "" };
+      }
+    });
+    return { root, registry, ranIn, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  };
+  const reviewOf = async (prompt: string) => {
+    const { root, registry, ranIn, cleanup } = await setup();
+    const tests = 'test("decodes a character split across chunks", () => {});\ntest("keeps records in order", () => {});\n';
+    const script: ModelResponse[] = [
+      write("w1", "src/parse.js", "new code\n"),
+      write("w2", "test/parse.test.js", tests),
+      { text: "", toolCalls: [{ id: "c1", name: "execute_command", arguments: { command: "node --test" } }] },
+      { text: "Done." },
+      { text: "Checked." }
+    ];
+    const requests: any[] = [];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    await orchestrator.run({
+      taskId: "t-oldcode",
+      workspaceRoot: root,
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: prompt,
+      limits: { maxSteps: 12, maxToolCalls: 12, maxExecutionTimeMs: 10000 },
+      onEvent: () => {}
+    });
+    cleanup();
+    const review = requests.map(r => r.messages.at(-1).content as string).find(c => c.startsWith("Before this is handed over")) ?? "";
+    return { review, ranIn, root };
+  };
+
+  it("names a test that passes on the old code, and not one that fails there", async () => {
+    const { review, ranIn, root } = await reviewOf("Records come out broken when a character is split across chunks. Fix it.");
+    expect(ranIn.length).toBe(2);
+    expect(ranIn[1]).not.toBe(root);
+    expect(review).toContain("These tests you added passed there too: `decodes a character split across chunks`.");
+    expect(review).not.toContain("`keeps records in order`");
+  });
+
+  it("runs nothing more for a request that reports nothing broken", async () => {
+    const { review, ranIn } = await reviewOf("Add a parser for records split across chunks.");
+    expect(ranIn.length).toBe(1);
+    expect(review).toContain("Before this is handed over");
+    expect(review).not.toContain("passed there too");
+  });
+});

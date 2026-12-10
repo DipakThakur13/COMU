@@ -126,6 +126,17 @@ files without running anything (`interfaceFindings`):
   argument and with an `Error`, never with anything else. Over the recorded runs of both agents, the
   check named that text in this task's two COMU runs (one passed, by luck) and nothing else.
 
+- tests the model added for a request that reports something broken, which pass on the code as it
+  was (`testsPassingOnOldCode`). If the last test command ran on the files as they are now, COMU
+  runs it again in a scratch copy of the workspace (the project's `node_modules` or virtualenv
+  linked in) with each changed code file put back as it was and the test files kept, and names any
+  test the task added that passes there too: it does not set up the reported problem. The command
+  runs only if the approval rules would let the model run it without asking. In the second held-out
+  run, `js-ndjson` was to decode characters split across chunks; the model's test wrote each
+  character in one chunk and passed on the old code, and the final code failed the hidden test
+  that feeds one byte at a time. Run on that workspace, the old code passed 7 of the model's 11
+  added tests, that one among them.
+
 The findings about a file's own content (the export, the options object, the list lookup, the extra
 arguments, the stub default, the `parseInt`) are also said in the result of the write that produced it, each at most twice, since the
 review only comes when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes

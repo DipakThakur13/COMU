@@ -65,6 +65,10 @@ import {
   lenientParseFindings,
   requestedTexts,
   untestedTextFindings,
+  reportsBugs,
+  addedTests,
+  passesOnOldCodeFinding,
+  type TestOutcome,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -75,8 +79,9 @@ import {
   stallNote
 } from "./loop_support.js";
 import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DIAGNOSTICS } from "./diagnostics_feedback.js";
-import { existsSync } from "node:fs";
-import { resolve as resolvePath, relative as relativePath, isAbsolute } from "node:path";
+import { existsSync, promises as fsp } from "node:fs";
+import { resolve as resolvePath, relative as relativePath, isAbsolute, join as joinPath, dirname } from "node:path";
+import { createScratchCopy, type ScratchCopy } from "./scratch_copy.js";
 import {
   TaskPlan,
   VerificationResult,
@@ -553,6 +558,8 @@ export class AgentOrchestrator {
     // Each command run, with the changed files as they were then: a program never run since its last change is named in the review.
     const commandsRun: Array<{ command: string; contents: Map<string, string | undefined> }> = [];
     const workspacePath = (path: string) => (isAbsolute(path) ? relativePath(ctx.workspaceRoot, path).split("\\").join("/") : path);
+    // The last command that ran tests, with what each changed file held when it ran.
+    let lastTestRun: { command: string; outcome: TestOutcome; contents: Map<string, string | undefined> } | undefined;
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
     let changeMark = "";
@@ -913,6 +920,15 @@ export class AgentOrchestrator {
               ...extraArguments,
               ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
               ...(await this.untestedRequirements(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx)),
+              ...(await this.testsPassingOnOldCode(ctx.userPrompt, ctx.workspaceRoot, changeSet, lastTestRun, workspacePath, command => {
+                try {
+                  const tool = this.registry.get("execute_command");
+                  if (!approvalGate.requiresApproval(tool, { command })) return true;
+                  return approvalGate.findGrant(approvalGate.buildPayload(tool, { command }, { exists: false, content: undefined })) !== undefined;
+                } catch {
+                  return false;
+                }
+              }, runtimeToolCtx)),
               ...[unseenFormatsFinding(formats.map(f => f.text).filter(text => !formatsPrinted.has(text)))].filter((f): f is string => f !== undefined)
             ])
           });
@@ -1363,6 +1379,9 @@ export class AgentOrchestrator {
               if (outcome && command) {
                 changesSinceTests.clear();
                 oneOffSinceTests = 0;
+                if (typeof tc.arguments?.command === "string") {
+                  lastTestRun = { command: tc.arguments.command, outcome, contents: commandsRun[commandsRun.length - 1]?.contents ?? new Map() };
+                }
                 const files = new Map(Array.from(changeSet.changes.values()).map(change => [change.path, change.newContent] as const));
                 const run = testRuns.record(command, outcome, files);
                 const notes: string[] = [];
@@ -1642,6 +1661,65 @@ export class AgentOrchestrator {
     }
     if (texts.length > 0) findings.push(...untestedTextFindings(request, files, testTexts));
     return findings;
+  }
+
+  /**
+   * Tests the model added for a reported problem that pass on the code as it was (decision 0025).
+   * The last test command, if it ran on the code as it is now, is run again in a scratch copy of the
+   * workspace with each changed code file put back as it was and the test files kept; any test it
+   * added that passes there too is named. Only a command COMU may run without asking is run, and
+   * only for a request that reports something broken.
+   */
+  private async testsPassingOnOldCode(
+    request: string,
+    workspaceRoot: string,
+    changeSet: any,
+    run: { command: string; outcome: TestOutcome; contents: Map<string, string | undefined> } | undefined,
+    workspacePath: (path: string) => string,
+    mayRun: (command: string) => boolean,
+    toolCtx: any
+  ): Promise<string[]> {
+    if (!run || !reportsBugs(request)) return [];
+    const changes = Array.from(changeSet.changes.values()).map((change: any) => ({
+      path: workspacePath(change.path),
+      before: change.originalContent as string | undefined,
+      after: change.newContent as string | undefined,
+      created: change.operation === "CREATE"
+    }));
+    // The run must be of the files as they are now.
+    if (changes.some(c => run.contents.get(c.path) !== c.after)) return [];
+    const testFiles = changes.filter(c => isTestPath(c.path) && typeof c.after === "string").map(c => ({ before: c.before ?? "", after: c.after as string }));
+    const added = addedTests(run.outcome.passed, testFiles);
+    const code = changes.filter(c => !isTestPath(c.path));
+    if (added.length === 0 || code.length === 0 || !mayRun(run.command)) return [];
+    let copy: ScratchCopy | undefined;
+    try {
+      copy = await createScratchCopy(workspaceRoot);
+      // Dependencies are not copied; the copy uses the project's own.
+      for (const dir of ["node_modules", ".venv", "venv"]) {
+        if (existsSync(joinPath(workspaceRoot, dir))) await fsp.symlink(joinPath(workspaceRoot, dir), joinPath(copy.root, dir), "dir");
+      }
+      for (const c of code) {
+        const target = joinPath(copy.root, c.path);
+        if (c.created || typeof c.before !== "string") {
+          await fsp.rm(target, { force: true });
+        } else {
+          await fsp.mkdir(dirname(target), { recursive: true });
+          await fsp.writeFile(target, c.before);
+        }
+      }
+      const command = run.command.split(workspaceRoot).join(copy.root);
+      const res = (await this.executor.execute("execute_command", { command }, { ...toolCtx, workspace: { ...toolCtx.workspace, rootPath: copy.root } })) as any;
+      const outcome = testOutcome(`${res?.stdout ?? ""}\n${res?.stderr ?? ""}`);
+      if (!outcome) return [];
+      const still = added.filter(name => outcome.passed.includes(name));
+      return still.length > 0 ? [passesOnOldCodeFinding(run.command, still)] : [];
+    } catch {
+      // No copy, or the command could not run there: the review goes on without this.
+      return [];
+    } finally {
+      await copy?.remove().catch(() => undefined);
+    }
   }
 
   private async unpassedParameters(changeSet: any, workspaceRoot: string, toolCtx: any): Promise<string[]> {
