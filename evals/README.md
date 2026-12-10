@@ -82,6 +82,7 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round9-reference` | reference | The bar a fourth time, straight after round 9 | 9 / 13 | 0.7M³ |
 | `round10-comu` | COMU | The review asks for proof that can fail, not pointing; a parameter no call passes; tests that passed and fail again named | **12 / 13** | 3.8M |
 | `round11-comu` | COMU | A test that has failed after every change and never passed is questioned | 11 / 13 | 3.6M |
+| `round12-comu` | COMU | Output held to the line formats the request gives; one error behind many failures named | 11 / 13 | 3.0M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
@@ -89,7 +90,7 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 
 The reference loop scored 10, 7, 11 and 9 on the same tasks: provider throttling and the model's
 own variance move a single run by several tasks. Rounds 8 and 10 are the best runs by either agent, 12 of 13.
-Over each agent's three most recent runs COMU passed 33 of 39 (10, 12 and 11) and the reference 27
+Over each agent's three most recent runs COMU passed 34 of 39 (12, 11 and 11) and the reference 27
 of 39 (7, 11 and 9). Run back to back, COMU won rounds 3 (11 to 7) and 9 (10 to 9) and lost round 6
 (10 to 11); the reference won the baseline, 10 to 6. In round 9 COMU passed the Python tasks the reference
 dropped (`py-perf`, `py-rename`, `py-unicode`) and the reference passed the JavaScript tasks COMU
@@ -110,4 +111,24 @@ passed, and asks for it to be checked against the request by hand. In round 11 t
 both notes and swapped between two versions of the file until time ran out; its code then passed
 six of the seven hidden tests. The same round's `js-cli-flag` printed `would delete would delete
 old.txt` four times and reported the flag as working; COMU now names output lines that do not fit
-a format the request gives. Each run's table is in `results/<label>/summary.md`.
+a format the request gives.
+
+Round 12's first attempt was lost when the machine restarted after six tasks; in it, `js-cli-flag`
+passed, the doubled prefix named by the format check. In the rerun, the first test file for
+`js-lru` failed 24 tests on one error, `assert.strictEqual is not a function`; COMU named it, and
+the next run failed 9. `js-lru` then passed, COMU's first pass of it since round 5, at the time
+limit, with seven of the model's own tests still failing. They expected keys in the wrong order
+and moved a clock the cache never read, and the model rewrote the code seven times without
+touching them; COMU now says when the latest changes all went to the code and the failing tests
+are ones written in the task. `js-cli-flag`'s normal run lost its `deleted ` prefix, and `py-perf`
+listed duplicates by their second appearance instead of their first. Both had compared new with
+old too loosely: on a few inputs the model picked, or not at all. The review now asks for both
+versions of a program run the same way, and for a loop over 1,000 seeded random inputs.
+
+Throttling takes much of the time limit. In rounds 10 and 11, waiting out 429 refusals cost about
+220 seconds a task (430 of `py-cli-spec`'s 669 in round 11). Across rounds 10 to 12, the share of
+first requests refused grew with the requests sent in the minute before: 28% after three or fewer,
+67% after twelve or more. In round 10 about one request in six carried no work: a plan update sent
+alone, or a finished plan sent again. COMU now asks for plan
+updates and independent reads to go with other calls, and for the final report once the plan is
+done. Each run's table is in `results/<label>/summary.md`.
