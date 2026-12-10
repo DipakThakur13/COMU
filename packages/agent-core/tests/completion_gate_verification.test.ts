@@ -916,6 +916,8 @@ describe("tests added for a reported problem that pass on the old code", () => {
       autonomy: "auto",
       systemPrompt: "sys",
       userPrompt: prompt,
+      // This check alone; the acceptance tests have their own.
+      acceptanceTests: false,
       limits: { maxSteps: 12, maxToolCalls: 12, maxExecutionTimeMs: 10000 },
       onEvent: () => {}
     });
@@ -937,5 +939,126 @@ describe("tests added for a reported problem that pass on the old code", () => {
     expect(ranIn.length).toBe(1);
     expect(review).toContain("Before this is handed over");
     expect(review).not.toContain("passed there too");
+  });
+});
+
+describe("acceptance tests written from the request alone", () => {
+  // Fresh run 1's js-queue: the model's test checked that a task throwing at once rejects its add,
+  // not that the queue went on after it, and the slot it held was never freed.
+  const run = async (opts: { acceptance?: boolean; answer?: string } = {}) => {
+    const { ACCEPTANCE_SYSTEM_PROMPT } = await import("../src/acceptance.js");
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = await import("node:fs");
+    const { join, dirname } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const root = mkdtempSync(join(tmpdir(), "comu-acceptance-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/queue.js"), "old code\n");
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        mkdirSync(dirname(join(root, args.path)), { recursive: true });
+        writeFileSync(join(root, args.path), args.content);
+        return { status: "ok" };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        if (!existsSync(join(root, args.path))) throw new Error("ENOENT");
+        return { content: readFileSync(join(root, args.path), "utf8"), hash: "h" };
+      }
+    });
+    const ran: Array<{ where: string; command: string }> = [];
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      // The model's own file passes; the acceptance file, where it exists, fails one of its two tests.
+      execute: async (args: any, context: any) => {
+        const where = context.workspace.rootPath as string;
+        ran.push({ where, command: args.command });
+        const acceptance = args.command.includes("comu-acceptance") && existsSync(join(where, "test/queue.comu-acceptance.test.js"));
+        const stdout = acceptance
+          ? "TAP version 13\nok 1 - resolves with what the task returns\nnot ok 2 - a task that throws at once rejects, and the queue goes on\n  ---\n  error: 'test timed out after 30000ms'\n  ...\n1..2\n"
+          : "TAP version 13\nok 1 - rejects when a task throws\n1..1\n";
+        return { exitCode: acceptance ? 1 : 0, stdout, stderr: "" };
+      }
+    });
+    const tests = 'test("rejects when a task throws", () => {});\n';
+    const script: ModelResponse[] = [
+      write("w1", "src/queue.js", "new code\n"),
+      write("w2", "test/queue.test.js", tests),
+      { text: "", toolCalls: [{ id: "c1", name: "execute_command", arguments: { command: "node --test test/queue.test.js" } }] },
+      { text: "Done." },
+      { text: "Checked." }
+    ];
+    const answer =
+      opts.answer ??
+      '```js\ntest("resolves with what the task returns", async () => {});\ntest("a task that throws at once rejects, and the queue goes on", async () => {\n  await q.add(() => { throw new Error("now"); });\n});\n```';
+    const requests: any[] = [];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      if (req.systemPrompt === ACCEPTANCE_SYSTEM_PROMPT) return { text: answer, usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } };
+      return generate(req);
+    };
+    const events: any[] = [];
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    await orchestrator.run({
+      taskId: "t-acceptance",
+      workspaceRoot: root,
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "A task that throws before it returns a promise should reject its add, and the queue should go on.",
+      limits: { maxSteps: 12, maxToolCalls: 12, maxExecutionTimeMs: 10000 },
+      ...(opts.acceptance === false ? { acceptanceTests: false } : {}),
+      onEvent: e => events.push(e)
+    });
+    const leftInWorkspace = existsSync(join(root, "test/queue.comu-acceptance.test.js"));
+    rmSync(root, { recursive: true, force: true });
+    const review = requests.map(r => r.messages.at(-1)?.content as string).find(c => typeof c === "string" && c.startsWith("Before this is handed over")) ?? "";
+    const asked = requests.filter(r => r.systemPrompt === ACCEPTANCE_SYSTEM_PROMPT);
+    return { review, ran, root, asked, events, leftInWorkspace };
+  };
+
+  it("asks for tests from the request, runs them in a copy and names the one that failed", async () => {
+    const { review, ran, root, asked, events, leftInWorkspace } = await run();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].tools).toEqual([]);
+    expect(asked[0].prompt).toContain("the queue should go on");
+    expect(asked[0].prompt).toContain("`test/queue.test.js`:");
+    expect(ran).toHaveLength(2);
+    expect(ran[1].where).not.toBe(root);
+    expect(ran[1].command).toBe("node --test test/queue.comu-acceptance.test.js");
+    expect(review).toContain("1 of 2 passed; these failed:");
+    expect(review).toContain("`a task that throws at once rejects, and the queue goes on`:");
+    expect(review).toContain("test timed out after 30000ms");
+    expect(leftInWorkspace).toBe(false);
+    // Its tokens are counted like any request's, on a channel the interface never shows as the reply.
+    const succeeded = events.filter(e => e.type === "model_request.succeeded" && e.subagentId === "acceptance-tests");
+    expect(succeeded).toHaveLength(1);
+    expect(succeeded[0].usage.totalTokens).toBe(15);
+  });
+
+  it("does nothing when a host turns it off, and the review goes on when the answer has no file", async () => {
+    const off = await run({ acceptance: false });
+    expect(off.asked).toHaveLength(0);
+    expect(off.ran).toHaveLength(1);
+    expect(off.review).toContain("Before this is handed over");
+    const noFile = await run({ answer: "I cannot write tests for this." });
+    expect(noFile.asked).toHaveLength(1);
+    expect(noFile.ran).toHaveLength(1);
+    expect(noFile.review).toContain("Before this is handed over");
+    expect(noFile.review).not.toContain("passed; these failed");
   });
 });

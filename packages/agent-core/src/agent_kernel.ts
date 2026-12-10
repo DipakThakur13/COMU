@@ -58,6 +58,8 @@ export interface AgentKernelInput {
   offeredTools?: string[];
   /** See OrchestratorContext.review. */
   review?: boolean;
+  /** See OrchestratorContext.acceptanceTests. */
+  acceptanceTests?: boolean;
   workspaceRoot: string;
   workspaceId?: string;
   limits: AgentLimits;

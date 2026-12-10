@@ -1428,7 +1428,7 @@ export function reportsBugs(request: string): boolean {
 }
 
 /** The text a test is found by in its file: a unittest or pytest id's function name, or the title as written. */
-function testKey(name: string): string {
+export function testKey(name: string): string {
   const unittest = name.match(/^(\w+) \([\w.]+\)$/);
   if (unittest) return unittest[1];
   const pytest = name.match(/::(\w+)(?:\[.*\])?$/);

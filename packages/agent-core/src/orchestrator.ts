@@ -83,6 +83,7 @@ import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DI
 import { existsSync, promises as fsp } from "node:fs";
 import { resolve as resolvePath, relative as relativePath, isAbsolute, join as joinPath, dirname } from "node:path";
 import { createScratchCopy, type ScratchCopy } from "./scratch_copy.js";
+import { ACCEPTANCE_SYSTEM_PROMPT, acceptanceCommand, acceptanceFileFrom, acceptanceFinding, acceptancePath, acceptancePrompt, commandNamesTest } from "./acceptance.js";
 import {
   TaskPlan,
   VerificationResult,
@@ -315,6 +316,7 @@ export class AgentOrchestrator {
       sandbox: ctx.sandbox,
       offeredTools: ctx.offeredTools,
       review: ctx.review,
+      acceptanceTests: ctx.acceptanceTests,
       workspaceRoot: ctx.workspaceRoot,
       workspaceId: ctx.workspaceId,
       limits: ctx.limits,
@@ -902,6 +904,16 @@ export class AgentOrchestrator {
               path: isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
               content: change.newContent as string
             }));
+          // A command COMU runs on its own, in a copy: only one it may run without asking.
+          const mayRunQuietly = (command: string): boolean => {
+            try {
+              const tool = this.registry.get("execute_command");
+              if (!approvalGate.requiresApproval(tool, { command })) return true;
+              return approvalGate.findGrant(approvalGate.buildPayload(tool, { command }, { exists: false, content: undefined })) !== undefined;
+            } catch {
+              return false;
+            }
+          };
           const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
           const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
           const extraArguments: string[] = [];
@@ -922,15 +934,8 @@ export class AgentOrchestrator {
               ...extraArguments,
               ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
               ...(await this.untestedRequirements(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx)),
-              ...(await this.testsPassingOnOldCode(ctx.userPrompt, ctx.workspaceRoot, changeSet, lastTestRun, workspacePath, command => {
-                try {
-                  const tool = this.registry.get("execute_command");
-                  if (!approvalGate.requiresApproval(tool, { command })) return true;
-                  return approvalGate.findGrant(approvalGate.buildPayload(tool, { command }, { exists: false, content: undefined })) !== undefined;
-                } catch {
-                  return false;
-                }
-              }, runtimeToolCtx)),
+              ...(await this.testsPassingOnOldCode(ctx.userPrompt, ctx.workspaceRoot, changeSet, lastTestRun, workspacePath, mayRunQuietly, runtimeToolCtx)),
+              ...(await this.acceptanceFindings(ctx, changeSet, lastTestRun, workspacePath, mayRunQuietly, runtimeToolCtx)),
               ...[unseenFormatsFinding(formats.map(f => f.text).filter(text => !formatsPrinted.has(text)))].filter((f): f is string => f !== undefined)
             ])
           });
@@ -1718,6 +1723,81 @@ export class AgentOrchestrator {
       return still.length > 0 ? [passesOnOldCodeFinding(run.command, still)] : [];
     } catch {
       // No copy, or the command could not run there: the review goes on without this.
+      return [];
+    } finally {
+      await copy?.remove().catch(() => undefined);
+    }
+  }
+
+  /**
+   * Acceptance tests written from the request alone (decision 0026, acceptance.ts). When the last
+   * test command ran on the code as it is now and COMU may run it without asking, a separate request
+   * with no tools and none of the conversation writes a test file from the request, imitating one of
+   * the model's test files; it runs in a scratch copy with that command, and its failing tests are
+   * named in the review. Anything that goes wrong on the way leaves the review as it was.
+   */
+  private async acceptanceFindings(
+    ctx: OrchestratorContext,
+    changeSet: any,
+    run: { command: string; outcome: TestOutcome; contents: Map<string, string | undefined> } | undefined,
+    workspacePath: (path: string) => string,
+    mayRun: (command: string) => boolean,
+    toolCtx: any
+  ): Promise<string[]> {
+    if (!run || ctx.acceptanceTests === false) return [];
+    const changes = Array.from(changeSet.changes.values()).map((change: any) => ({
+      path: workspacePath(change.path),
+      after: change.newContent as string | undefined
+    }));
+    if (changes.some(c => run.contents.get(c.path) !== c.after)) return [];
+    const source = (c: { path: string; after: string | undefined }): c is { path: string; after: string } =>
+      typeof c.after === "string" && /\.(py|[cm]?[jt]sx?)$/.test(c.path);
+    const tests = changes.filter(source).filter(c => isTestPath(c.path));
+    const code = changes.filter(source).filter(c => !isTestPath(c.path));
+    if (tests.length === 0 || code.length === 0) return [];
+    const style = tests.find(t => commandNamesTest(run.command, t.path)) ?? tests[0];
+    const newPath = acceptancePath(style.path);
+    if (changes.some(c => c.path === newPath) || existsSync(joinPath(ctx.workspaceRoot, newPath))) return [];
+    const command = acceptanceCommand(run.command, style.path, newPath);
+    if (!mayRun(command)) return [];
+    this.transition(ctx, "VERIFYING", "Writing tests from the request");
+    let file: string | undefined;
+    try {
+      // Its own channel, so its answer is never shown as the assistant's; its tokens are counted as usual.
+      const manager = new ModelRequestManager(this.model, ctx.onEvent, {
+        modelRequestTimeoutMs: ctx.limits.modelRequestTimeoutMs,
+        streamChannel: "subagent",
+        subagentId: "acceptance-tests"
+      });
+      const prompt = acceptancePrompt({
+        request: ctx.userPrompt,
+        code: code.map(c => ({ path: c.path, content: c.after })),
+        testFile: { path: style.path, content: style.after },
+        newPath
+      });
+      const answer = await manager.execute(ctx.taskId, ctx.taskId, { prompt, systemPrompt: ACCEPTANCE_SYSTEM_PROMPT, messages: [], tools: [] }, ctx.abortSignal);
+      file = acceptanceFileFrom(answer.text ?? "");
+    } catch {
+      return [];
+    }
+    if (!file) return [];
+    let copy: ScratchCopy | undefined;
+    try {
+      copy = await createScratchCopy(ctx.workspaceRoot);
+      for (const dir of ["node_modules", ".venv", "venv"]) {
+        if (existsSync(joinPath(ctx.workspaceRoot, dir))) await fsp.symlink(joinPath(ctx.workspaceRoot, dir), joinPath(copy.root, dir), "dir");
+      }
+      const target = joinPath(copy.root, newPath);
+      await fsp.mkdir(dirname(target), { recursive: true });
+      await fsp.writeFile(target, file);
+      const inCopy = command.split(ctx.workspaceRoot).join(copy.root);
+      const res = (await this.executor.execute("execute_command", { command: inCopy }, { ...toolCtx, workspace: { ...toolCtx.workspace, rootPath: copy.root } })) as any;
+      const output = `${res?.stdout ?? ""}\n${res?.stderr ?? ""}`.split(copy.root).join(ctx.workspaceRoot);
+      const outcome = testOutcome(output);
+      if (!outcome) return [];
+      const finding = acceptanceFinding({ path: newPath, file, command, outcome, output });
+      return finding ? [finding] : [];
+    } catch {
       return [];
     } finally {
       await copy?.remove().catch(() => undefined);
