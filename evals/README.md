@@ -546,6 +546,7 @@ Five of the six tasks missed one or two hidden tests each:
 | `sealed1-comu` | COMU | COMU after `blind5`, on six tasks nothing was built from | 1 / 6, 37 of 55 hidden tests | 7.4M |
 | `sealed1-reference` | reference | The bar, straight after | 0 / 6, 29 of 55 hidden tests | 9.0M |
 | `sealed2-comu` | COMU | Answers capped at 8,192 output tokens (since reverted) | 1 / 6, 31 of 55 hidden tests | 5.4M |
+| `sealed3-comu` | COMU | Back at 16,384; a task with no usable answer fails as such | 0 / 6, 33 of 55 hidden tests | 5.4M |
 
 `sealed1-comu` passed `js-limiter`. The others:
 
