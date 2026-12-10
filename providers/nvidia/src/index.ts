@@ -375,6 +375,8 @@ export class NvidiaProvider implements ModelProvider {
           text: extracted.text,
           thinking: extracted.thinking,
           toolCalls,
+          // Stopped at the output limit, not by the model (decision 0024): the loop asks again.
+          ...(data.choices[0].finish_reason === "length" ? { truncated: true } : {}),
           usage: {
             promptTokens: data.usage?.prompt_tokens ?? 0,
             completionTokens: data.usage?.completion_tokens ?? 0,
@@ -403,6 +405,7 @@ export class NvidiaProvider implements ModelProvider {
     let totalTokens = 0;
 
     let buffer = "";
+    let finishReason: string | undefined;
 
     try {
       while (true) {
@@ -429,6 +432,7 @@ export class NvidiaProvider implements ModelProvider {
               totalTokens = data.usage.total_tokens ?? totalTokens;
             }
 
+            if (data.choices?.[0]?.finish_reason) finishReason = data.choices[0].finish_reason;
             if (!data.choices || !data.choices[0] || !data.choices[0].delta) continue;
             
             const delta = data.choices[0].delta;
@@ -493,6 +497,7 @@ export class NvidiaProvider implements ModelProvider {
       text: extracted.text,
       thinking: extracted.thinking,
       toolCalls,
+      ...(finishReason === "length" ? { truncated: true } : {}),
       usage: { promptTokens, completionTokens, totalTokens }
     };
   }

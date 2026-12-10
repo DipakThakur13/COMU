@@ -85,3 +85,42 @@ describe("Streaming usage", () => {
     expect(bodies[0].stream_options).toBeUndefined();
   });
 });
+
+describe("An answer the API stopped at the output limit", () => {
+  // The agent loop asks again when the provider says it cut an answer off (decision 0024), but this
+  // provider never read `finish_reason`: on the NVIDIA API a model that reasoned up to the limit came
+  // back as an empty, finished answer, and the first fresh run's js-semver ended with nothing done.
+  it("is marked as cut off when streamed", async () => {
+    captureRequest(
+      [
+        'data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"Let me think"},"finish_reason":null}],"usage":null}',
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}],"usage":null}',
+        'data: {"choices":[],"usage":{"prompt_tokens":37,"completion_tokens":60,"total_tokens":97}}',
+        "data: [DONE]"
+      ].join("\n\n")
+    );
+    const provider = new NvidiaProvider("test-key", undefined, "nvidia/nemotron-3-ultra-550b-a55b");
+    const response = await provider.generate(request as never);
+    expect(response.text).toBe("");
+    expect(response.truncated).toBe(true);
+  });
+
+  it("is not marked when the model stopped by itself", async () => {
+    captureRequest(CHUNKS);
+    const provider = new NvidiaProvider("test-key", undefined, "nvidia/nemotron-3-ultra-550b-a55b");
+    const response = await provider.generate(request as never);
+    expect(response.truncated).toBeUndefined();
+  });
+
+  it("is marked as cut off when not streamed", async () => {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: null, reasoning_content: "Let me think" }, finish_reason: "length" }], usage: { prompt_tokens: 37, completion_tokens: 60, total_tokens: 97 } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch;
+    const provider = new NvidiaProvider("test-key", undefined, "nvidia/nemotron-3-ultra-550b-a55b");
+    const response = await provider.generate({ ...request, temperature: 0.5, stream: false } as never);
+    expect(response.text).toBe("");
+    expect(response.truncated).toBe(true);
+  });
+});

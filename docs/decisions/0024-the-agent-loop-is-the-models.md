@@ -64,7 +64,9 @@ around it rather than in front of it:
   long report and still ends the task. An empty answer the provider did *not* mark as cut off is treated the
   same way, with a note that says only that nothing was done: in the first fresh run, `js-semver`
   reasoned for 16,384 tokens after reading three files, the answer came back with no words, no call
-  and no length flag, and the task ended with nothing changed. Saying nothing is never "done".
+  and no length flag, and the task ended with nothing changed. Saying nothing is never "done". The
+  flag was missing because the NVIDIA provider never read `finish_reason` at all, streamed or not;
+  it does now, so on that API the cut-off case had never been caught before.
 - **A model going round in circles is stopped.** Three identical calls in a row get a note. Once
   something has changed, twelve calls that change nothing get a note saying so, and at twenty-four
   the tools are withdrawn so the model writes its report (a check handed back as failing restores
