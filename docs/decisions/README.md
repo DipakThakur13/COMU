@@ -42,7 +42,7 @@ is usually the most useful part.
 | [0025](0025-the-model-reviews-its-diff-before-handing-over.md) | The model reviews its own diff once before the work is handed over | Agent core |
 | [0026](0026-settings-are-one-table-saved-for-you-or-the-workspace.md) | Settings are one table, and the panel saves them for you or for the workspace | Interface, extension |
 | [0027](0027-a-tasks-conversation-is-kept-to-a-working-size.md) | A task's conversation is kept to a working size, whatever the model's window | Agent core, context |
-| [0028](0028-a-separate-reader-tests-the-work-against-the-request.md) | A separate reader writes tests from the request alone, and their failures go to the review | Agent core |
+| [0028](0028-a-separate-reader-tests-the-work-against-the-request.md) | A separate reader writes tests from the request alone, and their failures go to the review (off by default: on this model it was more often wrong than right) | Agent core |
 
 ## What belongs here
 

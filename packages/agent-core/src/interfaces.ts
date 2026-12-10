@@ -80,7 +80,8 @@ export interface OrchestratorContext {
   review?: boolean;
   /**
    * Whether, at that review, a separate request writes tests from the request alone and COMU runs
-   * them on a copy of the project (decision 0028). On unless a host sets false.
+   * them on a copy of the project (decision 0028). Off unless a host sets true: on the benchmark
+   * its findings were more often wrong than right.
    */
   acceptanceTests?: boolean;
   limits: AgentLimits;

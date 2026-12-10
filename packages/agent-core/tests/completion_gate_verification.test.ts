@@ -1038,7 +1038,7 @@ describe("acceptance tests written from the request alone", () => {
       systemPrompt: "sys",
       userPrompt: "A task that throws before it returns a promise should reject its add, and the queue should go on.",
       limits: { maxSteps: 12, maxToolCalls: 12, maxExecutionTimeMs: 10000 },
-      ...(opts.acceptance === false ? { acceptanceTests: false } : {}),
+      ...(opts.acceptance === false ? {} : { acceptanceTests: true }),
       onEvent: e => events.push(e)
     });
     const leftInWorkspace = existsSync(join(root, "test/queue.comu-acceptance.test.js"));
@@ -1068,7 +1068,7 @@ describe("acceptance tests written from the request alone", () => {
     expect(succeeded[0].usage.totalTokens).toBe(15);
   });
 
-  it("does nothing when a host turns it off, and the review goes on when the answer has no file", async () => {
+  it("does nothing unless a host turns it on, and the review goes on when the answer has no file", async () => {
     const off = await run({ acceptance: false });
     expect(off.asked).toHaveLength(0);
     expect(off.ran).toHaveLength(1);

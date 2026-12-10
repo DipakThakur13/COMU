@@ -1747,7 +1747,7 @@ export class AgentOrchestrator {
     mayRun: (command: string) => boolean,
     toolCtx: any
   ): Promise<string[]> {
-    if (!run || ctx.acceptanceTests === false) return [];
+    if (!run || ctx.acceptanceTests !== true) return [];
     const changes = Array.from(changeSet.changes.values()).map((change: any) => ({
       path: workspacePath(change.path),
       after: change.newContent as string | undefined

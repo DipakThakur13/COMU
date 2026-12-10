@@ -1,6 +1,6 @@
 # 0028. A separate reader tests the work against the request
 
-Status: accepted, on trial
+Status: accepted, off by default (a host may turn it on)
 Area: agent core
 
 ## Problem
@@ -58,7 +58,8 @@ only when all of these hold:
   on. The review is told these tests can be wrong themselves: for each one it must find the sentence
   of the request the test checks, and leave the code alone when there is none.
 
-`OrchestratorContext.acceptanceTests = false` turns it off.
+`OrchestratorContext.acceptanceTests = true` turns it on. It is off by default: see the live run and
+the second replay below.
 
 ## Evidence
 
@@ -87,13 +88,39 @@ That is one sure catch and one near one in nine failures, against two false alar
 each. The fresh tasks shaped two parts of the step: the bug-report wording (from `js-queue`) and the
 retry (from `ts-money`). So `fresh2-comu`, the first live run with it, is not a clean measure.
 
+**The first live run (`fresh2-comu`).**
+
+- The step ran in three of the six tasks and named nothing.
+- Four of its five answers reached the 10,000-token limit while still reasoning. In the replay, most
+  first answers had not.
+- It wrote one file in three tasks, and cost about three minutes a task.
+
+**A second replay, with thinking off** (`ModelRequest.thinking = false`, 34 recorded runs, the fresh2
+ones included).
+
+- Every answer came back on the first try: about 3,000 tokens and 11 seconds on average. That fixes
+  the cost.
+- It named seven runs, and only one finding was right: `js-emitter` again.
+- The other six were the reader's own mistakes, including:
+  - a test that passed an error callback and then expected a throw;
+  - a tax figure that its own comment worked out differently;
+  - an unclosed quote it put on the wrong line;
+  - a library call it expected to exit the process.
+- Three of the six were on runs that had passed every hidden test.
+
+So with thinking on, the reader rarely finishes in time. With it off, it answers quickly but gets
+most expected values wrong. With this model, neither is worth a review that may talk it out of
+correct code. The step stays in the code for a host to turn on, for example with a stronger model;
+COMU's own hosts leave it off.
+
 ## Consequences
 
 - The review can name a missed sentence that none of the model's tests checked. That is the only
   check COMU has for this shape of failure that does not need one written for it.
 - A false alarm costs a turn, and can lead a small model to "fix" correct code. The review's
-  instruction to find the sentence first is the only guard against that. If live runs show passes
-  turned into failures, turn the step off by default.
+  instruction to find the sentence first is the only guard against that. That risk, measured above,
+  is why it is off by default.
 - It does nothing when the model changes no test file (5 of the 28 replayed runs) or runs no tests
   (2). Imitating one of the project's existing test files would widen it.
-- One more model request per task, on the subagent channel, counted in the task's tokens.
+- When on, one or two more model requests per task, on the subagent channel, counted in the task's
+  tokens.
