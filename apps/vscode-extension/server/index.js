@@ -35748,6 +35748,19 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       return /^(?:(?:now|next|first|then|ok(?:ay)?|alright|great|good)[,!.]?\s+)?(?:let me|let's|i(?:'ll| will| am going to|'m going to| need to| should)|we need to)\b/i.test(last);
     }
     var ANNOUNCED_NOTE = "You said what you would do next but made no tool call, so nothing was done. Make that call now. If the work is already done, write your final report instead.";
+    var BUDGET_NOTE_AT = 10;
+    var MIN_STEPS_FOR_BUDGET_NOTES = 30;
+    function budgetNote(left) {
+      return `You have ${left} more requests in this task before it is stopped. Finish now: if the change is made and checked, write your final report; if not, make the most important remaining change, run the tests once, and report what is done and what is not.`;
+    }
+    var TIME_NOTE_MS = 15e4;
+    var LAST_REQUEST_MS = 75e3;
+    var MIN_TIME_FOR_BUDGET_NOTES = 5 * 6e4;
+    function timeNote(msLeft) {
+      const minutes = Math.max(1, Math.round(msLeft / 6e4));
+      return `About ${minutes} minute${minutes === 1 ? "" : "s"} of this task's time ${minutes === 1 ? "is" : "are"} left. Finish now: if the change is made and checked, write your final report; if not, make the most important remaining change, keep every file in a working state, and report what is done and what is not.`;
+    }
+    var LAST_REQUEST_NOTE = "This is the last request the task's budget allows, and tools are no longer available. Write your final report now: what you changed, in which files, how you checked it, and what is still unresolved.";
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     function asksForSameResults(request) {
       return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be|is|are) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without|(keep|leave) \S+( \S+)? (working|behaving) (as|the way) (it|they) (does|do) now)\b/i.test(request);
@@ -37107,7 +37120,8 @@ ${memoryContext}` : ctx.userPrompt;
         let lastAssistantText;
         let checkRounds = 0;
         let reviewed = false;
-        const reviewDue = () => ctx.review !== false && !reviewed && toolsEnabled && contract.expectedMutation && changeSet.changes.size > 0 && currentVerification()?.status !== "FAILED";
+        const reviewDue = () => ctx.review !== false && !reviewed && // No review on the last request the budget allows, or near the end of its time: it would need more.
+        steps < ctx.limits.maxSteps && (ctx.limits.maxExecutionTimeMs < MIN_TIME_FOR_BUDGET_NOTES || ctx.limits.maxExecutionTimeMs - elapsedMs() > TIME_NOTE_MS) && toolsEnabled && contract.expectedMutation && changeSet.changes.size > 0 && currentVerification()?.status !== "FAILED";
         let finishedPlanAnswers = 0;
         let reportNext = false;
         const noticedAtWrite = /* @__PURE__ */ new Map();
@@ -37133,6 +37147,8 @@ ${memoryContext}` : ctx.userPrompt;
         const recentCalls = [];
         let planOnlyStreak = 0;
         let truncatedInARow = 0;
+        let timeNoted = false;
+        let lastRequestGiven = false;
         let announcedNotes = 0;
         const repoMap = toolsEnabled ? await mapForTask(ctx, this.model.getCapabilities?.().maxContextTokens) : void 0;
         const systemPrompt = [
@@ -37197,6 +37213,27 @@ ${memoryContext}` : ctx.userPrompt;
           }
           this.transition(ctx, "THINKING", "Thinking...");
           steps++;
+          if (toolsEnabled && ctx.limits.maxSteps >= MIN_STEPS_FOR_BUDGET_NOTES && changeSet.changes.size > 0) {
+            const after = ctx.limits.maxSteps - steps;
+            if (after === BUDGET_NOTE_AT) messages.push({ role: "user", content: budgetNote(after) });
+            if (after === 0 && !lastRequestGiven) {
+              lastRequestGiven = true;
+              reportNext = true;
+              messages.push({ role: "user", content: LAST_REQUEST_NOTE });
+            }
+          }
+          if (toolsEnabled && ctx.limits.maxExecutionTimeMs >= MIN_TIME_FOR_BUDGET_NOTES && changeSet.changes.size > 0) {
+            const left = ctx.limits.maxExecutionTimeMs - elapsedMs();
+            if (left <= TIME_NOTE_MS && !timeNoted) {
+              timeNoted = true;
+              messages.push({ role: "user", content: timeNote(left) });
+            }
+            if (left <= LAST_REQUEST_MS && !lastRequestGiven) {
+              lastRequestGiven = true;
+              reportNext = true;
+              messages.push({ role: "user", content: LAST_REQUEST_NOTE });
+            }
+          }
           if (!this.requestManager) {
             this.requestManager = new import_model_core3.ModelRequestManager(this.model, ctx.onEvent, {
               modelRequestTimeoutMs: ctx.limits.modelRequestTimeoutMs
