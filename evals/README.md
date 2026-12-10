@@ -539,3 +539,19 @@ Five of the six tasks missed one or two hidden tests each:
 
 `py-args` missed five.
 
+### Sealed results
+
+| Run | Agent | What it measured | Passed | Tokens |
+| --- | --- | --- | --- | --- |
+| `sealed1-comu` | COMU | COMU after `blind5`, on six tasks nothing was built from | 1 / 6 | 7.4M |
+
+`sealed1-comu` passed `js-limiter`. The others:
+
+- `py-duration`, 10 of 12 hidden tests: the error message for `h` and `-`, and one round trip.
+- `js-glob`, 4 of 8: dotfiles, backslash escapes, and `filterFiles` broken.
+- `py-ini`: ran to the 100-call limit, 3.8M tokens.
+- `py-ledger`: bad amounts were accepted.
+- `ts-diffstat`, 3 of 10: binaries, no-newline markers and CRLF missed. It spent 600 of its 743 model
+  seconds on four answers of 13,000 to 16,400 tokens of reasoning, each followed by a command of a
+  line or two.
+
