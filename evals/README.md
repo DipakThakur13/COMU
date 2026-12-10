@@ -406,6 +406,7 @@ build, under `fresh3-comu-rest`, and the two are counted together here.
 | `blind1-reference` | reference | The bar, straight after | 1 / 6 | 40 / 64 | 14.5M |
 | `blind2-comu` | COMU | The loop fixes and the review's sentence list, built from `blind1-comu` | 0 / 6 | 50 / 64 | 3.9M |
 | `blind3-comu` | COMU | Review list items kept whole, two-sided hints, the retry budget | 0 / 6 | 46 / 64 | 4.9M |
+| `blind2-reference` | reference | The bar, a second time | 0 / 6 | 25 / 64 | 7.8M |
 
 The reference passed one task, `js-template`, and 40 hidden tests on 14.5M tokens. COMU passed none,
 and 46 hidden tests on 6.6M. The reference's `js-merge` ended at its third step on an empty answer:
@@ -472,7 +473,9 @@ loop to show for it:
   comes too late for that reading, so the working instructions now say it before any code is
   written.
 
-Across the three blind runs, COMU's hidden-test count stayed between 46 and 50 of 64, against the
-reference's one run at 40. One run per build cannot separate a change worth one or two tasks from
-the noise.
+Across the three blind runs, COMU's hidden-test count stayed between 46 and 50 of 64. The
+reference's two runs scored 40 and 25: in its second, `js-merge`, `py-args` and `ts-router` each
+stopped within five calls on an empty answer. The reference has nothing that asks again, so each
+scored nothing or close to it. Neither agent has passed more than one blind task in a run. One run
+per build cannot separate a change worth one or two tasks from the noise.
 
