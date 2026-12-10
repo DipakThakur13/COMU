@@ -223,6 +223,7 @@ done. Each run's table is in `results/<label>/summary.md`.
 | --- | --- | --- | --- | --- |
 | `holdout1-comu` | COMU | COMU as round 15 left it, on tasks it was never tuned on | 4 / 9 | 4.3M |
 | `holdout1-reference` | reference | The bar, straight after | 3 / 9 | 3.6M |
+| `holdout2-comu` | COMU | Round 16: the checks built from `holdout1-comu`'s failures | 4 / 9 | 3.6M |
 
 Both agents found the held-out tasks much harder than the core set: COMU passed 4 of 9 straight after
 13 of 13, the reference 3 of 9 after 9 of 13. COMU's checks were built from its failures on the
@@ -267,3 +268,31 @@ The first held-out run also found a grader too strict: `ts-cache`'s test 6 requi
 read exactly once after a change, where a service that refreshes its cache on the change itself
 reads it no times. It now allows at most once. COMU's result on that task did not change: it failed
 test 5. Python's bytecode caches (`__pycache__`) are now left out of the recorded diffs and file counts.
+
+`holdout2-comu` passed four again, but not the same four. It passed `py-config`, `py-dates` and
+`ts-cache`, which it had failed, and failed `js-emitter`, `js-ndjson` and `js-promisify`, which it had
+passed; `js-orders` passed both times. The transcripts do not credit the new checks with the three it
+gained: each first design was already right before the review, and the only edits after a review were
+two to `py-dates`' tests. With one run per task, a flip either way says more about the model's first
+design than about COMU. Its five failures:
+
+- `js-emitter`: an `error` event with no listener threw its argument as it was; the request asks for an
+  `Error` saying `Unhandled error event` when the argument is not one. The model's tests checked only
+  that something was thrown.
+- `js-ndjson`: a character of several bytes, fed one byte at a time, came out garbled. The model's
+  test fed each character in one chunk, and that test passes on the old code too.
+- `js-promisify`: the callback forms returned the promise as well as calling back, where the request
+  says they return `undefined`. A caller that passes a callback never handles that promise, so a
+  failure also surfaces as an unhandled rejection. All five failed tests come from that one line.
+- `js-retry`: a POST without an idempotency key was retried when the transport threw (the rule was kept
+  only for error responses), and a `retry-after` of `0` was ignored. The `sleep` default and the
+  `"1.5"` header from `holdout1-comu` were right this time.
+- `py-csv`: finished in nine minutes, where `holdout1-comu` hit the time limit, but empty input gave
+  one empty row instead of none, and a CRLF inside a quoted field became LF.
+
+Two more checks came from these failures and are in every later run: the exact text a request gives
+that the code writes but no test checks (`js-emitter`), and, for a request reporting a problem, the
+model's new tests run on a copy of the project with its changes to the code taken out, naming those
+that pass there too (`js-ndjson`). From this run on the held-out set has shaped COMU, so the
+[fresh tasks](#fresh-tasks) take over as the measure.
+
