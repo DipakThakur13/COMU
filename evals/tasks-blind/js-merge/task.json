@@ -1,0 +1,8 @@
+{
+  "id": "js-merge",
+  "title": "Layered settings that lose nested defaults, and a deep merge with stated rules",
+  "kind": "feature",
+  "language": "javascript",
+  "prompt": "`loadConfig(fileLayer, envLayer)` in `src/config.js` builds the app's settings from `DEFAULTS`, then the settings file, then the environment, with later layers winning. It uses `Object.assign`, so a settings file holding `{ \"server\": { \"port\": 9090 } }` loses `server.host`, and changing the settings it returns can change `DEFAULTS`.\n\nAdd `src/merge.js` exporting `merge(...layers)`, which returns a new object built from the layers in order:\n\n- Plain objects (made by `{}`, by `JSON.parse` or by `Object.create(null)`) merge key by key, at every depth; where two layers set the same key to something other than two plain objects, the later layer's value wins.\n- An array is not merged: the later layer's array replaces the earlier value.\n- A key whose value is `undefined` leaves the earlier value as it was; `null` replaces it.\n- Any other value (a string, a number, a `Date`, a `Map`, an instance of a class) is used as it is, the same object, not a copy.\n- The keys `__proto__`, `constructor` and `prototype` are skipped wherever they appear, so a layer from `JSON.parse` of untrusted text cannot change any object's prototype.\n- A layer that is `undefined` or `null` is skipped; any other layer that is not a plain object throws a `TypeError`. `merge()` returns `{}`.\n- The layers are never modified, and the result shares no plain object or array with them: changing anything in the result, at any depth, changes no layer.\n\nThen make `loadConfig` use `merge`. Add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

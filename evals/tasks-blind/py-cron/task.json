@@ -1,0 +1,8 @@
+{
+  "id": "py-cron",
+  "title": "Next run of a cron expression, from a version that knows only * and numbers",
+  "kind": "feature",
+  "language": "python",
+  "prompt": "`next_run(expr, after)` in `sched/cron.py` understands only `*` and single numbers in a cron expression, and `next_runs(expr, after, count)` in `sched/jobs.py` returns the same time over and over. Make `next_run` handle standard five-field cron expressions:\n\n- The fields are minute (0-59), hour (0-23), day of the month (1-31), month (1-12) and day of the week (0-7, where both 0 and 7 are Sunday), separated by spaces. Months may also be written `jan` to `dec` and days `sun` to `sat`, in any case.\n- A field is a comma-separated list of items. An item is `*`, a value, or a range `a-b`, and may end in a step `/n`: `*/n` takes every n-th value from the field's lowest, `a-b/n` every n-th from `a` to `b`, and `a/n` every n-th from `a` to the field's highest.\n- If both the day-of-month and the day-of-week fields are restricted (anything but a plain `*`), a day matches when either of them matches. Otherwise a day must match both (a plain `*` matches every day).\n- `next_run` returns the first whole minute strictly after `after` that matches, as a `datetime` with no seconds. `after` is a naive `datetime`.\n- These raise `ValueError`: an expression without exactly five fields, a value that is not a number or a known name, a value outside its field's range, a range whose start is after its end, and a step that is 0 or not a number. So does an expression that matches no minute in the five years after `after` (`0 0 30 2 *`).\n\nAdd tests in `tests/`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

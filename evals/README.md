@@ -55,6 +55,24 @@ built from them; their first runs are the unbiased measure. Run them with `--set
 | `ts-money` | debugging | Invoice amounts a cent off, through float parsing, per-line tax and formatting (TypeScript) |
 | `py-logsum` | feature | An access-log summary gains `--since` across time zones, a status-class line, tie order, `--top` and a count of unreadable lines |
 
+After `fresh1-comu`, two of COMU's changes came from reading its failures on these tasks: the
+bug-report wording of decision 0028's tester and its retry. So from `fresh2-comu` on, the fresh set
+is no longer unseen either.
+
+### Blind tasks
+
+`tasks-blind/` holds six more, written once the fresh set had shaped changes. Nothing in COMU was
+built or tuned from them. Run them with `--set blind`.
+
+| Task | Kind | What it asks |
+| --- | --- | --- |
+| `js-merge` | feature | A deep merge with stated rules (arrays, `undefined`, class instances, `__proto__`, no shared objects) for layered settings |
+| `ts-router` | feature | A router that matched only exact paths: `:name` and `*`, precedence, query and trailing slash, `HEAD`, 405 with `allow`, 400 (TypeScript) |
+| `py-args` | bugfix | A shell-style splitter: empty quotes, any whitespace, backslashes in and out of quotes, errors with positions, and a `join_args` that round-trips |
+| `py-cron` | feature | The next run of a five-field cron expression: lists, ranges, steps, names, Sunday as 0 and 7, the day-of-month or day-of-week rule |
+| `js-template` | bugfix | A placeholder renderer gains dotted paths, empty output for missing values, HTML escaping, `{{{ raw }}}`, filters and `\{{` |
+| `py-todo` | bugfix | A to-do command line: ids never reused, multi-word `add`, errors with exit codes, `list` that never writes |
+
 ## Running it
 
 ```bash

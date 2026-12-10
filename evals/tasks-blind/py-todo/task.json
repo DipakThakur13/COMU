@@ -1,0 +1,8 @@
+{
+  "id": "py-todo",
+  "title": "A to-do command line that reuses ids, crashes on missing tasks and writes on list",
+  "kind": "bugfix",
+  "language": "python",
+  "prompt": "`python3 -m todo` keeps a to-do list in a JSON file (`todo.json` in the current folder, or the file given with `--file PATH` before the command). It has the commands `add TEXT`, `list`, `done ID` and `rm ID`. Reports against it:\n\n1. Ids get reused: after `rm 3`, the next `add` can get an id that another task already has. A new task's id is one more than the highest id the file has ever given, so no id is ever given twice, even after `rm`. Keep that number in the file as `\"next_id\"`; a file without it (older versions wrote none) carries on from one more than its highest id, or from 1.\n2. `add buy milk` fails; `add` should take all the words after it, joined by single spaces, as the text. `add` with no text prints `todo: add needs text` to stderr and exits with status 2.\n3. `done 7` and `rm 7` with no task 7 crash with a traceback. They should print `todo: no task 7` to stderr, exit with status 1 and leave the file as it was. An id that is not a whole number (`done x`) prints `todo: bad id 'x'` to stderr and exits with status 2.\n4. `done` and `rm` print nothing. They should print `done 3` and `removed 3`, as `add` prints `added 3`.\n5. `list` rewrites the file, and creates it when there is none. `list` must never write anything. It prints the tasks that are not done first, then the done ones, each group in id order, in the format it uses now (`[ ] 3 buy milk`, `[x] 1 call Bob`), and `no tasks` when there are none.\n\nAdd tests in `tests/`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

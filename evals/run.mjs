@@ -20,7 +20,7 @@ const REPO = resolve(HERE, "..");
  * tuning until its first two runs, whose failures then shaped checks; `fresh` was written after
  * that and has never been used to tune COMU.
  */
-const SETS = { core: join(HERE, "tasks"), holdout: join(HERE, "tasks-holdout"), fresh: join(HERE, "tasks-fresh") };
+const SETS = { core: join(HERE, "tasks"), holdout: join(HERE, "tasks-holdout"), fresh: join(HERE, "tasks-fresh"), blind: join(HERE, "tasks-blind") };
 
 function parseArgs(argv) {
   const out = { agent: "comu", model: process.env.EVAL_MODEL, set: "core", tasks: undefined, timeout: 900, concurrency: 3, label: undefined, selfCheck: false, repeat: 1, providerRetries: 2, coolDown: 90 };

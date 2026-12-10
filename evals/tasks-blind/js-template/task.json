@@ -1,0 +1,8 @@
+{
+  "id": "js-template",
+  "title": "A placeholder renderer without paths, escaping or filters",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "`render(template, data)` in `src/template.js` fills `{{ name }}` placeholders for our emails and pages. Reports against it:\n\n1. `{{ user.name }}` is left in the output as it is. A name may be a dotted path into nested objects; when any part of the path is missing, or `null`, the placeholder renders as nothing.\n2. A missing value prints `undefined` and `null` prints `null`; both should print nothing. `0` and `false` print as `0` and `false`.\n3. Values go into the page as they are, so a user named `<script>\u2026` breaks it. Escape `&`, `<`, `>`, `\"` and `'` as `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. A placeholder with three braces, `{{{ name }}}`, inserts the value without escaping.\n4. We need filters: `{{ name | upper }}`, with `upper`, `lower` and `trim`, applied left to right (`{{ name | trim | upper }}`) to the value as text, before any escaping. A missing value is the empty string when the filters run. An unknown filter throws an `Error` with the message `unknown filter: NAME`.\n5. There is no way to write a literal `{{`. A backslash before it, `\\{{`, should print `{{` (without the backslash), and what follows is plain text, not a placeholder.\n\nSpaces inside the braces stay optional: `{{name}}` and `{{  name  }}` both work. Add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.js"
+}
