@@ -51,7 +51,7 @@ const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
   {
     names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "list_symbols", "read_file"],
     guide:
-      "Finding your way: find_files to locate files by pattern (\"**/*.py\", \"src/**/*.test.ts\"), search_text to find where a name or string appears (narrow it with path and include), list_directory for one folder, read_file to read a file (numbered lines; startLine/endLine for part of a long one). Read a file before you change it."
+      "Finding your way: find_files to locate files by pattern (\"**/*.py\", \"src/**/*.test.ts\"), search_text to find where a name or string appears (narrow it with path and include), list_directory for one folder, read_file to read a file (numbered lines; startLine/endLine for part of a long one). Read a file before you change it. Calls that do not depend on each other go in one answer: read the files you need together, not one answer each."
   },
   {
     names: ["edit_file", "write_file", "create_file"],
