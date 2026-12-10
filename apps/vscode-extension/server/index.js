@@ -35595,6 +35595,12 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
           'The request asks for the same results as before. Tests that pass are not enough, and neither are a few inputs you pick: compare the old code with the new on generated ones. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp) and import both. Then loop over at least 1,000 random inputs from a seeded generator: sizes from 0 to 50, values drawn from a small pool so that they repeat, in every order (a, b, a and a, b, b, a), with values that compare equal across types mixed in (1, 1.0, True, "1"). Compare the two results for each input, order included, print the first input where they differ, and fix the new code until there is none. For a command-line program, run the original copy and the new code with the same arguments and files, leaving out any option the request adds, and compare their output line for line. Then delete the scratch copy.'
         );
       }
+      const bans = forbiddenEffects(request);
+      if (bans.length > 0) {
+        checks.push(
+          `The request says what must not happen: ${bans.map((b) => `"${b}"`).join(", ")}. What the program prints does not show this; the files do. In a scratch folder outside the workspace, set up input it would act on, list it (ls -lR, or each file with its size), run the program that way, list it again and compare. If anything changed that should not have, find the line that makes the change (it may be in a function your change calls, not in the code you changed) and stop it there; then run the check again.`
+        );
+      }
       if (asksForSpeed(request)) {
         checks.push(
           "The request asks for speed. Time it rather than reason about it: build input at the size the request names (100,000 items if it names none), with many repeated values, time the new code on it, then on twice that size. Linear code takes about twice as long; four times as long means something in it is still quadratic. Look inside every loop for a lookup that scans a list (`x in a_list`, `.index(`, `.includes(`, `indexOf`, a slice, an inner loop over what you are building) and keep a set or dict beside the list for it."
@@ -35645,6 +35651,21 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     function asksForSameResults(request) {
       return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be|is|are) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without|(keep|leave) \S+( \S+)? (working|behaving) (as|the way) (it|they) (does|do) now)\b/i.test(request);
+    }
+    function forbiddenEffects(request) {
+      const verbs = "delete|deletes|remove|removes|write|writes|overwrite|overwrites|modify|modifies|move|moves|rename|renames|create|creates|send|sends|upload|uploads|touch|touches";
+      const done = "deleted|removed|written|overwritten|modified|moved|renamed|created|sent|uploaded|touched";
+      const doing = "deleting|removing|writing|overwriting|modifying|moving|renaming|creating|sending|uploading|touching";
+      const ban = new RegExp(
+        [
+          `\\b(nothing|no files?|no data|none of (them|the files))\\s+(is|are|gets?|will be|should be|must be)\\s+(${done})\\b`,
+          `\\b(never|must not|must never|should not|does not|do not|doesn't|don't|will not|won't)\\s+(${verbs})\\b`,
+          `\\bwithout (${doing})\\b`
+        ].join("|"),
+        "i"
+      );
+      const clauses = request.replace(/```[\s\S]*?```/g, " ").split(/(?<=[.!?;])\s+|\n+/).map((c) => c.trim().replace(/[.;!?,:]+$/, "")).filter((c) => c.length > 0 && c.length <= 200 && ban.test(c));
+      return [...new Set(clauses)].slice(0, 3);
     }
     function asksForSpeed(request) {
       return /\b(too slow|slow on|faster|speed (it |this |them )?up|speed-?up|linear time|quadratic|performance|optimi[sz]e)\b|\bO\(n( log n)?\)|(?<!fail[ -])\bfast\b/i.test(request);
