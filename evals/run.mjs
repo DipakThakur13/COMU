@@ -170,8 +170,10 @@ async function main() {
       logFile: join(outDir, "logs", `${name}.log`)
     });
     spawnSync("git", ["add", "-A"], { cwd: ws });
-    const diff = spawnSync("git", ["diff", "--cached", "--stat", "HEAD"], { cwd: ws, encoding: "utf8" }).stdout;
-    const fullDiff = spawnSync("git", ["diff", "--cached", "HEAD"], { cwd: ws, encoding: "utf8" }).stdout;
+    // Bytecode caches are a side effect of running Python, not part of the change.
+    const notCaches = ["--", ".", ":(exclude,glob)**/__pycache__/**", ":(exclude,glob)**/*.pyc", ":(exclude,glob)**/.pytest_cache/**"];
+    const diff = spawnSync("git", ["diff", "--cached", "--stat", "HEAD", ...notCaches], { cwd: ws, encoding: "utf8" }).stdout;
+    const fullDiff = spawnSync("git", ["diff", "--cached", "HEAD", ...notCaches], { cwd: ws, encoding: "utf8" }).stdout;
     writeFileSync(join(outDir, "logs", `${name}.diff`), fullDiff);
     const g = grade(task, ws);
     writeFileSync(join(outDir, "logs", `${name}.grade.txt`), g.output);
