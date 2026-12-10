@@ -407,6 +407,7 @@ build, under `fresh3-comu-rest`, and the two are counted together here.
 | `blind2-comu` | COMU | The loop fixes and the review's sentence list, built from `blind1-comu` | 0 / 6 | 50 / 64 | 3.9M |
 | `blind3-comu` | COMU | Review list items kept whole, two-sided hints, the retry budget | 0 / 6 | 46 / 64 | 4.9M |
 | `blind2-reference` | reference | The bar, a second time | 0 / 6 | 25 / 64 | 7.8M |
+| `blind4-comu` | COMU | The bug-report reading in the working instructions, the timeout message | 0 / 6 | 43 / 64 | 6.2M |
 
 The reference passed one task, `js-template`, and 40 hidden tests on 14.5M tokens. COMU passed none,
 and 46 hidden tests on 6.6M. The reference's `js-merge` ended at its third step on an empty answer:
@@ -478,4 +479,18 @@ reference's two runs scored 40 and 25: in its second, `js-merge`, `py-args` and 
 stopped within five calls on an empty answer. The reference has nothing that asks again, so each
 scored nothing or close to it. Neither agent has passed more than one blind task in a run. One run
 per build cannot separate a change worth one or two tasks from the noise.
+
+`blind4-comu` scored 43.
+
+- `py-todo` (10 of 11) no longer writes the file from `list`. The working instructions' line on bug
+  reports did what the review's note had not. Only `-1` taken as a missing task, not a bad id, failed.
+- `js-merge` (11 of 12) copied its arrays this time; dangerous keys deeper down were still merged.
+- `py-args` and `py-cron` ran out of time on reasoning: 787 and 886 seconds of model output at 85
+  tokens a second. `py-cron`'s module was mid-edit when the time ran out, so all 11 of its hidden
+  tests failed with errors.
+- `js-template` (7 of 8) reached the 100-call limit, deleting files it had already deleted and running
+  the tests again. Ten requests before the limit, COMU now tells the model to finish, and the last
+  request goes without tools so the model writes its report.
+
+The near misses are now one test each in three tasks. Time is what the two Python tasks lost.
 
