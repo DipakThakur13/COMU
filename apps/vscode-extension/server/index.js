@@ -36182,6 +36182,119 @@ Find where each such line is built and make it exactly what the request says.`;
     function topLevelAssertionNote(file) {
       return `\`${file}\` stopped at its first failing assertion: its checks run at the top level of the file, not inside test() calls, so each run shows only the first failure and nothing after it. Put each check in its own \`test("what it checks", () => { ... })\` from node:test, so that one run names every check that fails.`;
     }
+    function isEntryPoint(path5, content) {
+      if (isTestPath(path5)) return false;
+      if (/\.py$/.test(path5)) return /^if\s+__name__\s*==\s*["']__main__["']\s*:/m.test(content) || /(^|\/)__main__\.py$/.test(path5);
+      if (/\.[cm]?[jt]s$/.test(path5)) return content.startsWith("#!") || /\bprocess\.argv\b/.test(content);
+      return false;
+    }
+    var VIEWERS = /* @__PURE__ */ new Set(["cat", "head", "tail", "less", "more", "grep", "rg", "sed", "awk", "git", "ls", "wc", "diff", "file", "stat", "echo", "printf", "chmod", "cp", "mv", "rm", "touch", "find", "vi", "vim", "nano", "code"]);
+    function entryPointPatterns(path5) {
+      const p = path5.split("\\").join("/").replace(/^\.\//, "");
+      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const base = p.split("/").pop() ?? p;
+      const names = [esc(p)];
+      if (base !== p) names.push(`(?<![\\w./-])${esc(base)}`);
+      if (/\.py$/.test(p)) {
+        const module22 = p.replace(/\.py$/, "").replace(/\/__main__$/, "").split("/").join(".");
+        names.push(`-m\\s+${esc(module22)}(?![\\w.])`);
+        const inTest = new RegExp(`${names.slice(0, 2).join("|")}|(?<![\\w.])${esc(module22)}(?![\\w.])`);
+        return { inRequest: new RegExp(`${esc(p)}|${esc(module22)}(?![\\w.])`), inCommand: new RegExp(names.join("|")), inTest };
+      }
+      const inCommand = new RegExp(`(${names.join("|")})(?![\\w-])`);
+      return { inRequest: new RegExp(`${esc(p)}|(?<![\\w./-])${esc(base)}(?![\\w-])`), inCommand, inTest: inCommand };
+    }
+    function unrunEntryPoints(request, changed, commands) {
+      const findings = [];
+      for (const file of changed) {
+        if (!isEntryPoint(file.path, file.content)) continue;
+        const { inRequest, inCommand, inTest } = entryPointPatterns(file.path);
+        if (!inRequest.test(request)) continue;
+        const ran = commands.some(({ command, contents }) => {
+          if (contents.get(file.path) !== file.content) return false;
+          for (const part of command.split(/&&|\|\||[;|\n]/)) {
+            const words = part.trim().split(/\s+/).filter((w) => !/^\w+=/.test(w));
+            if (words.length === 0 || VIEWERS.has(words[0].split("/").pop() ?? "")) continue;
+            if (inCommand.test(part)) return true;
+            if (/\b(test|pytest|unittest|jest|vitest|mocha)\b/.test(part)) {
+              for (const [path5, content] of contents) if (content && isTestPath(path5) && inTest.test(content)) return true;
+            }
+          }
+          return false;
+        });
+        if (ran) continue;
+        const how = /\.py$/.test(file.path) ? "it has a `__main__` block" : "it is run from the command line";
+        findings.push(
+          `\`${file.path}\` is a program (${how}) that the request names, and no command has run it since you last changed it. Your tests of the code it calls do not show it calling that code the right way. Run it as the request describes, with the options and input the request names, and check that what it prints shows each change working.`
+        );
+      }
+      return findings;
+    }
+    function namesWithDefaults(request) {
+      const names = /* @__PURE__ */ new Set();
+      const text = request.replace(/```[\s\S]*?```/g, " ");
+      for (const m of text.matchAll(/`([A-Za-z_$][\w$]*)`([^`\n]{0,40})/g)) {
+        if (/\bdefaults?\b/i.test(m[2])) names.add(m[1]);
+      }
+      return [...names];
+    }
+    function stubDefaultFindings(request, path5, before, after) {
+      if (!/\.[cm]?[jt]sx?$/.test(path5) || isTestPath(path5)) return [];
+      const names = namesWithDefaults(request);
+      if (names.length === 0) return [];
+      const old = new Set(before.split("\n").map((l) => l.trim()));
+      const findings = [];
+      for (const name of names) {
+        const esc = name.replace(/\$/g, "\\$");
+        const header = new RegExp(`(?<![\\w$.])${esc}\\s*=\\s*(?:async\\s*)?(?:(?:\\(([^()]*)\\)|([A-Za-z_$][\\w$]*))\\s*=>|function\\s*[\\w$]*\\s*\\(([^()]*)\\)\\s*(?=\\{))\\s*`, "g");
+        for (const m of after.matchAll(header)) {
+          const lineStart = after.lastIndexOf("\n", m.index) + 1;
+          const lineEnd = after.indexOf("\n", m.index);
+          const line = after.slice(lineStart, lineEnd === -1 ? void 0 : lineEnd);
+          if (old.has(line.trim())) continue;
+          const body = functionBody(after, m.index + m[0].length);
+          if (body === void 0) continue;
+          const declared = (m[1] ?? m[2] ?? m[3] ?? "").split(",").map((p) => p.replace(/=.*$/, "").replace(/[{}[\]\s.]/g, "")).filter((p) => /^[A-Za-z_$][\w$]*$/.test(p));
+          if (declared.length === 0 || /\barguments\b/.test(body)) continue;
+          if (declared.some((p) => new RegExp(`(?<![\\w$])${p.replace(/\$/g, "\\$")}(?![\\w$])`).test(body))) continue;
+          const shown = `${m[0].slice(m[0].indexOf("=") + 1)}${body}`.replace(/\s+/g, " ").trim();
+          const lineNo = after.slice(0, m.index).split("\n").length;
+          findings.push(
+            `${path5}:${lineNo} gives \`${name}\` the default \`${shown.length > 80 ? `${shown.slice(0, 80)}\u2026` : shown}\`, which never uses ${declared.map((p) => `\`${p}\``).join(" or ")}: it does nothing with what it is given. The request says what \`${name}\`'s default is; make it do that, and check it once without passing \`${name}\` (a test that always passes its own \`${name}\` never runs the default).`
+          );
+        }
+      }
+      return findings;
+    }
+    function functionBody(text, from) {
+      let depth = 0;
+      let quote = "";
+      const block = text[from] === "{";
+      for (let i = from; i < text.length && i < from + 4e3; i++) {
+        const c = text[i];
+        if (quote) {
+          if (c === "\\") i++;
+          else if (c === quote) quote = "";
+          continue;
+        }
+        if (c === '"' || c === "'" || c === "`") quote = c;
+        else if (c === "(" || c === "[" || c === "{") depth++;
+        else if (c === ")" || c === "]" || c === "}") {
+          if (depth === 0) return block ? void 0 : text.slice(from, i);
+          depth--;
+          if (block && depth === 0) return text.slice(from, i + 1);
+        } else if (!block && depth === 0 && (c === "," || c === ";" || c === "\n")) return text.slice(from, i);
+      }
+      return block ? void 0 : text.slice(from);
+    }
+    var UNTESTED_CHANGES_NOTE_AT = 5;
+    function testsAreFixed(request) {
+      return /\b(do not|don't|must not|never|without) (change|changing|modify|modifying|edit|editing|touch|touching) (the |any )?(existing )?tests?\b/i.test(request);
+    }
+    function untestedChangesNote(path5, changes, request) {
+      const where = testsAreFixed(request) ? "in a new test file of their own (the request says not to change the existing tests)" : "in the project's tests";
+      return `You have changed \`${path5}\` ${changes} times since the last test run, checking it with one-off commands. A one-off command shows a case or two, and nothing compares one version with the next, so a change that fixes one case and breaks another goes unseen. Write the request's cases as tests now, ${where}, one test per case with the exact result the request gives, and run them after every change: COMU compares each test run with the ones before and names any test a change broke. Then change the code one piece at a time, keeping what already passes, instead of rewriting the whole file.`;
+    }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
     function compareDiagnostics(before, after) {
@@ -36537,6 +36650,9 @@ ${memoryContext}` : ctx.userPrompt;
         let finishedPlanAnswers = 0;
         let reportNext = false;
         const noticedAtWrite = /* @__PURE__ */ new Map();
+        const changesSinceTests = /* @__PURE__ */ new Map();
+        let oneOffSinceTests = 0;
+        let untestedNotes = 0;
         const testRuns = new TestRunHistory();
         let regressionNotes = 0;
         let stuckNotes = 0;
@@ -36545,6 +36661,8 @@ ${memoryContext}` : ctx.userPrompt;
         const formats = lineFormats(ctx.userPrompt);
         const formatsPrinted = /* @__PURE__ */ new Set();
         const formatNoted = /* @__PURE__ */ new Map();
+        const commandsRun = [];
+        const workspacePath = (path5) => (0, import_node_path5.isAbsolute)(path5) ? (0, import_node_path5.relative)(ctx.workspaceRoot, path5).split("\\").join("/") : path5;
         let idleCalls = 0;
         let changeMark = "";
         let stallNoted = false;
@@ -36801,6 +36919,7 @@ ${memoryContext}` : ctx.userPrompt;
                 if (typeof change.newContent !== "string") continue;
                 const path5 = (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path;
                 extraArguments.push(...await this.extraArguments(path5, change.originalContent ?? "", change.newContent, runtimeToolCtx));
+                extraArguments.push(...stubDefaultFindings(ctx.userPrompt, path5, change.originalContent ?? "", change.newContent));
               }
               messages.push({
                 role: "user",
@@ -36810,6 +36929,7 @@ ${memoryContext}` : ctx.userPrompt;
                   ...leftovers,
                   ...unpassed,
                   ...extraArguments,
+                  ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
                   ...[unseenFormatsFinding(formats.map((f) => f.text).filter((text) => !formatsPrinted.has(text)))].filter((f) => f !== void 0)
                 ])
               });
@@ -37107,10 +37227,21 @@ ${memoryContext}` : ctx.userPrompt;
                         const rel = (0, import_node_path5.isAbsolute)(targetPath) ? (0, import_node_path5.relative)(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                         const file = [{ path: rel, content: newContent }];
                         const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
-                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
+                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
                         for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                         if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:
 ${fresh.map((f) => `- ${f}`).join("\n")}`;
+                        if (!isTestPath(rel)) {
+                          const changes = (changesSinceTests.get(rel) ?? 0) + 1;
+                          changesSinceTests.set(rel, changes);
+                          if (changes >= UNTESTED_CHANGES_NOTE_AT * (untestedNotes + 1) && oneOffSinceTests >= 2 && untestedNotes < 2) {
+                            untestedNotes++;
+                            const note = untestedChangesNote(rel, changes, ctx.userPrompt);
+                            noticedNote = noticedNote ? `${noticedNote}
+
+${note}` : note;
+                          }
+                        }
                       }
                       if (ctx.diagnostics) {
                         const after = await ctx.diagnostics.afterWrite(targetPath, finalHash, ctx.abortSignal);
@@ -37147,9 +37278,18 @@ ${noticedNote}`;
                   if (tc.name === "execute_command" && result && typeof result === "object") {
                     const output = `${result.stdout ?? ""}
 ${result.stderr ?? ""}`;
+                    if (commandsRun.length < 400) {
+                      commandsRun.push({
+                        command: String(tc.arguments?.command ?? ""),
+                        contents: new Map(Array.from(changeSet.changes.values()).map((change) => [workspacePath(change.path), change.newContent]))
+                      });
+                    }
                     const outcome = testOutcome(output);
                     const command = (describeToolTarget(tc.name, tc.arguments) ?? "").replace(/\s+/g, " ");
+                    if (!outcome) oneOffSinceTests++;
                     if (outcome && command) {
+                      changesSinceTests.clear();
+                      oneOffSinceTests = 0;
                       const files = new Map(Array.from(changeSet.changes.values()).map((change) => [change.path, change.newContent]));
                       const run = testRuns.record(command, outcome, files);
                       const notes = [];

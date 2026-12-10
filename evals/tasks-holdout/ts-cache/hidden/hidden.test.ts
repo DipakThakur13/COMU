@@ -77,10 +77,11 @@ test("reads are still cached while nothing changes", async () => {
   await service.getUser("1");
   await service.getUser("1");
   await service.getUser("1");
-  assert.equal(store.finds, 1);
+  // At most once: a service that fills the cache as it creates users need not read at all.
+  assert.ok(store.finds <= 1, `store.find was called ${store.finds} times`);
   await service.listUsers();
   await service.listUsers();
-  assert.equal(store.lists, 1);
+  assert.ok(store.lists <= 1, `store.list was called ${store.lists} times`);
 });
 
 test("the routes see changes at once", async () => {
