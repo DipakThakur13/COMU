@@ -63,6 +63,8 @@ import {
   changedRequestedFunctions,
   untestedFunctionFinding,
   lenientParseFindings,
+  requestedTexts,
+  untestedTextFindings,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -910,7 +912,7 @@ export class AgentOrchestrator {
               ...unpassed,
               ...extraArguments,
               ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
-              ...(await this.untestedFunctions(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx)),
+              ...(await this.untestedRequirements(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx)),
               ...[unseenFormatsFinding(formats.map(f => f.text).filter(text => !formatsPrinted.has(text)))].filter((f): f is string => f !== undefined)
             ])
           });
@@ -1594,11 +1596,11 @@ export class AgentOrchestrator {
   }
 
   /**
-   * Functions the request names that the change added or rewrote, in a project that has tests,
-   * when no test file mentions them (decision 0025). The test files are found and read as they
-   * are now, the model's own included.
+   * Functions the request names that the change added or rewrote, and exact text the request gives
+   * that the changed code writes, in a project that has tests, when no test file mentions them
+   * (decision 0025). The test files are found and read as they are now, the model's own included.
    */
-  private async untestedFunctions(
+  private async untestedRequirements(
     request: string,
     files: ReadonlyArray<{ path: string; content: string }>,
     changeSet: any,
@@ -1611,7 +1613,8 @@ export class AgentOrchestrator {
       const path = isAbsolute(change.path) ? relativePath(workspaceRoot, change.path).split("\\").join("/") : change.path;
       for (const fn of changedRequestedFunctions(request, path, change.originalContent ?? "", change.newContent)) changed.push({ path, ...fn });
     }
-    if (changed.length === 0) return [];
+    const texts = requestedTexts(request);
+    if (changed.length === 0 && texts.length === 0) return [];
     let tests: string[];
     try {
       const found = (await this.executor.execute("find_files", { pattern: "**/*.{py,js,mjs,cjs,ts,mts,cts,jsx,tsx}" }, toolCtx)) as any;
@@ -1621,11 +1624,11 @@ export class AgentOrchestrator {
     }
     // A project with no tests is not asked for them here; the request says whether it wants some.
     if (tests.length === 0) return [];
-    const texts = files.filter(f => isTestPath(f.path)).map(f => f.content);
+    const testTexts = files.filter(f => isTestPath(f.path)).map(f => f.content);
     for (const path of tests.slice(0, 40)) {
       try {
         const read = (await this.executor.execute("read_file", { path }, toolCtx)) as any;
-        if (typeof read?.content === "string") texts.push(read.content);
+        if (typeof read?.content === "string") testTexts.push(read.content);
       } catch {
         // Unreadable: the others still count.
       }
@@ -1633,10 +1636,11 @@ export class AgentOrchestrator {
     const findings: string[] = [];
     for (const fn of changed) {
       const word = new RegExp(`(?<![\\w$])${fn.name.replace(/\$/g, "\\$")}(?![\\w$])`);
-      if (texts.some(text => word.test(text))) continue;
+      if (testTexts.some(text => word.test(text))) continue;
       findings.push(untestedFunctionFinding(fn.path, fn.name, fn.added, request));
       if (findings.length === 3) break;
     }
+    if (texts.length > 0) findings.push(...untestedTextFindings(request, files, testTexts));
     return findings;
   }
 

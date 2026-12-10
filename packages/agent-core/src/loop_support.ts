@@ -1373,3 +1373,42 @@ export function lenientParseFindings(request: string, path: string, before: stri
   }
   return [];
 }
+
+/** Exact text the request gives in backticks: words with spaces, not code, a command, an option or a line format. */
+export function requestedTexts(request: string): string[] {
+  const texts = new Set<string>();
+  const prose = request.replace(/```[\s\S]*?```/g, " ");
+  for (const m of prose.matchAll(/`([^`\n]+)`/g)) {
+    const t = m[1];
+    if (!/ /.test(t) || t.trim().length < 6 || /[<>=(){};[\]]/.test(t) || /^--?[a-z]/.test(t) || COMMAND_START.test(t) || /^(cd|git|ls|cat) /.test(t) || /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \//.test(t)) continue;
+    texts.add(t);
+  }
+  return [...texts];
+}
+
+/**
+ * Exact text the request gives that the changed code writes in a string, when the project has
+ * tests and none of them contains it. A test that checks only that something is thrown, or only part
+ * of the output, passes whatever the text and whichever case produces it. In the second held-out
+ * run, `js-emitter` was to throw an `Error` with the message `Unhandled error event` when the first
+ * argument is not an `Error`; the code threw the argument itself, and its tests checked
+ * `assert.throws(fn, Error)` with no argument and with an `Error`, never with anything else.
+ */
+export function untestedTextFindings(request: string, files: ReadonlyArray<{ path: string; content: string }>, testTexts: readonly string[]): string[] {
+  const findings: string[] = [];
+  for (const text of requestedTexts(request)) {
+    if (testTexts.some(t => t.includes(text))) continue;
+    const file = files.find(
+      f => !isTestPath(f.path) && f.content.split("\n").some(line => {
+        const at = line.indexOf(text);
+        return at > 0 && /["'`]/.test(line.slice(0, at));
+      })
+    );
+    if (!file) continue;
+    findings.push(
+      `The request gives the exact text \`${text}\`, and \`${file.path}\` writes it, but no test checks for it. A test that checks only that something is thrown, or only part of the output, passes whatever the text is and whichever case produces it. Add a test for each case the request says produces it, and for each case it says produces something else, checking the exact text.`
+    );
+    if (findings.length === 3) break;
+  }
+  return findings;
+}

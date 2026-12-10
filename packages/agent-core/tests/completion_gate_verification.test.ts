@@ -820,3 +820,24 @@ describe("a function the request names, changed and called by no test", () => {
     expect(review).not.toContain("no test calls it");
   });
 });
+
+describe("exact text from the request that the code writes and no test checks", () => {
+  it("is named in the review", async () => {
+    // The second held-out js-emitter: the tests checked assert.throws(fn, Error), never the message.
+    const files = new Map<string, string>([["test/emitter.test.js", "assert.throws(() => e.emit(\"error\"), Error);\n"]]);
+    const registry = new ToolRegistry();
+    registry.register({ name: "write_file", description: "write", capabilities: ["write"], inputSchema: {}, execute: async (args: any) => (files.set(args.path, args.content), { status: "ok" }) });
+    registry.register({ name: "read_file", description: "read", capabilities: ["read"], inputSchema: {}, execute: async (args: any) => ({ content: files.get(args.path) ?? "", hash: "h" }) });
+    registry.register({ name: "find_files", description: "find", capabilities: ["read"], inputSchema: {}, execute: async () => ({ files: [...files.keys()], truncated: false }) });
+    const requests: any[] = [];
+    const model = new ScriptedModel([write("w1", "src/emitter.js", "throw new Error(\"Unhandled error event\");\n"), { text: "Done." }, { text: "Checked." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    await run(model, registry, "Otherwise throw an `Error` with the message `Unhandled error event`.");
+    const review = requests.map(r => r.messages.at(-1).content as string).find(c => c.startsWith("Before this is handed over")) ?? "";
+    expect(review).toContain("The request gives the exact text `Unhandled error event`, and `src/emitter.js` writes it, but no test checks for it.");
+  });
+});

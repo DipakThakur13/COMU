@@ -117,6 +117,15 @@ files without running anything (`interfaceFindings`):
   "1.5" as not a whole number of seconds, and waited one second. Over the 205 recorded runs of both
   agents whose diffs still apply, the check named that line and nothing else.
 
+- exact text the request gives in backticks (words with spaces; not a route, a command, an option
+  or a line format), which the changed code writes inside a string, when the project has tests and
+  none contains it (`untestedTextFindings`). A test that checks only that something is thrown
+  passes whatever the message and whichever case throws it. In the second held-out run, `js-emitter`
+  was to throw an `Error` with the message `Unhandled error event` when the first argument is not an
+  `Error`; the code threw the argument itself, and its tests used `assert.throws(fn, Error)` with no
+  argument and with an `Error`, never with anything else. Over the recorded runs of both agents, the
+  check named that text in this task's two COMU runs (one passed, by luck) and nothing else.
+
 The findings about a file's own content (the export, the options object, the list lookup, the extra
 arguments, the stub default, the `parseInt`) are also said in the result of the write that produced it, each at most twice, since the
 review only comes when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes

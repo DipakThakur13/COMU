@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -799,5 +799,27 @@ describe("parseInt where the request wants a whole number", () => {
     expect(lenientParseFindings(request, "test/retry.test.js", "", after)).toEqual([]);
     expect(lenientParseFindings(request, "retry.py", "", "n = int(text)\n")).toEqual([]);
     expect(lenientParseFindings("Wait the number of seconds in `retry-after`.", "src/retry.js", "", after)).toEqual([]);
+  });
+});
+
+describe("exact text from the request that no test checks", () => {
+  const request = "It should throw the first argument if it is an `Error`, and otherwise throw an `Error` with the message `Unhandled error event`. Routes: `GET /users`, `body: null`; run `node bin/x.js --all`; print `deleted <path>`.";
+  const code = [{ path: "src/emitter.js", content: "if (!list) {\n  throw new Error(\"Unhandled error event\");\n}\n" }];
+
+  it("takes words with spaces: not a route, a command, an option or a line format", () => {
+    expect(requestedTexts(request)).toEqual(["Unhandled error event", "body: null"]);
+  });
+
+  it("is named when the code writes it in a string and no test contains it", () => {
+    const [finding] = untestedTextFindings(request, code, ["assert.throws(() => e.emit(\"error\"), Error);"]);
+    expect(finding).toContain("The request gives the exact text `Unhandled error event`, and `src/emitter.js` writes it, but no test checks for it.");
+    expect(finding).toContain("Add a test for each case the request says produces it");
+  });
+
+  it("is not named when a test checks it, or when the code does not write it in a string", () => {
+    expect(untestedTextFindings(request, code, ["assert.throws(f, { message: \"Unhandled error event\" });"])).toEqual([]);
+    expect(untestedTextFindings(request, [{ path: "src/emitter.js", content: "// Unhandled error event\nthrow err;\n" }], [])).toEqual([]);
+    expect(untestedTextFindings(request, [{ path: "src/routes.ts", content: "return { status: 404, body: null };\n" }], [])).toEqual([]);
+    expect(untestedTextFindings(request, [{ path: "test/emitter.test.js", content: "throw new Error(\"Unhandled error event\");\n" }], [])).toEqual([]);
   });
 });
