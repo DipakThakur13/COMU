@@ -62,6 +62,7 @@ import {
   UNTESTED_CHANGES_NOTE_AT,
   changedRequestedFunctions,
   untestedFunctionFinding,
+  lenientParseFindings,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -898,6 +899,7 @@ export class AgentOrchestrator {
             const path = isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path;
             extraArguments.push(...(await this.extraArguments(path, change.originalContent ?? "", change.newContent, runtimeToolCtx)));
             extraArguments.push(...stubDefaultFindings(ctx.userPrompt, path, change.originalContent ?? "", change.newContent));
+            extraArguments.push(...lenientParseFindings(ctx.userPrompt, path, change.originalContent ?? "", change.newContent));
           }
           messages.push({
             role: "user",
@@ -1288,7 +1290,7 @@ export class AgentOrchestrator {
                   const rel = isAbsolute(targetPath) ? relativePath(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                   const file = [{ path: rel, content: newContent }];
                   const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
-                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
+                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent), ...lenientParseFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
                   for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                   if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:\n${fresh.map(f => `- ${f}`).join("\n")}`;
                   if (!isTestPath(rel)) {

@@ -1351,3 +1351,25 @@ export function untestedFunctionFinding(path: string, name: string, added: boole
   const where = testsAreFixed(request) ? "in a new test file of its own (the request says not to change the existing tests)" : "with the project's tests";
   return `The request names \`${name}\`, and your change ${added ? "added it to" : "rewrote it in"} \`${path}\`, but no test calls it: the project's tests do not, and you added none. A print shows what it returns, not whether that is right. Add a test ${where} that calls \`${name}\` on the request's own examples and the edge cases the request names, with each expected value taken from the request's words, not from what the code returns now. Run it; if it fails, fix the code, not the expected value.`;
 }
+
+/**
+ * `parseInt` added to a script file when the request says a value must be a whole number. It reads
+ * the digits at the start and drops the rest, so text that is not a whole number gets through as
+ * one. In the held-out js-retry, a `retry-after` of "1.5" was to be ignored as not a whole number
+ * of seconds; `parseInt("1.5")` made it 1, and the retry waited one second.
+ */
+export function lenientParseFindings(request: string, path: string, before: string, after: string): string[] {
+  if (!/\.[cm]?[jt]sx?$/.test(path) || isTestPath(path)) return [];
+  if (!/\b(whole numbers?|integers?)\b/i.test(request)) return [];
+  const old = new Set(before.split("\n").map(l => l.trim()));
+  const lines = after.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (old.has(line.trim()) || !/(?<![\w$])(?:Number\.)?parseInt\s*\(/.test(line)) continue;
+    const shown = line.trim().length > 80 ? `${line.trim().slice(0, 80)}…` : line.trim();
+    return [
+      `${path}:${i + 1} reads a number with \`parseInt\` (\`${shown}\`), which takes the digits at the start and drops the rest: \`parseInt("1.5")\` is 1 and \`parseInt("10s")\` is 10. The request says the value must be a whole number, so text like that must not pass as one. Check the whole text first (\`/^\\d+$/.test(text.trim())\`) and treat anything else as the request says; then try it on "1.5".`
+    ];
+  }
+  return [];
+}

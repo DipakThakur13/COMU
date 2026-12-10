@@ -36368,6 +36368,21 @@ Find where each such line is built and make it exactly what the request says.`;
       const where = testsAreFixed(request) ? "in a new test file of its own (the request says not to change the existing tests)" : "with the project's tests";
       return `The request names \`${name}\`, and your change ${added ? "added it to" : "rewrote it in"} \`${path5}\`, but no test calls it: the project's tests do not, and you added none. A print shows what it returns, not whether that is right. Add a test ${where} that calls \`${name}\` on the request's own examples and the edge cases the request names, with each expected value taken from the request's words, not from what the code returns now. Run it; if it fails, fix the code, not the expected value.`;
     }
+    function lenientParseFindings(request, path5, before, after) {
+      if (!/\.[cm]?[jt]sx?$/.test(path5) || isTestPath(path5)) return [];
+      if (!/\b(whole numbers?|integers?)\b/i.test(request)) return [];
+      const old = new Set(before.split("\n").map((l) => l.trim()));
+      const lines = after.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (old.has(line.trim()) || !/(?<![\w$])(?:Number\.)?parseInt\s*\(/.test(line)) continue;
+        const shown = line.trim().length > 80 ? `${line.trim().slice(0, 80)}\u2026` : line.trim();
+        return [
+          `${path5}:${i + 1} reads a number with \`parseInt\` (\`${shown}\`), which takes the digits at the start and drops the rest: \`parseInt("1.5")\` is 1 and \`parseInt("10s")\` is 10. The request says the value must be a whole number, so text like that must not pass as one. Check the whole text first (\`/^\\d+$/.test(text.trim())\`) and treat anything else as the request says; then try it on "1.5".`
+        ];
+      }
+      return [];
+    }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
     function compareDiagnostics(before, after) {
@@ -36993,6 +37008,7 @@ ${memoryContext}` : ctx.userPrompt;
                 const path5 = (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path;
                 extraArguments.push(...await this.extraArguments(path5, change.originalContent ?? "", change.newContent, runtimeToolCtx));
                 extraArguments.push(...stubDefaultFindings(ctx.userPrompt, path5, change.originalContent ?? "", change.newContent));
+                extraArguments.push(...lenientParseFindings(ctx.userPrompt, path5, change.originalContent ?? "", change.newContent));
               }
               messages.push({
                 role: "user",
@@ -37301,7 +37317,7 @@ ${memoryContext}` : ctx.userPrompt;
                         const rel = (0, import_node_path5.isAbsolute)(targetPath) ? (0, import_node_path5.relative)(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                         const file = [{ path: rel, content: newContent }];
                         const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
-                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
+                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent), ...lenientParseFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
                         for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                         if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:
 ${fresh.map((f) => `- ${f}`).join("\n")}`;

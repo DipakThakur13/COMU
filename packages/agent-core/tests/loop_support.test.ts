@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -780,5 +780,24 @@ describe("functions the request names, changed and never tested", () => {
     expect(finding).toContain("with the project's tests");
     expect(untestedFunctionFinding("src/legacy.js", "invoiceTotal", true, "Do not change the tests.")).toContain("added it to `src/legacy.js`");
     expect(untestedFunctionFinding("src/legacy.js", "invoiceTotal", true, "Do not change the tests.")).toContain("in a new test file of its own");
+  });
+});
+
+describe("parseInt where the request wants a whole number", () => {
+  const request = "When a 429 response has a `retry-after` header that is a whole number of seconds, wait that many seconds.";
+  const after = "export function delay(res) {\n  const retryAfter = parseInt(res.headers[\"retry-after\"], 10);\n  return retryAfter * 1000;\n}\n";
+
+  it("is named with the line, and what parseInt lets through", () => {
+    const [finding] = lenientParseFindings(request, "src/retry.js", "", after);
+    expect(finding).toContain("src/retry.js:2 reads a number with `parseInt` (`const retryAfter = parseInt(res.headers[\"retry-after\"], 10);`)");
+    expect(finding).toContain('`parseInt("1.5")` is 1');
+    expect(finding).toContain("/^\\d+$/.test(text.trim())");
+  });
+
+  it("is not named for a line that was there before, a test, Python, or a request with no whole number", () => {
+    expect(lenientParseFindings(request, "src/retry.js", after, after)).toEqual([]);
+    expect(lenientParseFindings(request, "test/retry.test.js", "", after)).toEqual([]);
+    expect(lenientParseFindings(request, "retry.py", "", "n = int(text)\n")).toEqual([]);
+    expect(lenientParseFindings("Wait the number of seconds in `retry-after`.", "src/retry.js", "", after)).toEqual([]);
   });
 });

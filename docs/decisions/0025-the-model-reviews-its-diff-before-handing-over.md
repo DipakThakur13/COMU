@@ -106,8 +106,14 @@ files without running anything (`interfaceFindings`):
   function and `js-large-file`'s new `invoiceTotal`, which no test calls, and nothing else. A
   project with no tests is left out: the request says whether it wants some.
 
+- `parseInt` added to a script file when the request says a value must be a whole number or an
+  integer (`lenientParseFindings`). `parseInt` reads the digits at the start and drops the rest, so
+  "1.5" passes as 1 and "10s" as 10. In the same run, `js-retry` was to ignore a `retry-after` of
+  "1.5" as not a whole number of seconds, and waited one second. Over the 205 recorded runs of both
+  agents whose diffs still apply, the check named that line and nothing else.
+
 The findings about a file's own content (the export, the options object, the list lookup, the extra
-arguments, the stub default) are also said in the result of the write that produced it, each at most twice, since the
+arguments, the stub default, the `parseInt`) are also said in the result of the write that produced it, each at most twice, since the
 review only comes when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes
 on its own failing tests; it never stopped, and never heard about the export.
 
