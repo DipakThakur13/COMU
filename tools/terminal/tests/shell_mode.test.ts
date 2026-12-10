@@ -105,7 +105,7 @@ describe("the terminal tool's shell mode", () => {
   });
 
   it("stops a command at its timeout and says how to give it longer", async () => {
-    await expect(tool.execute({ command: "sleep 5", timeout: 1 }, ctx)).rejects.toThrow(/COMMAND_TIMEOUT: stopped after 1s.*larger timeout/s);
+    await expect(tool.execute({ command: "sleep 5", timeout: 1 }, ctx)).rejects.toThrow(/COMMAND_TIMEOUT: stopped after 1s with no output\. A test or a check that runs this long is usually stuck.*larger timeout/s);
   }, 10000);
 
   it("still runs an executable with an argument vector for COMU's own callers", async () => {

@@ -113,7 +113,13 @@ export class TerminalTool implements AgentTool<ExecuteCommandArgs, CommandResult
 
     if (result.timedOut) {
       const seconds = Math.round(commandTimeoutMs(args.timeout, context.limits.maxCommandTimeoutMs) / 1000);
-      throw new Error(`COMMAND_TIMEOUT: stopped after ${seconds}s. If it needs longer, run it again with a larger timeout (at most 600). Output so far:\n${tailOf(`${result.stdout}${result.stderr}`, 4000)}`);
+      // A test run or a quick check that takes this long is far more often stuck than slow: in the
+      // blind py-cron, three one-off checks of the model's own code ran to the limit in an endless
+      // search, six minutes of a fifteen-minute task, each answered "run it with a larger timeout".
+      const output = `${result.stdout}${result.stderr}`;
+      throw new Error(
+        `COMMAND_TIMEOUT: stopped after ${seconds}s${output.trim() ? "" : " with no output"}. A test or a check that runs this long is usually stuck, not slow: an endless loop, or a wait that never ends, in the code it ran. Find that before running it again, and run quick checks under a short limit (\`timeout 10 …\`). Only a command you know is slow, such as a full build, needs a larger timeout (at most 600). Output so far:\n${tailOf(output, 4000)}`
+      );
     }
 
     if (result.cancelled) {
