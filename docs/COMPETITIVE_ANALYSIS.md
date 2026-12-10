@@ -101,8 +101,8 @@ research environment, so the loop stands in for them.
 
 | | COMU 0.3.1 | COMU, rounds 13–15 | Reference loop, its last three runs |
 |---|---|---|---|
-| Tasks passed | 6 of 13 | **12**, **12**, **13** (37 of 39) | 11, 9, 9 (29 of 39) |
-| Tokens per run | 3.1M | 3.3M–4.2M | 0.7M–1.7M |
+| Tasks passed | 6 of 13 | **12**, **12**, **13** (37 of 39) | 9, 9, 9 (27 of 39) |
+| Tokens per run | 3.1M | 3.3M–4.2M | 0.7M–5.9M |
 
 What closed the gap was letting the model drive the loop (decision 0024), with COMU's checks around it:
 
@@ -121,8 +121,9 @@ What closed the gap was letting the model drive the loop (decision 0024), with C
 - when the request says what must not happen ("nothing is deleted"), the files listed before and
   after a run in a scratch folder.
 
-COMU still spends several times the reference's tokens, and a single run moves by two or three
-tasks either way. Per-run tables are in `evals/README.md`.
+COMU spent two to five times the reference's tokens while the provider throttled both; with no
+throttling in round 15 the reference spent 5.9M to COMU's 3.5M, on long loops in two tasks. A single
+run moves by two or three tasks either way. Per-run tables are in `evals/README.md`.
 
 ## Where COMU trails, and the roadmap
 
