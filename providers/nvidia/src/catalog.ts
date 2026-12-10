@@ -51,20 +51,18 @@ export const NVIDIA_MODELS: ModelProfile[] = [
     // stays on: with it off the model answers a multi-step question in a third of a second, wrongly.
     // The reasoning budget does not cut thinking short on this API: past it, the model goes on
     // reasoning in its answer.
-    // 8,192 output tokens, as the reference loop on the benchmark uses. Over seven runs of COMU at
-    // 16,384, 32 answers went past 8,192: 13 reasoned to the limit and came back with nothing, 15
-    // reasoned 8,000 to 16,000 tokens before a call of a few lines, and 4 wrote a large file. The
-    // tokens past 8,192 came to about 2,000 seconds at this endpoint's 90 a second, most of it in the
-    // tasks that ran out of time. Cut off, an answer is asked again for its step with short
-    // reasoning (TRUNCATED_NOTE), and a file too big for one call is written in parts.
+    // 16,384 output tokens. 8,192, as the reference loop uses, was tried after sealed1: the tokens
+    // past 8,192 had cost about 2,000 seconds over seven runs, 13 answers reasoning to the limit with
+    // nothing to show. But a hard first step needs more: in sealed2's js-glob four answers in a row
+    // reasoned to 8,192 and the task ended with nothing done.
     defaults: {
       temperature: 0.6,
       topP: 0.95,
-      maxTokens: 8192,
+      maxTokens: 16384,
       stream: true
     },
     modelSpecificOptions: {
-      reasoningBudget: 8192,
+      reasoningBudget: 16384,
       chatTemplateKwargs: { enable_thinking: true }
     }
   },

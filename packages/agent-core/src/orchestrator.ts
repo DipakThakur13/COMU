@@ -870,6 +870,25 @@ export class AgentOrchestrator {
         });
         continue;
       }
+      /*
+       * Still nothing after being asked again MAX_TRUNCATED_IN_A_ROW times, and nothing changed: the
+       * task did not happen, whatever the loop below would make of an empty answer. It used to end
+       * as completed with an empty report (sealed2's js-glob: four answers cut off while reasoning,
+       * no file touched). With changes made, the checks and the gate decide as for any ending.
+       */
+      if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow >= MAX_TRUNCATED_IN_A_ROW && changeSet.changes.size === 0) {
+        const message = `The model gave no answer that could be used: ${truncatedInARow + 1} answers in a row came back empty or cut off at the output limit while it was still reasoning, and nothing was changed.`;
+        this.transition(ctx, "FAILED", message);
+        ctx.onEvent({
+          type: "task.failed",
+          error: message,
+          payload: { code: "NO_ANSWER", message },
+          eventId: newEventId(),
+          taskId: ctx.taskId,
+          timestamp: new Date().toISOString()
+        });
+        return { status: "failed", error: message, steps, changeSet, plan: currentPlan() };
+      }
       truncatedInARow = 0;
 
       // An answer that only announces its next step is not a report: ask for the step, twice at most.

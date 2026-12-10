@@ -404,6 +404,9 @@ describe("an answer cut off at the output limit", () => {
     const many = await ask([cut, cut, cut, cut, { text: "never asked for" }]);
     expect(many.lastMessages.filter(m => m?.content === TRUNCATED_NOTE)).toHaveLength(MAX_TRUNCATED_IN_A_ROW);
     expect(many.lastMessages).toHaveLength(MAX_TRUNCATED_IN_A_ROW + 1);
+    // Nothing changed and no usable answer: a failure that says so, not a completion with no report.
+    expect(many.res.status).toBe("failed");
+    expect(many.res.error).toMatch(/^The model gave no answer that could be used: 4 answers in a row came back empty or cut off/);
     const report = await ask([{ text: "A long report that ran o", truncated: true }, { text: "never asked for" }]);
     expect(report.lastMessages).toHaveLength(1);
     expect(report.res.finalText).toBe("A long report that ran o");
