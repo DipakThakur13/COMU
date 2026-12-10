@@ -51,7 +51,7 @@
 | **Unit and integration tests** | 820 tests across 66 files (`vitest`) | Passing |
 | **VS Code integration tests** | 12 tests, real VS Code 1.138 | Passing. `pnpm test` runs the whole aggregate and exits 0 |
 | **Benchmark baseline** | 15 fixtures × 5 repetitions, graded by running the code | **In progress.** No success rate is published yet |
-| **Coding benchmark** (`evals/`, since 0.3.1) | 13 tasks, hidden tests, COMU against a minimal OpenCode/Codex-style loop on the same model | COMU **13 of 13** in round 15, the best run by either agent, against 9 for the reference loop run straight after; 12 in rounds 8, 10, 13 and 14. Over each agent's last three runs, COMU 37 of 39, the reference loop 27 of 39. Those 13 are the tasks COMU's checks were built from: on 9 held-out tasks written later COMU passed 4 to the reference's 3, and on 6 fresh tasks 1 to the reference's 2 (41 and 47 of 59 hidden tests). [Results](evals/README.md#results) |
+| **Coding benchmark** (`evals/`, since 0.3.1) | 13 tasks, hidden tests, COMU against a minimal OpenCode/Codex-style loop on the same model | COMU **13 of 13** in round 15, the best run by either agent, against 9 for the reference loop run straight after; 12 in rounds 8, 10, 13 and 14. Over each agent's last three runs, COMU 37 of 39, the reference loop 27 of 39. Those 13 are the tasks COMU's checks were built from: on 9 held-out tasks written later COMU passed 4 to the reference's 3; on 6 fresh tasks 1 to the reference's 2 (41 and 47 of 59 hidden tests); on 6 blind tasks 0 to 1 (46 and 40 of 64 hidden tests, on 6.6M tokens to 14.5M). [Results](evals/README.md#results) |
 | **Visual regression** | 144 baselines, 3 themes x 3 widths | Passing at zero changed pixels |
 
 ### Known defects in 0.3.1
