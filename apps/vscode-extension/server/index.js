@@ -36288,6 +36288,26 @@ Find where each such line is built and make it exactly what the request says.`;
       }
       return block ? void 0 : text.slice(from);
     }
+    var ENTRY_GUARDS = [
+      { pattern: /^if\s+__name__\s*==\s*["']__main__["']\s*:/m, shown: 'if __name__ == "__main__":' },
+      { pattern: /^if\s*\(\s*require\.main\s*===?\s*module\s*\)/m, shown: "if (require.main === module)" },
+      { pattern: /^if\s*\(\s*import\.meta\.(?:url|main|filename)\b[^\n]*\)/m, shown: "the `import.meta` check" }
+    ];
+    var TOP_LEVEL_CALL = /^(?:await\s+|sys\.exit\(|process\.exit\(|raise\s+SystemExit\()?[A-Za-z_$][\w$.]*\([^\n]*\)[^\n]*$/m;
+    function lostEntryPointFindings(path5, before, after) {
+      if (!before || isTestPath(path5) || !/\.(py|[cm]?[jt]sx?)$/.test(path5)) return [];
+      const lost = [];
+      for (const guard of ENTRY_GUARDS) {
+        if (guard.pattern.test(before) && !guard.pattern.test(after)) lost.push(`its \`${guard.shown.replace(/`/g, "")}\` block`);
+      }
+      const script = /(^|\/)__main__\.py$/.test(path5) || before.startsWith("#!");
+      if (lost.length === 0 && script && TOP_LEVEL_CALL.test(before) && !TOP_LEVEL_CALL.test(after)) {
+        lost.push(`its top-level \`${before.match(TOP_LEVEL_CALL)[0].trim()}\``);
+      }
+      return lost.map(
+        (what) => `${path5} has lost ${what}, which was there before your changes: run as a program, it now does nothing and prints nothing. Put it back, unless the request asks for it to go.`
+      );
+    }
     var UNTESTED_CHANGES_NOTE_AT = 5;
     function testsAreFixed(request) {
       return /\b(do not|don't|must not|never|without) (change|changing|modify|modifying|edit|editing|touch|touching) (the |any )?(existing )?tests?\b/i.test(request);
@@ -36543,7 +36563,7 @@ Find where each such line is built and make it exactly what the request says.`;
       const messages = [{ role: "user", content: prompt }];
       for (let attempt = 1; attempt <= 2; attempt++) {
         const answer = await ask(messages);
-        const file = acceptanceFileFrom(answer.text ?? "");
+        const file = answer.truncated ? void 0 : acceptanceFileFrom(answer.text ?? "");
         if (file) return file;
         messages.push({ role: "assistant", content: answer.text ?? "" }, { role: "user", content: ACCEPTANCE_RETRY_NOTE });
       }
@@ -37273,6 +37293,7 @@ ${memoryContext}` : ctx.userPrompt;
                 extraArguments.push(...await this.extraArguments(path5, change.originalContent ?? "", change.newContent, runtimeToolCtx));
                 extraArguments.push(...stubDefaultFindings(ctx.userPrompt, path5, change.originalContent ?? "", change.newContent));
                 extraArguments.push(...lenientParseFindings(ctx.userPrompt, path5, change.originalContent ?? "", change.newContent));
+                extraArguments.push(...lostEntryPointFindings(path5, change.originalContent ?? "", change.newContent));
               }
               messages.push({
                 role: "user",
@@ -37583,7 +37604,7 @@ ${memoryContext}` : ctx.userPrompt;
                         const rel = (0, import_node_path5.isAbsolute)(targetPath) ? (0, import_node_path5.relative)(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                         const file = [{ path: rel, content: newContent }];
                         const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
-                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent), ...lenientParseFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
+                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent), ...lenientParseFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent), ...lostEntryPointFindings(rel, baselineContent ?? "", newContent)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
                         for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                         if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:
 ${fresh.map((f) => `- ${f}`).join("\n")}`;
@@ -37968,7 +37989,7 @@ ${res?.stderr ?? ""}`);
        * named in the review. Anything that goes wrong on the way leaves the review as it was.
        */
       async acceptanceFindings(ctx, changeSet, run, workspacePath, mayRun, toolCtx) {
-        if (!run || ctx.acceptanceTests === false) return [];
+        if (!run || ctx.acceptanceTests !== true) return [];
         const changes = Array.from(changeSet.changes.values()).map((change) => ({
           path: workspacePath(change.path),
           after: change.newContent
@@ -39672,6 +39693,10 @@ var require_dist21 = __commonJS({
           if (profile.modelSpecificOptions.reasoningEffort !== void 0) {
             body.reasoning_effort = profile.modelSpecificOptions.reasoningEffort;
           }
+        }
+        if (request.thinking === false && body.chat_template_kwargs && "enable_thinking" in body.chat_template_kwargs) {
+          body.chat_template_kwargs = { ...body.chat_template_kwargs, enable_thinking: false };
+          delete body.reasoning_budget;
         }
         if (tools) {
           body.tools = tools;
