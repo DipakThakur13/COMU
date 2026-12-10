@@ -38,6 +38,11 @@ file the task changed. It asks for a check of three things, one at a time: each 
 exactly, everything not asked for unchanged, no leftovers. The model either fixes what it finds or
 replies with its final report.
 
+A requirement that names several things must hold for each of them, and the first check says so. In
+the first held-out run, `ts-cache` was to keep callers from changing the cache "by changing an object
+or array" the service gave them; the model copied the array `listUsers` returned, tested that, and
+still returned the cached object itself from `getUser`.
+
 - It happens **once per task**. A change made during the review is checked again (the verification
   is stale by then), but not reviewed again.
 - It does **not** happen after checks that are still failing. Those have had their repair rounds,
