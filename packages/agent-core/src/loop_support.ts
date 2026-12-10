@@ -1246,6 +1246,40 @@ function functionBody(text: string, from: number): string | undefined {
   return block ? undefined : text.slice(from);
 }
 
+/** The ways a file says "run this when I am the program": each one's lines, found by its pattern. */
+const ENTRY_GUARDS: ReadonlyArray<{ pattern: RegExp; shown: string }> = [
+  { pattern: /^if\s+__name__\s*==\s*["']__main__["']\s*:/m, shown: 'if __name__ == "__main__":' },
+  { pattern: /^if\s*\(\s*require\.main\s*===?\s*module\s*\)/m, shown: "if (require.main === module)" },
+  { pattern: /^if\s*\(\s*import\.meta\.(?:url|main|filename)\b[^\n]*\)/m, shown: "the `import.meta` check" }
+];
+
+/** A call at the top level of a file: `main()`, `sys.exit(main())`, `await main();`, `main().catch(…)`. */
+const TOP_LEVEL_CALL = /^(?:await\s+|sys\.exit\(|process\.exit\(|raise\s+SystemExit\()?[A-Za-z_$][\w$.]*\([^\n]*\)[^\n]*$/m;
+
+/**
+ * A program's entry point that an edit took away: the `if __name__ == "__main__":` block, a
+ * `require.main` or `import.meta` check, or the top-level call in a `__main__.py` or a script with
+ * a `#!` line. Without it the program runs, prints nothing and exits 0, which no error points at.
+ * In fresh2's py-logsum the model's edit to `logsum/__main__.py` replaced the file's last lines,
+ * `if __name__ == "__main__": sys.exit(main())` among them; `python -m logsum` then printed nothing,
+ * and the model spent its last sixty calls looking for why.
+ */
+export function lostEntryPointFindings(path: string, before: string, after: string): string[] {
+  if (!before || isTestPath(path) || !/\.(py|[cm]?[jt]sx?)$/.test(path)) return [];
+  const lost: string[] = [];
+  for (const guard of ENTRY_GUARDS) {
+    if (guard.pattern.test(before) && !guard.pattern.test(after)) lost.push(`its \`${guard.shown.replace(/`/g, "")}\` block`);
+  }
+  const script = /(^|\/)__main__\.py$/.test(path) || before.startsWith("#!");
+  if (lost.length === 0 && script && TOP_LEVEL_CALL.test(before) && !TOP_LEVEL_CALL.test(after)) {
+    lost.push(`its top-level \`${before.match(TOP_LEVEL_CALL)![0].trim()}\``);
+  }
+  return lost.map(
+    what =>
+      `${path} has lost ${what}, which was there before your changes: run as a program, it now does nothing and prints nothing. Put it back, unless the request asks for it to go.`
+  );
+}
+
 /** Changes to one code file with no test run between them, after which the model is told to test. */
 export const UNTESTED_CHANGES_NOTE_AT = 5;
 

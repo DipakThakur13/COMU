@@ -512,6 +512,23 @@ describe("findings said as the file is written", () => {
     expect(noticed).toHaveLength(2);
     expect(noticed[0]).toMatch(/src\/lru\.js exports `LRUCache` only as its default/);
   });
+  it("names an entry point the write took away", async () => {
+    // fresh2's py-logsum: an edit dropped `if __name__ == "__main__"`, and sixty calls went on finding why nothing printed.
+    const guarded = 'import sys\n\ndef main():\n    print("hi")\n\n\nif __name__ == "__main__":\n    sys.exit(main())\n';
+    const { registry } = workspace({ initial: guarded, passesWhen: () => true });
+    const requests: any[] = [];
+    const model = new ScriptedModel([write("w1", "logsum/__main__.py", 'import sys\n\ndef main():\n    print("hi")\n'), { text: "Done." }, { text: "Done." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Add a --top option to `python -m logsum`.");
+
+    const results = requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    expect(results.some(c => c.includes('logsum/__main__.py has lost its `if __name__ == "__main__":` block'))).toBe(true);
+  });
 });
 
 describe("tests that passed before and fail now", () => {

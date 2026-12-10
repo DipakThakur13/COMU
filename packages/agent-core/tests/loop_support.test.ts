@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -849,5 +849,32 @@ describe("tests added for a reported problem that pass on the old code", () => {
     expect(finding).toContain("COMU ran `node --test` on a copy of the project with your changes to the code taken out and your tests kept.");
     expect(finding).toContain("`decodes multi-byte UTF-8 characters correctly`");
     expect(finding).toContain("check that it fails on the old code and passes on yours");
+  });
+});
+
+describe("a program's entry point that an edit took away", () => {
+  const before = 'import sys\n\ndef main():\n    print("hi")\n    return 0\n\n\nif __name__ == "__main__":\n    sys.exit(main())\n';
+
+  it("names a lost __main__ block, and says nothing while it is there", () => {
+    const after = 'import sys\n\ndef main():\n    print("hi")\n    return 0\n\n\ndef helper(s):\n    return s.strip()\n';
+    const [finding] = lostEntryPointFindings("logsum/__main__.py", before, after);
+    expect(finding).toContain('logsum/__main__.py has lost its `if __name__ == "__main__":` block');
+    expect(finding).toContain("does nothing and prints nothing");
+    expect(lostEntryPointFindings("logsum/__main__.py", before, `${after}\nif __name__ == '__main__':\n    main()\n`)).toEqual([]);
+    expect(lostEntryPointFindings("logsum/__main__.py", before, before)).toEqual([]);
+  });
+
+  it("names a lost top-level call in a __main__.py or a #! script, and a lost require.main check", () => {
+    expect(lostEntryPointFindings("pkg/__main__.py", "from .cli import main\n\nmain()\n", "from .cli import main\n")[0]).toContain("its top-level `main()`");
+    expect(lostEntryPointFindings("bin/tool.js", "#!/usr/bin/env node\nimport { run } from '../src/run.js';\nawait run(process.argv.slice(2));\n", "#!/usr/bin/env node\nimport { run } from '../src/run.js';\n")[0]).toContain(
+      "its top-level `await run(process.argv.slice(2));`"
+    );
+    expect(lostEntryPointFindings("src/cli.js", "function main() {}\nif (require.main === module) {\n  main();\n}\n", "function main() {}\n")[0]).toContain("`if (require.main === module)` block");
+  });
+
+  it("leaves new files, test files and ordinary modules alone", () => {
+    expect(lostEntryPointFindings("logsum/__main__.py", "", "def main():\n    pass\n")).toEqual([]);
+    expect(lostEntryPointFindings("tests/test_cli.py", before, "import unittest\n")).toEqual([]);
+    expect(lostEntryPointFindings("src/util.js", "export function a() {}\nsetup();\n", "export function a() {}\n")).toEqual([]);
   });
 });
