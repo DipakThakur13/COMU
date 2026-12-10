@@ -31399,6 +31399,7 @@ var require_dist14 = __commonJS({
               text: extracted.text,
               thinking: extracted.thinking,
               toolCalls,
+              ...data.choices[0].finish_reason === "length" ? { truncated: true } : {},
               usage: {
                 promptTokens: data.usage?.prompt_tokens ?? 0,
                 completionTokens: data.usage?.completion_tokens ?? 0,
@@ -31424,6 +31425,7 @@ var require_dist14 = __commonJS({
         const decoder = new TextDecoder("utf-8");
         let fullText = "";
         let fullReasoning = "";
+        let finishReason;
         const toolCallsMap = /* @__PURE__ */ new Map();
         let promptTokens = 0;
         let completionTokens = 0;
@@ -31451,6 +31453,7 @@ var require_dist14 = __commonJS({
                   completionTokens = data.usage.completion_tokens ?? completionTokens;
                   totalTokens = data.usage.total_tokens ?? totalTokens;
                 }
+                if (data.choices?.[0]?.finish_reason) finishReason = data.choices[0].finish_reason;
                 if (!data.choices || !data.choices[0] || !data.choices[0].delta) continue;
                 const delta = data.choices[0].delta;
                 if (delta.content) {
@@ -31510,6 +31513,7 @@ var require_dist14 = __commonJS({
           text: extracted.text,
           thinking: extracted.thinking,
           toolCalls,
+          ...finishReason === "length" ? { truncated: true } : {},
           usage: { promptTokens, completionTokens, totalTokens }
         };
       }
@@ -31910,6 +31914,7 @@ ${joinedThoughts}` : joinedThoughts;
           text: extracted.text,
           thinking: extracted.thinking,
           toolCalls,
+          ...final?.done_reason === "length" ? { truncated: true } : {},
           usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }
         };
       }
@@ -33523,7 +33528,7 @@ var require_dist19 = __commonJS({
         TOOL_GUIDE = [
           {
             names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "list_symbols", "read_file"],
-            guide: 'Finding your way: find_files to locate files by pattern ("**/*.py", "src/**/*.test.ts"), search_text to find where a name or string appears (narrow it with path and include), list_directory for one folder, read_file to read a file (numbered lines; startLine/endLine for part of a long one). Read a file before you change it.'
+            guide: 'Finding your way: find_files to locate files by pattern ("**/*.py", "src/**/*.test.ts"), search_text to find where a name or string appears (narrow it with path and include), list_directory for one folder, read_file to read a file (numbered lines; startLine/endLine for part of a long one). Read a file before you change it. Calls that do not depend on each other go in one answer: read the files you need together, not one answer each.'
           },
           {
             names: ["edit_file", "write_file", "create_file"],
@@ -33542,7 +33547,7 @@ var require_dist19 = __commonJS({
             guide: "Git: commit, branch or push only when the task asks for it, with the git_* tools; the shell cannot change git state."
           },
           { names: ["web_docs"], guide: "web_docs looks up library or API documentation when the code alone does not answer a question." },
-          { names: ["update_plan"], guide: "update_plan keeps a short to-do list the user can see, for a task with several steps." },
+          { names: ["update_plan"], guide: "update_plan keeps a short to-do list the user can see, for a task with several steps. Send it alongside the next tool call, not on its own." },
           {
             names: ["delegate_subtask"],
             guide: "delegate_subtask hands a self-contained piece of work to a supervised worker: RESEARCH to investigate, VERIFICATION to run checks, and, where you may change files, IMPLEMENTATION to make a change in a private copy of the workspace that comes back to you as a proposal. Workers asked for in one response run in parallel: use them for independent pieces (separate modules, separate files, each with its own paths), and do small or tightly connected work yourself. A proposal changes nothing until you review it and call apply_worker_changes; each applied file is approved and recorded like your own edits."
@@ -35474,7 +35479,7 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     }
     var UPDATE_PLAN_TOOL = {
       name: "update_plan",
-      description: "Keep a short to-do list for a task with several steps, and update it as you go: mark one step in_progress at a time and mark steps completed as you finish them. The user sees it. Skip it for a task you can do in one or two steps.",
+      description: "Keep a short to-do list for a task with several steps, and update it as you go: mark one step in_progress at a time and mark steps completed as you finish them. Call it in the same answer as the tool call that starts the next step, not in an answer of its own. The user sees it. Skip it for a task you can do in one or two steps.",
       inputSchema: {
         type: "object",
         properties: {
@@ -35587,7 +35592,7 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       const checks = [];
       if (asksForSameResults(request)) {
         checks.push(
-          'The request asks for the same results as before. Tests that pass are not enough: compare the old code with the new directly. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp), import both, and run them on many generated inputs: random sizes, repeated values, empty input, order that matters, and values that compare equal across types (1, 1.0, True, "1"). Every result must be identical, order included. Then delete the scratch copy.'
+          'The request asks for the same results as before. Tests that pass are not enough, and neither are a few inputs you pick: compare the old code with the new on generated ones. Take the original from git (`git show HEAD:<path>`) into a scratch folder outside the workspace ($TMPDIR, or /tmp) and import both. Then loop over at least 1,000 random inputs from a seeded generator: sizes from 0 to 50, values drawn from a small pool so that they repeat, in every order (a, b, a and a, b, b, a), with values that compare equal across types mixed in (1, 1.0, True, "1"). Compare the two results for each input, order included, print the first input where they differ, and fix the new code until there is none. For a command-line program, run the original copy and the new code with the same arguments and files, leaving out any option the request adds, and compare their output line for line. Then delete the scratch copy.'
         );
       }
       if (asksForSpeed(request)) {
@@ -35629,9 +35634,12 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     function samePlan(a, b) {
       return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
     }
+    var PLAN_DONE_NOTE = "Every step in the plan is done. If the work is finished, reply now with your final report and no tool call; if something is left, do it with the other tools.";
+    var TRUNCATED_NOTE = "Your last answer was cut off at the output limit while you were still thinking, before you called a tool: nothing was done, and that reasoning is gone. Do not work it all out again from the start. Take the step you had settled on now, with a tool call, and keep your reasoning short; if you are torn between two readings, check one with a quick command instead of reasoning through both.";
+    var MAX_TRUNCATED_IN_A_ROW = 3;
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     function asksForSameResults(request) {
-      return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without)\b/i.test(request);
+      return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be|is|are) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without|(keep|leave) \S+( \S+)? (working|behaving) (as|the way) (it|they) (does|do) now)\b/i.test(request);
     }
     function asksForSpeed(request) {
       return /\b(too slow|slow on|faster|speed (it |this |them )?up|speed-?up|linear time|quadratic|performance|optimi[sz]e)\b|\bO\(n( log n)?\)|(?<!fail[ -])\bfast\b/i.test(request);
@@ -35952,12 +35960,16 @@ Find which of these changes broke them and fix that, or put back what passed, be
       record(command, outcome, files) {
         let h = this.byCommand.get(command);
         if (!h) {
-          h = { failingRuns: /* @__PURE__ */ new Map(), everPassed: /* @__PURE__ */ new Set() };
+          h = { failingRuns: /* @__PURE__ */ new Map(), everPassed: /* @__PURE__ */ new Set(), changedRuns: 0, lastChangedIn: /* @__PURE__ */ new Map() };
           this.byCommand.set(command, h);
         }
         const best = h.best;
         const regressed = best && outcome.failed.length > best.outcome.failed.length ? regressedTests(best.outcome, outcome) : [];
         const changed = !h.lastFiles || h.lastFiles.size !== files.size || [...files].some(([path5, content]) => h.lastFiles.get(path5) !== content);
+        if (changed) {
+          h.changedRuns++;
+          for (const [path5, content] of files) if (h.lastFiles?.get(path5) !== content) h.lastChangedIn.set(path5, h.changedRuns);
+        }
         const failing = new Set(outcome.failed);
         for (const name of [...h.failingRuns.keys()]) if (!failing.has(name)) h.failingRuns.delete(name);
         for (const name of outcome.passed) h.everPassed.add(name);
@@ -35967,17 +35979,35 @@ Find which of these changes broke them and fix that, or put back what passed, be
         }
         const stuck = outcome.passed.length < outcome.failed.length ? [] : outcome.failed.filter((name) => (h.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h.everPassed.has(name));
         const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map((name) => h.failingRuns.get(name) ?? 0)) : 0;
+        let recent;
+        if (stuck.length > 0) {
+          const since = h.changedRuns - (STUCK_TEST_RUNS - 1);
+          const paths = [...files.keys()];
+          recent = {
+            recentlyChanged: paths.filter((path5) => (h.lastChangedIn.get(path5) ?? 0) > since),
+            recentlyUnchanged: paths.filter((path5) => (h.lastChangedIn.get(path5) ?? 0) <= since)
+          };
+        }
         if (!best || atLeastAsGood(outcome, best.outcome)) h.best = { outcome, files };
         h.lastFiles = files;
-        return { regressed, ...regressed.length > 0 && best ? { bestFiles: best.files } : {}, stuck, stuckRuns };
+        return { regressed, ...regressed.length > 0 && best ? { bestFiles: best.files } : {}, stuck, stuckRuns, ...recent };
       }
     };
-    function stuckTestsNote(command, stuck, runs) {
+    function stuckTestsNote(command, stuck, runs, files) {
       const names = stuck.slice(0, 8).map((n) => `- ${n}`).join("\n") + (stuck.length > 8 ? `
 - and ${stuck.length - 8} more` : "");
-      return `${stuck.length === 1 ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:
+      const one = stuck.length === 1;
+      const note = `${one ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:
 ${names}
-Before you change the code for ${stuck.length === 1 ? "it" : "them"} again, check ${stuck.length === 1 ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
+Before you change the code for ${one ? "it" : "them"} again, check ${one ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
+      if (!files || files.changed.length === 0 || files.ownTests.length === 0) return note;
+      const list = (paths) => paths.map((p) => `\`${p}\``).join(", ");
+      return `${note}
+Your last ${STUCK_TEST_RUNS - 1} changes went to ${list(files.changed)} and not to ${list(files.ownTests)}. ${files.ownTests.length === 1 ? "That test file was" : "Those test files were"} written in this task, so ${files.ownTests.length === 1 ? "it is" : "they are"} as likely to be wrong as the code. Read the failing ${one ? "test" : "tests"} there now: what ${one ? "it sets" : "they set"} up, what ${one ? "it calls" : "they call"}, and what ${one ? "it expects" : "they expect"}, and fix any step the request does not support (an order, a value, a clock or helper the code under test never sees).`;
+    }
+    function isTestPath(path5) {
+      const p = path5.split("\\").join("/");
+      return /(^|\/)(tests?|__tests__|spec)\//.test(p) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)test_[^/]*\.py$/.test(p) || /_test\.(py|go|rb)$/.test(p);
     }
     var PLACEHOLDER = /<[A-Za-z_][\w -]*>/g;
     var COMMAND_START = /^(\$ |node |python3? |npm |npx |pnpm |yarn |deno |bun |go |cargo |java |ruby |\.\/)/;
@@ -36386,6 +36416,7 @@ ${memoryContext}` : ctx.userPrompt;
         const changeSignature = () => Array.from(changeSet.changes.values()).map((c) => `${c.path}@${c.newHash ?? c.newContent.length}`).join("|");
         const recentCalls = [];
         let planOnlyStreak = 0;
+        let truncatedInARow = 0;
         const repoMap = toolsEnabled ? await mapForTask(ctx, this.model.getCapabilities?.().maxContextTokens) : void 0;
         const systemPrompt = [
           buildTaskSystemPrompt({
@@ -36544,6 +36575,12 @@ ${memoryContext}` : ctx.userPrompt;
             content: response.text,
             toolCalls: response.toolCalls
           });
+          if (response.truncated && !response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
+            truncatedInARow++;
+            messages.push({ role: "user", content: TRUNCATED_NOTE });
+            continue;
+          }
+          truncatedInARow = 0;
           if (!response.toolCalls || response.toolCalls.length === 0) {
             const mustCheck = toolsEnabled && contract.expectedMutation && contract.verificationRequired;
             if (mustCheck && !currentVerification()) {
@@ -36707,8 +36744,9 @@ ${memoryContext}` : ctx.userPrompt;
                   messages.push({ role: "tool", content: `ERROR: ${next}`, toolCallId: tc.id });
                   continue;
                 }
+                const allDone = next.steps.length > 0 && next.steps.every((step) => step.status === "COMPLETED");
                 if (modelPlan && samePlan(modelPlan, next)) {
-                  messages.push({ role: "tool", content: "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
+                  messages.push({ role: "tool", content: allDone ? `The plan is unchanged. ${PLAN_DONE_NOTE}` : "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
                   continue;
                 }
                 const first = !modelPlan;
@@ -36716,7 +36754,7 @@ ${memoryContext}` : ctx.userPrompt;
                 ctx.onEvent(
                   first ? { type: "plan.created", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next } : { type: "plan.updated", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
                 );
-                messages.push({ role: "tool", content: planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
+                messages.push({ role: "tool", content: allDone ? `Plan updated. ${PLAN_DONE_NOTE}` : planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
                 continue;
               }
               recentCalls.push(callKey(tc.name, tc.arguments));
@@ -36978,7 +37016,10 @@ ${outcome.failed.slice(0, 15).map((n) => `- ${n}`).join("\n")}${outcome.failed.l
                         notes.push(sharedErrorNote(shared, outcome.failed.length));
                       } else if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
                         stuckNotes++;
-                        notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
+                        const shown = (path5) => (0, import_node_path5.isAbsolute)(path5) ? (0, import_node_path5.relative)(ctx.workspaceRoot, path5).split("\\").join("/") : path5;
+                        const changed = (run.recentlyChanged ?? []).map(shown);
+                        const ownTests = changed.some(isTestPath) ? [] : (run.recentlyUnchanged ?? []).filter((path5) => changeSet.changes.get(path5)?.operation === "CREATE").map(shown).filter(isTestPath);
+                        notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns, { changed, ownTests }));
                       }
                       if (notes.length > 0) toolResultStr = `${toolResultStr}
 
