@@ -335,6 +335,7 @@ met:
 | `fresh1-comu` | COMU | Round 16's checks, the exact-text and old-code checks, on tasks none was built from | 1 / 6 | 41 / 59 | 2.4M |
 | `fresh1-reference` | reference | The bar, straight after | 2 / 6 | 47 / 59 | 8.9M |
 | `fresh2-comu` | COMU | The empty-answer and `finish_reason` fixes, and decision 0028's tester; no longer unseen | 2 / 6 | 43 / 59 | 10.5M |
+| `fresh3-comu` | COMU | The blind set's loop fixes, the review's request list and two-sided hints, the bug-report reading | 2 / 6 | 51 / 59 | 4.8M |
 
 The reference won the first fresh run. Both passed `py-wrap`; the reference also passed `py-plan`, in
 under a minute. Leave out `js-semver`, where COMU did nothing at all, and the two passed the same 40
@@ -384,6 +385,18 @@ four times the first run's: three tasks ran to the 100-call limit.
 Decision 0028's tester ran in three tasks and named nothing. Four of its five answers reached the
 10,000-token limit while still reasoning, so it wrote one file in three tasks. It cost about three
 minutes a task. After a second replay, the tester is off by default (decision 0028).
+
+`fresh3-comu` passed 51 of 59 hidden tests, the most on this set: 43 for `fresh2-comu`, 41 for
+`fresh1-comu`, and 47 for the reference's one run. It passed `py-plan` and `py-wrap` again.
+
+A container restart stopped the run after its third task. The last three ran again on the same
+build, under `fresh3-comu-rest`, and the two are counted together here.
+
+- `py-logsum` passed 9 of 10, up from 1 and 3. Only a bad `--since` value did not exit with status 2.
+- `js-semver` passed 7 of 9.
+- `js-queue` (4 of 7) took 11 calls. The model believed `Promise.resolve(task())` catches a task that
+  throws at once, and its tests never tried one.
+- `ts-money` (6 of 8) still got the half-cent rounding and `-0.00` wrong.
 
 ### Blind results
 

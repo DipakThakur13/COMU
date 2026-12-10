@@ -1,0 +1,56 @@
+{
+  "agent": "comu",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "set": "fresh",
+  "label": "fresh3-comu-rest",
+  "date": "2026-12-10T15:04:25.334Z",
+  "passed": 2,
+  "total": 3,
+  "results": [
+    {
+      "task": "py-plan",
+      "run": 0,
+      "kind": "feature",
+      "pass": true,
+      "seconds": 384,
+      "timedOut": false,
+      "exitCode": 0,
+      "filesChanged": 3,
+      "toolCalls": 20,
+      "modelCalls": 32,
+      "tokens": 280204,
+      "status": "completed",
+      "attempts": 1
+    },
+    {
+      "task": "py-wrap",
+      "run": 0,
+      "kind": "bugfix",
+      "pass": true,
+      "seconds": 243,
+      "timedOut": false,
+      "exitCode": 0,
+      "filesChanged": 2,
+      "toolCalls": 12,
+      "modelCalls": 19,
+      "tokens": 195772,
+      "status": "completed",
+      "attempts": 1
+    },
+    {
+      "task": "ts-money",
+      "run": 0,
+      "kind": "debugging",
+      "pass": false,
+      "seconds": 536,
+      "timedOut": false,
+      "exitCode": 0,
+      "filesChanged": 3,
+      "toolCalls": 44,
+      "modelCalls": 50,
+      "tokens": 772567,
+      "status": "completed",
+      "attempts": 1
+    }
+  ]
+}
