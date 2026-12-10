@@ -35648,6 +35648,7 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     }
     var TRUNCATED_NOTE = "Your last answer was cut off at the output limit while you were still thinking, before you called a tool: nothing was done, and that reasoning is gone. Do not work it all out again from the start. Take the step you had settled on now, with a tool call, and keep your reasoning short; if you are torn between two readings, check one with a quick command instead of reasoning through both.";
     var MAX_TRUNCATED_IN_A_ROW = 3;
+    var EMPTY_ANSWER_NOTE = "Your last answer was empty: no words and no tool call, so nothing was done. If you were still working it out, take the step you had settled on now, with a tool call, and keep your reasoning short. If the work is done, write your final report.";
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     function asksForSameResults(request) {
       return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be|is|are) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without|(keep|leave) \S+( \S+)? (working|behaving) (as|the way) (it|they) (does|do) now)\b/i.test(request);
@@ -36411,6 +36412,14 @@ Find where each such line is built and make it exactly what the request says.`;
       }
       return findings;
     }
+    function fullOutputCommand(command) {
+      let out = command;
+      for (; ; ) {
+        const next = out.replace(/\s*\|\s*(tail|head)(\s+(-n\s*|-c\s*|--lines=)?[+-]?\d+)?\s*$/, "");
+        if (next === out) return out;
+        out = next;
+      }
+    }
     function reportsBugs(request) {
       return /\b(bugs?|crash(es|ed|ing)?|broken|reported|regressions?|does not work|doesn't work|(is|are|comes?) (out )?wrong)\b/i.test(request);
     }
@@ -36478,6 +36487,201 @@ Find where each such line is built and make it exactly what the request says.`;
     }
     var import_node_fs5 = require("fs");
     var import_node_path5 = require("path");
+    var MAX_CODE_FILE_CHARS = 15e3;
+    var MAX_CODE_CHARS = 4e4;
+    var MAX_TEST_FILE_CHARS = 12e3;
+    var MAX_FAILURES_NAMED = 4;
+    var MAX_FAILURES = 2;
+    var MAX_SOURCE_LINES = 40;
+    var ACCEPTANCE_SYSTEM_PROMPT = [
+      "You check other people's work by writing tests for it.",
+      "You get the request a developer was given, an outline of the code they changed (what it defines, not how), and one of the project's test files. Write one new test file that checks what the request asks for.",
+      "Keep your thinking short: list the cases the request names, then write the file. Running your tests shows whether the code is right; you do not need to work that out.",
+      '- Take every expected value from the request. Where the request reports a problem ("X happens", "it crashes when Y"), it describes what goes wrong now: test that it no longer happens, and that what the request says should happen does.',
+      "- Write a test for each thing the request says must happen, and for each case it spells out: an input, an error, an edge, an example it gives. When a sentence asks for two things at once, check both.",
+      "- Test only what the request says. Where it leaves something open, leave it out.",
+      "- Use the test file's language, test framework and helpers, so that the same command runs your file. Start with its import lines, and call the code the way that file does.",
+      "- Give each test a name that says what it checks. Keep each test short and independent of the others.",
+      "Answer with the whole test file in one fenced code block and nothing else."
+    ].join("\n");
+    function clip2(text, max) {
+      return text.length <= max ? text : `${text.slice(0, max)}
+\u2026 (${text.length - max} more characters not shown)`;
+    }
+    function codeOutline(path5, content) {
+      const python = path5.endsWith(".py");
+      const keep = python ? /^\s*(async\s+)?def\s|^\s*class\s|^[A-Z_][A-Z0-9_]*\s*=|^if __name__|^\s*\w+\.add_argument\(/ : /^\s*(export\s+)?(default\s+)?(async\s+)?(function\*?|class)\s|^\s*export\s|^\s*(module\.)?exports\b|^\s*(static\s+)?(async\s+)?(get\s+|set\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*(:\s*[^={;]+)?\{\s*$|^\s*(const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|^\s*return\s*\{|^\s*(get\s+)?[A-Za-z_$][\w$]*(\([^)]*\))?\s*[,:]?\s*$/;
+      const lines = content.split("\n").filter((line) => keep.test(line) && !/^\s*(if|for|while|switch|catch|return\s+[^{])\b/.test(line));
+      return lines.map((line) => line.replace(/\s*\{\s*$/, "").replace(/\s+$/, "")).join("\n");
+    }
+    function acceptancePrompt(inputs) {
+      const parts = ["The request the developer was given:", "", inputs.request.trim(), "", "An outline of the code they changed (definitions only):"];
+      let budget = MAX_CODE_CHARS;
+      for (const file of inputs.code) {
+        if (budget <= 0) {
+          parts.push("", `\`${file.path}\` (not shown)`);
+          continue;
+        }
+        const shown = clip2(codeOutline(file.path, file.content), Math.min(MAX_CODE_FILE_CHARS, budget));
+        budget -= shown.length;
+        parts.push("", `\`${file.path}\`:`, "```", shown, "```");
+      }
+      parts.push(
+        "",
+        `One of the project's test files, \`${inputs.testFile.path}\`:`,
+        "```",
+        clip2(inputs.testFile.content, MAX_TEST_FILE_CHARS),
+        "```",
+        "",
+        `Write the new test file. It will be saved as \`${inputs.newPath}\`, next to that test file, and run with the same command.`
+      );
+      return parts.join("\n");
+    }
+    var ACCEPTANCE_MAX_TOKENS = 1e4;
+    var ACCEPTANCE_RETRY_NOTE = "Your answer had no test file in it: it was cut off while you were still thinking, and that reasoning is gone. Write the test file now. Plan it first in a few short lines, one for each case the request names, then write the file in one fenced code block.";
+    async function writeAcceptanceFile(ask, prompt) {
+      const messages = [{ role: "user", content: prompt }];
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const answer = await ask(messages);
+        const file = acceptanceFileFrom(answer.text ?? "");
+        if (file) return file;
+        messages.push({ role: "assistant", content: answer.text ?? "" }, { role: "user", content: ACCEPTANCE_RETRY_NOTE });
+      }
+      return void 0;
+    }
+    var LANGUAGE_TAG = /^[\w+#.-]*$/;
+    function acceptanceFileFrom(answer) {
+      let file;
+      const fenced = answer.match(/```([^\n`]*)\n([\s\S]*?)\n```/);
+      if (fenced) {
+        const info = fenced[1].trim();
+        file = LANGUAGE_TAG.test(info) ? fenced[2] : `${info}
+${fenced[2]}`;
+      } else if (/^\s*(?:(?:test|it|describe)\s*\(|def test_|class \w+\(.*TestCase\))/m.test(answer)) {
+        const start = answer.search(/^(?:import\s|from\s+\S+\s+import\s|(?:const|let|var)\s.*=\s*require\(|["']use strict["'])/m);
+        if (start >= 0) file = answer.slice(start);
+      }
+      return file && file.trim().length > 0 ? `${file.replace(/\s+$/, "")}
+` : void 0;
+    }
+    function acceptancePath(testPath) {
+      const slash = testPath.lastIndexOf("/");
+      const dir = slash >= 0 ? testPath.slice(0, slash + 1) : "";
+      const base = testPath.slice(slash + 1);
+      if (base.endsWith(".py")) return `${dir}test_comu_acceptance.py`;
+      const m = base.match(/^(.*?)((?:\.(?:test|spec))?)(\.[cm]?[jt]sx?)$/);
+      if (m) return `${dir}${m[1]}.comu-acceptance${m[2] || ".test"}${m[3]}`;
+      return `${dir}comu_acceptance_${base}`;
+    }
+    function escapeRegExp(text) {
+      return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    function acceptanceCommand(command, testPath, newPath) {
+      return verboseUnittest(placeAcceptanceFile(command, testPath, newPath));
+    }
+    function verboseUnittest(command) {
+      if (/(?:^|\s)(?:-v|--verbose)(?=$|\s)/.test(command)) return command;
+      return command.replace(/(\bpython[\d.]*\s+-m\s+unittest)(\s+discover\b)?/, (_all, run, discover) => `${run}${discover ?? ""} -v`);
+    }
+    function placeAcceptanceFile(command, testPath, newPath) {
+      const unfiltered = fullOutputCommand(command).replace(/\s--test-name-pattern(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/g, "").replace(/\s-k\s+(?:"[^"]*"|'[^']*'|\S+)/g, "");
+      const pathAt = new RegExp(`(^|[\\s'"=/])${escapeRegExp(testPath)}(?:::\\S*)?(?=$|[\\s'";|&)])`);
+      if (pathAt.test(unfiltered)) return unfiltered.replace(pathAt, (_all, before) => `${before}${newPath}`);
+      if (testPath.endsWith(".py")) {
+        const module22 = testPath.slice(0, -3).split("/").join(".");
+        const moduleAt = new RegExp(`(^|\\s)${escapeRegExp(module22)}(?:\\.[\\w.]+)?(?=$|[\\s;|&])`);
+        if (moduleAt.test(unfiltered)) return unfiltered.replace(moduleAt, (_all, before) => `${before}${newPath.slice(0, -3).split("/").join(".")}`);
+      }
+      return unfiltered;
+    }
+    function commandNamesTest(command, testPath) {
+      return acceptanceCommand(command, testPath, "\0").includes("\0");
+    }
+    function testSource(file, name) {
+      const key = testKey(name);
+      if (key.length < 3) return void 0;
+      const lines = file.split("\n");
+      const py = lines.findIndex((line) => new RegExp(`^\\s*(async\\s+)?def\\s+${escapeRegExp(key)}\\s*\\(`).test(line));
+      if (py >= 0) {
+        const indent = (lines[py].match(/^\s*/) ?? [""])[0].length;
+        let end = py + 1;
+        while (end < lines.length && (lines[end].trim() === "" || (lines[end].match(/^\s*/) ?? [""])[0].length > indent)) end++;
+        while (end > py + 1 && lines[end - 1].trim() === "") end--;
+        return lines.slice(py, Math.min(end, py + MAX_SOURCE_LINES)).join("\n");
+      }
+      const quoted = [`"${key}"`, `'${key}'`, `\`${key}\``];
+      const at = lines.findIndex((line) => quoted.some((q) => line.includes(q)));
+      if (at < 0) return void 0;
+      const text = lines.slice(at).join("\n");
+      const open = text.search(/\b(test|it)(\.\w+)?\s*\(/);
+      if (open < 0) return void 0;
+      let depth = 0;
+      let quote;
+      for (let i = text.indexOf("(", open); i < text.length; i++) {
+        const c = text[i];
+        if (quote) {
+          if (c === "\\") i++;
+          else if (c === quote) quote = void 0;
+          continue;
+        }
+        if (c === '"' || c === "'" || c === "`") quote = c;
+        else if (c === "(" || c === "{" || c === "[") depth++;
+        else if (c === ")" || c === "}" || c === "]") {
+          depth--;
+          if (depth === 0) {
+            const end = text.indexOf("\n", i);
+            return text.slice(0, end < 0 ? void 0 : end).split("\n").slice(0, MAX_SOURCE_LINES).join("\n");
+          }
+        }
+      }
+      return lines.slice(at, at + MAX_SOURCE_LINES).join("\n");
+    }
+    function failureExcerpt(output, name) {
+      const key = testKey(name);
+      const lines = output.split(/\r?\n/);
+      const marker = /^\s*not ok \d+ - |^(FAIL|ERROR): |^_{3,} .* _{3,}$|^(FAILED|ERROR) \S+::/;
+      const start = lines.findIndex((line) => marker.test(line) && line.includes(key));
+      if (start < 0) return void 0;
+      const kept = [];
+      for (let i = start + 1; i < lines.length && i < start + 60; i++) {
+        const line = lines[i];
+        if (marker.test(line) || /^\s*ok \d+ - |^={5,}|^-{5,}$|^Ran \d+ test/.test(line)) {
+          if (kept.length > 0 || !/^-{5,}$/.test(line)) break;
+          continue;
+        }
+        if (/duration_ms|location:|^\s*at |node:internal|failureType|^\s*type: |^\s*code: |^\s*stack: |^\s*\.\.\.$|^\s*---$/.test(line)) continue;
+        if (/error|Error|expected|actual|assert|^\s*[+-] |^E\s|!=|==|raise|Exception|\bnot\b/i.test(line)) kept.push(line.replace(/\s+$/, ""));
+        if (kept.length >= 10) break;
+      }
+      const text = kept.join("\n").trim();
+      return text ? text.length > 700 ? `${text.slice(0, 700)} \u2026` : text : void 0;
+    }
+    function brokenTest(excerpt) {
+      return !!excerpt && /\b(is not a function|is not defined|is not a constructor|Cannot find module|ERR_MODULE_NOT_FOUND|does not provide an export named|SyntaxError|ImportError|ModuleNotFoundError|cannot import name|NameError|has no attribute|unexpected keyword argument|positional argument)\b/.test(excerpt);
+    }
+    function acceptanceFinding(run) {
+      const mine = addedTests([...run.outcome.passed, ...run.outcome.failed], [{ before: "", after: run.file }]);
+      const passed = mine.filter((name) => run.outcome.passed.includes(name));
+      const failed = mine.filter((name) => run.outcome.failed.includes(name)).map((name) => ({ name, excerpt: run.outcome.errors?.[name] ?? failureExcerpt(run.output, name) })).filter((f) => !brokenTest(f.excerpt));
+      if (failed.length === 0 || passed.length === 0 || failed.length > MAX_FAILURES) return void 0;
+      const named = failed.slice(0, MAX_FAILURES_NAMED).map((f) => {
+        const source = testSource(run.file, f.name);
+        return [
+          `\`${testKey(f.name)}\`:`,
+          ...source ? ["```", source, "```"] : [],
+          ...f.excerpt ? ["It stopped on:", "```", f.excerpt, "```"] : []
+        ].join("\n");
+      });
+      const more = failed.length > MAX_FAILURES_NAMED ? `
+(${failed.length - MAX_FAILURES_NAMED} more failed.)` : "";
+      return [
+        `COMU had a separate request, which saw the request and your code but not this conversation, write tests from the request alone (\`${run.path}\`), and ran them on your code in a copy of the project with \`${run.command}\`. ${passed.length} of ${passed.length + failed.length} passed; these failed:`,
+        "",
+        named.join("\n\n") + more,
+        "",
+        "These tests are another reading of the request, and can be wrong themselves. For each one, find the sentence of the request it checks. If the request does ask for that, your code misses it: fix the code, and add a test like it to the project's tests. If the request does not ask for it, or the test calls the code wrongly, leave the code as it is and say so in your report."
+      ].join("\n");
+    }
     var MAX_TOOL_TARGET_CHARS = 160;
     var MAX_TEST_NOTES = 6;
     function spokenText(text) {
@@ -36642,6 +36846,7 @@ Find where each such line is built and make it exactly what the request says.`;
           sandbox: ctx.sandbox,
           offeredTools: ctx.offeredTools,
           review: ctx.review,
+          acceptanceTests: ctx.acceptanceTests,
           workspaceRoot: ctx.workspaceRoot,
           workspaceId: ctx.workspaceId,
           limits: ctx.limits,
@@ -36977,9 +37182,9 @@ ${memoryContext}` : ctx.userPrompt;
             content: response.text,
             toolCalls: response.toolCalls
           });
-          if (response.truncated && !response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
+          if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
             truncatedInARow++;
-            messages.push({ role: "user", content: TRUNCATED_NOTE });
+            messages.push({ role: "user", content: response.truncated ? TRUNCATED_NOTE : EMPTY_ANSWER_NOTE });
             continue;
           }
           truncatedInARow = 0;
@@ -37050,6 +37255,15 @@ ${memoryContext}` : ctx.userPrompt;
                 path: (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path,
                 content: change.newContent
               }));
+              const mayRunQuietly = (command) => {
+                try {
+                  const tool = this.registry.get("execute_command");
+                  if (!approvalGate.requiresApproval(tool, { command })) return true;
+                  return approvalGate.findGrant(approvalGate.buildPayload(tool, { command }, { exists: false, content: void 0 })) !== void 0;
+                } catch {
+                  return false;
+                }
+              };
               const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
               const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
               const extraArguments = [];
@@ -37070,15 +37284,8 @@ ${memoryContext}` : ctx.userPrompt;
                   ...extraArguments,
                   ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
                   ...await this.untestedRequirements(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx),
-                  ...await this.testsPassingOnOldCode(ctx.userPrompt, ctx.workspaceRoot, changeSet, lastTestRun, workspacePath, (command) => {
-                    try {
-                      const tool = this.registry.get("execute_command");
-                      if (!approvalGate.requiresApproval(tool, { command })) return true;
-                      return approvalGate.findGrant(approvalGate.buildPayload(tool, { command }, { exists: false, content: void 0 })) !== void 0;
-                    } catch {
-                      return false;
-                    }
-                  }, runtimeToolCtx),
+                  ...await this.testsPassingOnOldCode(ctx.userPrompt, ctx.workspaceRoot, changeSet, lastTestRun, workspacePath, mayRunQuietly, runtimeToolCtx),
+                  ...await this.acceptanceFindings(ctx, changeSet, lastTestRun, workspacePath, mayRunQuietly, runtimeToolCtx),
                   ...[unseenFormatsFinding(formats.map((f) => f.text).filter((text) => !formatsPrinted.has(text)))].filter((f) => f !== void 0)
                 ])
               });
@@ -37724,7 +37931,7 @@ ${stallNote(idleCalls)}`;
         const testFiles = changes.filter((c) => isTestPath(c.path) && typeof c.after === "string").map((c) => ({ before: c.before ?? "", after: c.after }));
         const added = addedTests(run.outcome.passed, testFiles);
         const code = changes.filter((c) => !isTestPath(c.path));
-        if (added.length === 0 || code.length === 0 || !mayRun(run.command)) return [];
+        if (added.length === 0 || code.length === 0 || !mayRun(fullOutputCommand(run.command))) return [];
         let copy;
         try {
           copy = await createScratchCopy(workspaceRoot);
@@ -37740,13 +37947,81 @@ ${stallNote(idleCalls)}`;
               await import_node_fs5.promises.writeFile(target, c.before);
             }
           }
-          const command = run.command.split(workspaceRoot).join(copy.root);
+          const command = fullOutputCommand(run.command).split(workspaceRoot).join(copy.root);
           const res = await this.executor.execute("execute_command", { command }, { ...toolCtx, workspace: { ...toolCtx.workspace, rootPath: copy.root } });
           const outcome = testOutcome(`${res?.stdout ?? ""}
 ${res?.stderr ?? ""}`);
           if (!outcome) return [];
           const still = added.filter((name) => outcome.passed.includes(name));
           return still.length > 0 ? [passesOnOldCodeFinding(run.command, still)] : [];
+        } catch {
+          return [];
+        } finally {
+          await copy?.remove().catch(() => void 0);
+        }
+      }
+      /**
+       * Acceptance tests written from the request alone (decision 0028, acceptance.ts). When the last
+       * test command ran on the code as it is now and COMU may run it without asking, a separate request
+       * with no tools and none of the conversation writes a test file from the request, imitating one of
+       * the model's test files; it runs in a scratch copy with that command, and its failing tests are
+       * named in the review. Anything that goes wrong on the way leaves the review as it was.
+       */
+      async acceptanceFindings(ctx, changeSet, run, workspacePath, mayRun, toolCtx) {
+        if (!run || ctx.acceptanceTests === false) return [];
+        const changes = Array.from(changeSet.changes.values()).map((change) => ({
+          path: workspacePath(change.path),
+          after: change.newContent
+        }));
+        if (changes.some((c) => run.contents.get(c.path) !== c.after)) return [];
+        const source = (c) => typeof c.after === "string" && /\.(py|[cm]?[jt]sx?)$/.test(c.path);
+        const tests = changes.filter(source).filter((c) => isTestPath(c.path));
+        const code = changes.filter(source).filter((c) => !isTestPath(c.path));
+        if (tests.length === 0 || code.length === 0) return [];
+        const style = tests.find((t) => commandNamesTest(run.command, t.path)) ?? tests[0];
+        const newPath = acceptancePath(style.path);
+        if (changes.some((c) => c.path === newPath) || (0, import_node_fs5.existsSync)((0, import_node_path5.join)(ctx.workspaceRoot, newPath))) return [];
+        const command = acceptanceCommand(run.command, style.path, newPath);
+        if (!mayRun(command)) return [];
+        this.transition(ctx, "VERIFYING", "Writing tests from the request");
+        let file;
+        try {
+          const manager = new import_model_core3.ModelRequestManager(this.model, ctx.onEvent, {
+            modelRequestTimeoutMs: ctx.limits.modelRequestTimeoutMs,
+            streamChannel: "subagent",
+            subagentId: "acceptance-tests"
+          });
+          const prompt = acceptancePrompt({
+            request: ctx.userPrompt,
+            code: code.map((c) => ({ path: c.path, content: c.after })),
+            testFile: { path: style.path, content: style.after },
+            newPath
+          });
+          file = await writeAcceptanceFile(
+            (messages) => manager.execute(ctx.taskId, ctx.taskId, { prompt, systemPrompt: ACCEPTANCE_SYSTEM_PROMPT, messages, tools: [], maxTokens: ACCEPTANCE_MAX_TOKENS }, ctx.abortSignal),
+            prompt
+          );
+        } catch {
+          return [];
+        }
+        if (!file) return [];
+        let copy;
+        try {
+          copy = await createScratchCopy(ctx.workspaceRoot);
+          for (const dir of ["node_modules", ".venv", "venv"]) {
+            if ((0, import_node_fs5.existsSync)((0, import_node_path5.join)(ctx.workspaceRoot, dir))) await import_node_fs5.promises.symlink((0, import_node_path5.join)(ctx.workspaceRoot, dir), (0, import_node_path5.join)(copy.root, dir), "dir");
+          }
+          const target = (0, import_node_path5.join)(copy.root, newPath);
+          await import_node_fs5.promises.mkdir((0, import_node_path5.dirname)(target), { recursive: true });
+          await import_node_fs5.promises.writeFile(target, file);
+          const inCopy = command.split(ctx.workspaceRoot).join(copy.root);
+          const res = await this.executor.execute("execute_command", { command: inCopy }, { ...toolCtx, workspace: { ...toolCtx.workspace, rootPath: copy.root } });
+          const output = `${res?.stdout ?? ""}
+${res?.stderr ?? ""}`.split(copy.root).join(ctx.workspaceRoot);
+          const outcome = testOutcome(output);
+          if (!outcome) return [];
+          const finding = acceptanceFinding({ path: newPath, file, command, outcome, output });
+          return finding ? [finding] : [];
         } catch {
           return [];
         } finally {
@@ -39457,6 +39732,8 @@ var require_dist21 = __commonJS({
               text: extracted.text,
               thinking: extracted.thinking,
               toolCalls,
+              // Stopped at the output limit, not by the model (decision 0024): the loop asks again.
+              ...data.choices[0].finish_reason === "length" ? { truncated: true } : {},
               usage: {
                 promptTokens: data.usage?.prompt_tokens ?? 0,
                 completionTokens: data.usage?.completion_tokens ?? 0,
@@ -39482,6 +39759,7 @@ var require_dist21 = __commonJS({
         let completionTokens = 0;
         let totalTokens = 0;
         let buffer = "";
+        let finishReason;
         try {
           while (true) {
             if (context?.signal?.aborted) {
@@ -39503,6 +39781,7 @@ var require_dist21 = __commonJS({
                   completionTokens = data.usage.completion_tokens ?? completionTokens;
                   totalTokens = data.usage.total_tokens ?? totalTokens;
                 }
+                if (data.choices?.[0]?.finish_reason) finishReason = data.choices[0].finish_reason;
                 if (!data.choices || !data.choices[0] || !data.choices[0].delta) continue;
                 const delta = data.choices[0].delta;
                 if (delta.content) {
@@ -39560,6 +39839,7 @@ var require_dist21 = __commonJS({
           text: extracted.text,
           thinking: extracted.thinking,
           toolCalls,
+          ...finishReason === "length" ? { truncated: true } : {},
           usage: { promptTokens, completionTokens, totalTokens }
         };
       }
