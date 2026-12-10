@@ -70,6 +70,10 @@ import {
   lostCallNote,
   announcesAction,
   ANNOUNCED_NOTE,
+  BUDGET_NOTE_AT,
+  MIN_STEPS_FOR_BUDGET_NOTES,
+  budgetNote,
+  LAST_REQUEST_NOTE,
   requestedTexts,
   untestedTextFindings,
   reportsBugs,
@@ -540,6 +544,8 @@ export class AgentOrchestrator {
     const reviewDue = () =>
       ctx.review !== false &&
       !reviewed &&
+      // No review on the last request the budget allows: it would need more.
+      steps < ctx.limits.maxSteps &&
       toolsEnabled &&
       contract.expectedMutation &&
       changeSet.changes.size > 0 &&
@@ -670,6 +676,22 @@ export class AgentOrchestrator {
       // Step execution via Model (through ModelRequestManager reliability boundary)
       this.transition(ctx, "THINKING", "Thinking...");
       steps++;
+
+      /*
+       * The end of the budget, said before it comes. Cut off at the step limit, a task ends as failed
+       * with no report, however close it was: the blind js-template passed 7 of 8 hidden tests and
+       * spent its last 18 calls deleting files it had already deleted and running the tests again.
+       * With BUDGET_NOTE_AT requests left the model is told to finish; the last request goes without
+       * tools, so it writes its report.
+       */
+      if (toolsEnabled && ctx.limits.maxSteps >= MIN_STEPS_FOR_BUDGET_NOTES && changeSet.changes.size > 0) {
+        const after = ctx.limits.maxSteps - steps;
+        if (after === BUDGET_NOTE_AT) messages.push({ role: "user", content: budgetNote(after) });
+        if (after === 0) {
+          reportNext = true;
+          messages.push({ role: "user", content: LAST_REQUEST_NOTE });
+        }
+      }
 
       // Initialize requestManager lazily per-task to bind onEvent
       if (!this.requestManager) {

@@ -439,6 +439,17 @@ export function announcesAction(text: string | undefined): boolean {
 export const ANNOUNCED_NOTE =
   "You said what you would do next but made no tool call, so nothing was done. Make that call now. If the work is already done, write your final report instead.";
 
+/** Requests left when the model is told to finish, and the smallest budget that gets the notes. */
+export const BUDGET_NOTE_AT = 10;
+export const MIN_STEPS_FOR_BUDGET_NOTES = 30;
+
+export function budgetNote(left: number): string {
+  return `You have ${left} more requests in this task before it is stopped. Finish now: if the change is made and checked, write your final report; if not, make the most important remaining change, run the tests once, and report what is done and what is not.`;
+}
+
+export const LAST_REQUEST_NOTE =
+  "This is the last request the task's budget allows, and tools are no longer available. Write your final report now: what you changed, in which files, how you checked it, and what is still unresolved.";
+
 export const PLAN_WITHDRAWN_NOTE =
   "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
 

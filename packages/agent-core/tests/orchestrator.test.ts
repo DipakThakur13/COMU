@@ -4,7 +4,7 @@ import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
-import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW, EMPTY_ANSWER_NOTE, ANNOUNCED_NOTE } from "../src/loop_support.js";
+import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW, EMPTY_ANSWER_NOTE, ANNOUNCED_NOTE, LAST_REQUEST_NOTE } from "../src/loop_support.js";
 
 class MockModel implements ModelProvider {
   id = "mock";
@@ -607,5 +607,61 @@ describe("files a command the model ran has changed", () => {
     expect(res.workspaceIntegrity?.status).toBe("VERIFIED");
     expect(res.status).toBe("completed");
     expect(Array.from(res.changeSet!.changes.values()).map((c: any) => c.newContent)).toEqual(["export const a = 1;\n"]);
+  });
+});
+
+describe("the end of a task's budget", () => {
+  it("is said ten requests before, and the last request goes without tools for the report", async () => {
+    // The blind js-template: 7 of 8 hidden tests passing, then cut off at the step limit with no report.
+    const files = new Map<string, string>();
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        files.set(args.path, args.content);
+        return { success: true, hash: `h-${args.content}` };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        if (!files.has(args.path)) throw new Error("ENOENT");
+        return { content: files.get(args.path), hash: `h-${files.get(args.path)}` };
+      }
+    });
+    const model = new MockModel();
+    const seen: Array<{ tools: number; last: string }> = [];
+    let n = 0;
+    model.generate = async (req: any) => {
+      seen.push({ tools: (req.tools ?? []).length, last: String(req.messages?.at(-1)?.content ?? "") });
+      n++;
+      return (req.tools ?? []).length === 0
+        ? { text: "Report: wrote src/a.js; the last version is unchecked." }
+        : { text: "", toolCalls: [{ id: `w${n}`, name: "write_file", arguments: { path: "src/a.js", content: `v${n}` } }] };
+    };
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const res = await orchestrator.run({
+      taskId: "t-budget",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Write src/a.js.",
+      limits: { maxSteps: 30, maxToolCalls: 100, maxExecutionTimeMs: 20000 },
+      onEvent: () => {}
+    });
+    expect(seen).toHaveLength(30);
+    expect(seen[19].last).toContain("You have 10 more requests in this task before it is stopped");
+    expect(seen.filter(r => r.last.includes("more requests in this task"))).toHaveLength(1);
+    expect(seen[29]).toEqual({ tools: 0, last: LAST_REQUEST_NOTE });
+    expect(seen.slice(0, 29).every(r => r.tools > 0)).toBe(true);
+    expect(res.finalText).toBe("Report: wrote src/a.js; the last version is unchecked.");
+    expect(res.status).not.toBe("limit_reached");
   });
 });
