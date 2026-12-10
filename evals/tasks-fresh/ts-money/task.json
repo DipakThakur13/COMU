@@ -1,0 +1,8 @@
+{
+  "id": "ts-money",
+  "title": "Invoice amounts a cent off, across parsing, tax and formatting (TypeScript)",
+  "kind": "debugging",
+  "language": "typescript",
+  "prompt": "Invoices from `renderInvoice` in `src/invoice.ts` are wrong by a cent here and there, and large amounts are hard to read. One customer's invoice came out as:\n\n```\n3 x Sticker @ 0.06 = 0.18\n2 x Chair @ 1049.99 = 2099.98\n1 x Lamp @ 10.10 = 10.10\nSubtotal: 2110.26\nTax (8.25%): 174.09\nTotal: 2284.35\n```\n\nwhere the accounts team expected:\n\n```\n3 x Sticker @ 0.06 = 0.18\n2 x Chair @ 1,049.99 = 2,099.98\n1 x Lamp @ 10.10 = 10.10\nSubtotal: 2,110.26\nTax (8.25%): 174.10\nTotal: 2,284.36\n```\n\nTheir rules:\n\n- Amounts are exact to the cent: a line's total is its quantity times its unit price, with no rounding error.\n- Tax is the subtotal times the rate, rounded once to the nearest cent, a half cent rounded away from zero. It is not worked out line by line.\n- The total is the subtotal plus the tax.\n- Amounts print with two decimals and a comma between each group of three digits before the point (`1,234.50`). Negative amounts (credits) print with a minus sign before them (`-1,234.50`), and zero is never `-0.00`.\n- Unit prices and the rate are given as text (`\"19.99\"`, `\"8.25\"`); a price has at most two decimals and may be negative, and the rate has at most three.\n\nFind where the code breaks each rule and fix it, keeping `renderInvoice`'s signature and the layout of its lines. Add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.ts"
+}

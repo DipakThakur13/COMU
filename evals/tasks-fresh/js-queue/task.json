@@ -1,0 +1,8 @@
+{
+  "id": "js-queue",
+  "title": "A task queue that stalls on failures, breaks on plain tasks and never goes idle",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "`createQueue(concurrency)` in `src/queue.js` runs async tasks with at most `concurrency` of them running at once. Reports against it:\n\n1. After tasks fail, the queue stops: each failed task keeps its slot, so once `concurrency` tasks have failed nothing else ever runs.\n2. A task that throws before it returns a promise, or that returns a plain value instead of a promise, breaks the queue. `add(task)`'s promise should reject with what the task threw, or resolve to the value it returned, as for any other task, and the queue should go on.\n3. `onIdle()` never resolves if nothing is queued or running when it is called. It should resolve once nothing is queued or running: straight away if that is already so.\n\nKeep `add`, `onIdle`, `size` (tasks waiting to start) and `pending` (tasks running) as they are, start tasks in the order they were added, and never run more than `concurrency` at once. Add a test for each report to `test/queue.test.js`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

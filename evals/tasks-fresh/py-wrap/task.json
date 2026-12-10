@@ -1,0 +1,8 @@
+{
+  "id": "py-wrap",
+  "title": "Word wrap that overflows on long words, keeps doubled spaces and merges paragraphs",
+  "kind": "bugfix",
+  "language": "python",
+  "prompt": "`wrap(text, width)` in `textutil/wrap.py` splits text into lines of at most `width` characters, breaking between words. Bug reports:\n\n1. A word longer than `width` comes out as a line longer than `width`. It should be cut into pieces of `width` characters, the last piece holding what is left. Every piece but the last is a line of its own; the last piece may share its line with the words after it: `wrap(\"abcdefghij k\", 4)` is `[\"abcd\", \"efgh\", \"ij k\"]`, and `wrap(\"ab cdefghij\", 4)` is `[\"ab\", \"cdef\", \"ghij\"]`.\n2. Two spaces between words, a tab or a line break give lines that start with a space or have two spaces in a row. Any run of whitespace between words counts as one space, and whitespace at the start or end of the text is ignored.\n3. Paragraphs run together. A blank line (a line with nothing but whitespace on it) ends a paragraph: wrap each paragraph on its own, with one empty string between paragraphs in the result. Blank lines at the start or the end, or several in a row, give no extra empty strings, and text with no words gives `[]`.\n\n`fill(text, width)` must stay `\"\\n\".join(wrap(text, width))`. Add tests to `tests/test_wrap.py`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

@@ -15,8 +15,12 @@ import { AGENTS } from "./agents.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
-/** Task sets: `core` is the 13 tasks COMU has been tuned against; `holdout` is kept out of that tuning. */
-const SETS = { core: join(HERE, "tasks"), holdout: join(HERE, "tasks-holdout") };
+/**
+ * Task sets: `core` is the 13 tasks COMU has been tuned against. `holdout` was kept out of that
+ * tuning until its first two runs, whose failures then shaped checks; `fresh` was written after
+ * that and has never been used to tune COMU.
+ */
+const SETS = { core: join(HERE, "tasks"), holdout: join(HERE, "tasks-holdout"), fresh: join(HERE, "tasks-fresh") };
 
 function parseArgs(argv) {
   const out = { agent: "comu", model: process.env.EVAL_MODEL, set: "core", tasks: undefined, timeout: 900, concurrency: 3, label: undefined, selfCheck: false, repeat: 1, providerRetries: 2, coolDown: 90 };

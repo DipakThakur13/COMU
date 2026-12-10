@@ -25,8 +25,9 @@ change.
 
 COMU's checks were built by reading its failures on the thirteen tasks above, so a high score there
 can mean the checks fit those tasks rather than coding in general. `tasks-holdout/` holds nine more,
-written after round 15 and never used to tune COMU. Run them with `--set holdout` (`--set all` runs
-both sets).
+written after round 15. Their first run (`holdout1-*` below) came before any check was built from
+them; COMU's failures in that run and the next then shaped four checks, so from `holdout2-comu` on they
+are no longer held out. Run them with `--set holdout` (`--set all` runs every set).
 
 | Task | Kind | What it asks |
 | --- | --- | --- |
@@ -40,6 +41,19 @@ both sets).
 | `js-orders` | debugging | A wrong order total across eleven modules: a percent coupon on one unit only, and tax before the discount |
 | `js-ndjson` | bugfix | A streaming NDJSON parser fed chunks cut mid-line and mid-character, with line numbers for bad lines |
 
+### Fresh tasks
+
+`tasks-fresh/` holds five tasks written after the held-out set had been used for tuning. No check was
+built from them; their first runs are the unbiased measure. Run them with `--set fresh`.
+
+| Task | Kind | What it asks |
+| --- | --- | --- |
+| `py-plan` | feature | Build tasks in a stable dependency order, with cycles and unknown tasks reported, through a library call and a CLI |
+| `js-queue` | bugfix | A task queue that stalls after a failure, breaks on tasks that return plain values and never reports idle |
+| `py-wrap` | bugfix | Word wrap that overflows on long words, keeps runs of spaces and merges paragraphs |
+| `js-semver` | feature | Prerelease ordering and ranges (`^`, `~`, comparators, `\|\|`) for a version helper, and the newest match |
+| `ts-money` | debugging | Invoice amounts a cent off, through float parsing, per-line tax and formatting (TypeScript) |
+
 ## Running it
 
 ```bash
@@ -50,7 +64,7 @@ node evals/run.mjs --agent reference --model nvidia/nemotron-3.5-lightning-30b-a
 node evals/run.mjs --self-check           # every grader fails the untouched repo and passes the reference
 ```
 
-Options: `--set holdout` (or `all`) for the held-out tasks, `--tasks a,b` for a subset, `-j 3` tasks at once, `--repeat 3` to measure variance,
+Options: `--set holdout` or `--set fresh` for the held-out or fresh tasks (`all` for every set), `--tasks a,b` for a subset, `-j 3` tasks at once, `--repeat 3` to measure variance,
 `--timeout 900` seconds per task, `--label name` for the results folder. A run the provider ended
 (rate limit or outage) without the work passing is run again from scratch after `--cool-down 90`
 seconds, up to `--provider-retries 2` times, for every agent alike; the row records `attempts`.
