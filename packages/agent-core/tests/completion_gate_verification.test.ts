@@ -448,6 +448,49 @@ describe("a default the request describes, written as a stub", () => {
   });
 });
 
+describe("a file changed again and again with one-off checks", () => {
+  // The held-out py-csv: about forty rewrites, each checked with python3 -c prints, no tests.
+  const exec = (id: string, command: string): ModelResponse => ({ text: "", toolCalls: [{ id, name: "execute_command", arguments: { command } }] });
+  const results = async (script: ModelResponse[]) => {
+    const { registry } = workspace({ initial: "" });
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async (args: any) => ({ exitCode: 0, stdout: /unittest/.test(args.command) ? "test_a (t.T.test_a) ... ok\n\nRan 1 test in 0.001s\n\nOK\n" : "[['a', 'b']]", stderr: "" })
+    });
+    const requests: any[] = [];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    await orchestrator.run({ taskId: "t-churn", workspaceRoot: "/fake", mode: "AGENT", autonomy: "auto", systemPrompt: "sys", userPrompt: "Make parse follow RFC 4180. Add tests.", limits: { maxSteps: 40, maxToolCalls: 40, maxExecutionTimeMs: 10000 }, onEvent: () => {} });
+    return requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+  };
+  const rewrites = (n: number, between: (i: number) => ModelResponse[]) => Array.from({ length: n }, (_, i) => [write(`w${i}`, "csvlite/parser.py", `v${i}`), ...between(i)]).flat();
+
+  it("is said at the fifth change once one-off commands are what checks it", async () => {
+    const out = await results([...rewrites(5, i => [exec(`c${i}`, `python3 -c "print(parse('a,b'))"`)]), { text: "Done." }, { text: "Checked." }]);
+    const noted = out.filter(c => c.includes("since the last test run, checking it with one-off commands"));
+    expect(noted).toHaveLength(1);
+    expect(noted[0]).toContain("You have changed `csvlite/parser.py` 5 times");
+  });
+
+  it("is not said when a test run comes between", async () => {
+    const out = await results([...rewrites(6, i => [exec(`c${i}`, i === 3 ? "python3 -m unittest -v" : `python3 -c "print(1)"`)]), { text: "Done." }, { text: "Checked." }]);
+    expect(out.some(c => c.includes("since the last test run"))).toBe(false);
+  });
+
+  it("is not said for changes with no commands between them", async () => {
+    const out = await results([...rewrites(6, () => []), { text: "Done." }, { text: "Checked." }]);
+    expect(out.some(c => c.includes("since the last test run"))).toBe(false);
+  });
+});
+
 describe("findings said as the file is written", () => {
   it("names a default-only export in the write's result, at most twice", async () => {
     // Round 8's js-lru: a default export, fifteen minutes on its own failing tests, no review.

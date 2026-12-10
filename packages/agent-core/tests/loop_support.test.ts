@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -726,5 +726,15 @@ describe("defaults written as stubs", () => {
     expect(stubDefaultFindings(request, "test/retry.test.js", "", stub)).toEqual([]);
     expect(stubDefaultFindings("Fix the retry loop.", "src/retry.js", "", stub)).toEqual([]);
     expect(stubDefaultFindings(request, "src/retry.js", "", "  sleep = function (ms) {},\n")).toHaveLength(1);
+  });
+});
+
+describe("changes checked only with one-off commands", () => {
+  it("asks for the request's cases as tests, in a file of their own when the tests are fixed", () => {
+    expect(testsAreFixed("Fix it. Do not change the tests.")).toBe(true);
+    expect(testsAreFixed("Fix it without modifying the existing tests.")).toBe(true);
+    expect(testsAreFixed("Fix it and add tests for each case.")).toBe(false);
+    expect(untestedChangesNote("csvlite/parser.py", 5, "Add tests.")).toMatch(/^You have changed `csvlite\/parser\.py` 5 times since the last test run, checking it with one-off commands\..* in the project's tests, one test per case/);
+    expect(untestedChangesNote("a.py", 5, "Do not change the tests.")).toContain("in a new test file of their own (the request says not to change the existing tests)");
   });
 });

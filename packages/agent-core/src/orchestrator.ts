@@ -58,6 +58,8 @@ import {
   topLevelAssertionNote,
   unrunEntryPoints,
   stubDefaultFindings,
+  untestedChangesNote,
+  UNTESTED_CHANGES_NOTE_AT,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -528,6 +530,10 @@ export class AgentOrchestrator {
     let reportNext = false;
     // Findings already said in a write's result, and how often: each at most twice before the review.
     const noticedAtWrite = new Map<string, number>();
+    // Changes to each code file since the last test run (see untestedChangesNote), and how often it was said.
+    const changesSinceTests = new Map<string, number>();
+    let oneOffSinceTests = 0;
+    let untestedNotes = 0;
     // Each test command's runs in this task, and how often each note about them has been given.
     const testRuns = new TestRunHistory();
     let regressionNotes = 0;
@@ -1282,6 +1288,17 @@ export class AgentOrchestrator {
                   const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
                   for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                   if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:\n${fresh.map(f => `- ${f}`).join("\n")}`;
+                  if (!isTestPath(rel)) {
+                    const changes = (changesSinceTests.get(rel) ?? 0) + 1;
+                    changesSinceTests.set(rel, changes);
+                    // Said from the fifth change, once one-off commands are what checks it, and again
+                    // from the tenth: at most twice in a task.
+                    if (changes >= UNTESTED_CHANGES_NOTE_AT * (untestedNotes + 1) && oneOffSinceTests >= 2 && untestedNotes < 2) {
+                      untestedNotes++;
+                      const note = untestedChangesNote(rel, changes, ctx.userPrompt);
+                      noticedNote = noticedNote ? `${noticedNote}\n\n${note}` : note;
+                    }
+                  }
                 }
 
                 /*
@@ -1335,7 +1352,10 @@ export class AgentOrchestrator {
               }
               const outcome = testOutcome(output);
               const command = (describeToolTarget(tc.name, tc.arguments) ?? "").replace(/\s+/g, " ");
+              if (!outcome) oneOffSinceTests++;
               if (outcome && command) {
+                changesSinceTests.clear();
+                oneOffSinceTests = 0;
                 const files = new Map(Array.from(changeSet.changes.values()).map(change => [change.path, change.newContent] as const));
                 const run = testRuns.record(command, outcome, files);
                 const notes: string[] = [];

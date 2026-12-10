@@ -1236,3 +1236,26 @@ function functionBody(text: string, from: number): string | undefined {
   }
   return block ? undefined : text.slice(from);
 }
+
+/** Changes to one code file with no test run between them, after which the model is told to test. */
+export const UNTESTED_CHANGES_NOTE_AT = 5;
+
+/** Whether the request forbids changing the tests. */
+export function testsAreFixed(request: string): boolean {
+  return /\b(do not|don't|must not|never|without) (change|changing|modify|modifying|edit|editing|touch|touching) (the |any )?(existing )?tests?\b/i.test(request);
+}
+
+/**
+ * Said when the model keeps changing a file and checks it only with one-off commands. Each print
+ * shows a case or two, and nothing compares one version with the next, so a change that fixes one
+ * case and breaks two goes unseen. In the held-out py-csv, the model rewrote its parser about forty
+ * times in twelve minutes, checking each version with `python3 -c "print(parse(...))"`, and never
+ * wrote the tests the request asked for; with tests, COMU would have named each case a rewrite
+ * broke (regressionNote).
+ */
+export function untestedChangesNote(path: string, changes: number, request: string): string {
+  const where = testsAreFixed(request)
+    ? "in a new test file of their own (the request says not to change the existing tests)"
+    : "in the project's tests";
+  return `You have changed \`${path}\` ${changes} times since the last test run, checking it with one-off commands. A one-off command shows a case or two, and nothing compares one version with the next, so a change that fixes one case and breaks another goes unseen. Write the request's cases as tests now, ${where}, one test per case with the exact result the request gives, and run them after every change: COMU compares each test run with the ones before and names any test a change broke. Then change the code one piece at a time, keeping what already passes, instead of rewriting the whole file.`;
+}
