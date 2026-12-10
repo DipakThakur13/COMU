@@ -246,6 +246,7 @@ done. Each run's table is in `results/<label>/summary.md`.
 | `holdout2-comu` | COMU | Round 16: the checks built from `holdout1-comu`'s failures | 4 / 9 | 3.6M |
 | `holdout3-comu` | COMU | The blind set's loop fixes, the review's request list, the retry budget | 6 / 9 | 4.0M |
 | `holdout2-reference` | reference | The bar, straight after `holdout3-comu` | 1 / 9 | 3.8M + a timeout |
+| `holdout4-comu` | COMU | Budget notes for steps and time, a last-request report that stands | 5 / 9 | 3.8M |
 
 Both agents found the held-out tasks much harder than the core set: COMU passed 4 of 9 straight after
 13 of 13, the reference 3 of 9 after 9 of 13. COMU's checks were built from its failures on the
@@ -329,6 +330,12 @@ met:
   listener;
 - `py-csv` lost the `\r` of a CRLF inside a quoted field;
 - `ts-cache` returned the cached list itself, so a caller sorting it changed the cache.
+
+`holdout4-comu` passed five, with 76 of 86 hidden tests. It passed `js-emitter` this time, and failed
+`py-dates` (a short month still raised "day is out of range") and `py-csv` (5 of 11). Its `ts-cache`
+missed the same sentence as `holdout3-comu`'s: lists callers can change still change the cache. One
+run against the next moves by a task or two either way. The reference's two runs on this set
+scored 51 and 58 hidden tests.
 
 ### Fresh results
 
