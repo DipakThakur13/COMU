@@ -41,7 +41,12 @@ around it rather than in front of it:
   "continue with the work". A model told to continue after it had finished sent the same finished
   plan again 35 times in rounds 10 and 11, each one a request to a provider that limits them.
   The tool asks to be sent in the same answer as the next tool call: in those rounds each of its
-  59 changes to the plan came in an answer of its own.
+  59 changes to the plan came in an answer of its own. An answer that is nothing but a finished
+  plan is the model stopping, while the review is still to come. After the review, the second
+  such answer gets one request without tools, for the report. A plan call that cannot be read,
+  once the plan is finished, is answered as unchanged, not as an error. In round 13, py-unicode
+  wrote its report at 114 seconds with a plan update beside it. It took "unchanged" and an error
+  for the tool failing, and sent the finished plan 17 more times before 664.
 - **Tool errors go back to the model as text and never end the task.** A failed call that changed
   a file anyway is recorded as a change and the model is told to read the file again. The
   integrity check compares against the file just before the call.

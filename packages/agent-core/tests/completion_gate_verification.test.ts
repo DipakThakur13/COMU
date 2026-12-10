@@ -223,6 +223,32 @@ describe("reviewing the change before it is handed over (decision 0025)", () => 
     expect(result.verificationResult?.status).toBe("PASSED");
   });
 
+  it("comes as soon as the model sends a finished plan and nothing else", async () => {
+    // Round 13's py-unicode: the fix was in at 75 seconds and the plan finished at 96; the model
+    // kept sending the finished plan, and looking at its work between, until 664.
+    const { registry, testRuns } = workspace({ initial: "missing", passesWhen: content => content === "right" });
+    const finished = (id: string, text = ""): ModelResponse => ({
+      text,
+      toolCalls: [{ id, name: "update_plan", arguments: { steps: [{ step: "Fix calc", status: "completed" }] } }]
+    });
+    const { model, requests } = recording([
+      write("w1", "src/calc.ts", "right"),
+      finished("p1", "Fixed calc; the tests pass."),
+      { text: "Reviewed: it does what was asked." }
+    ]);
+
+    const { result, events } = await run(model, registry, "Implement calculator in src/calc.ts");
+
+    expect(requests).toHaveLength(3);
+    expect(requests[2].messages.at(-1).content).toMatch(/review your change as a strict reviewer would/);
+    // The finished plan is still shown, and the answer it came in carries no call left unanswered.
+    expect(events.filter(e => e.type === "plan.created")).toHaveLength(1);
+    expect(requests[2].messages.filter((m: any) => m.role === "assistant" && m.toolCalls?.some((c: any) => c.name === "update_plan"))).toHaveLength(0);
+    expect(testRuns).toEqual(["missing", "right"]);
+    expect(result.status).toBe("completed");
+    expect(result.finalText).toBe("Reviewed: it does what was asked.");
+  });
+
   it("is skipped when the host turns it off", async () => {
     const { registry } = workspace({ initial: "missing", passesWhen: content => content === "right" });
     const { model, requests } = recording([write("w1", "src/calc.ts", "right"), { text: "Implemented." }]);

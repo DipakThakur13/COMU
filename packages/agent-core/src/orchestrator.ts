@@ -23,6 +23,8 @@ import { formatToolResult, MAX_COMMAND_OUTPUT } from "./tool_output.js";
 import {
   PLAN_WITHDRAWN_NOTE,
   PLAN_DONE_NOTE,
+  PLAN_REPORT_NOTE,
+  planFinished,
   TRUNCATED_NOTE,
   MAX_TRUNCATED_IN_A_ROW,
   REPEAT_NOTE,
@@ -437,6 +439,16 @@ export class AgentOrchestrator {
      */
     let modelPlan: TaskPlan | undefined;
     const currentPlan = (): TaskPlan | undefined => (modelPlan ? JSON.parse(JSON.stringify(modelPlan)) : undefined);
+    /** Takes the model's plan as the to-do list and tells the host. */
+    const adoptPlan = (next: TaskPlan) => {
+      const first = !modelPlan;
+      modelPlan = next;
+      ctx.onEvent(
+        first
+          ? { type: "plan.created", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next }
+          : { type: "plan.updated", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
+      );
+    };
     this.transition(ctx, "PLANNING", "Reading the task");
 
     const initialPrompt = memoryContext
@@ -498,6 +510,17 @@ export class AgentOrchestrator {
     /** Rounds of "the checks failed, fix it" given back to the model. */
     let checkRounds = 0;
     let reviewed = false;
+    // Whether the one review (below, when the model stops) is still to come.
+    const reviewDue = () =>
+      ctx.review !== false &&
+      !reviewed &&
+      toolsEnabled &&
+      contract.expectedMutation &&
+      changeSet.changes.size > 0 &&
+      currentVerification()?.status !== "FAILED";
+    // Answers that were nothing but a finished plan, and whether the next request goes without tools.
+    let finishedPlanAnswers = 0;
+    let reportNext = false;
     // Findings already said in a write's result, and how often: each at most twice before the review.
     const noticedAtWrite = new Map<string, number>();
     // Each test command's runs in this task, and how often each note about them has been given.
@@ -685,7 +708,7 @@ export class AgentOrchestrator {
             prompt: ctx.userPrompt,
             systemPrompt,
             messages,
-            tools: stallWithdrawn ? [] : tools
+            tools: stallWithdrawn || reportNext ? [] : tools
           },
           ctx.abortSignal
         );
@@ -720,10 +743,28 @@ export class AgentOrchestrator {
 
       // "finish", "attempt_completion", "submit": the model saying it is done the way another harness
       // taught it to. Taken as done, with what it said in the call as its final message.
-      // Tools withdrawn for going round in circles: a call made anyway is not run.
-      if (stallWithdrawn && response.toolCalls?.length) response = { ...response, toolCalls: [] };
+      // Tools withdrawn for going round in circles, or for the report: a call made anyway is not run.
+      if ((stallWithdrawn || reportNext) && response.toolCalls?.length) response = { ...response, toolCalls: [] };
+      reportNext = false;
       const finishing = finishCall(response.toolCalls, name => this.registry.has(name));
       if (finishing) response = { ...response, text: response.text?.trim() ? response.text : finishing, toolCalls: [] };
+
+      /*
+       * An answer that is nothing but a plan with every step done is the model saying it has
+       * finished (rounds 10 to 13: up to twenty such answers in a task, one request each, before it
+       * wrote its report). While the review is still to come it is taken as the model stopping, as
+       * the review asks for the final report. After that, the second such answer gets one request
+       * without tools, for the report.
+       */
+      if (toolsEnabled && response.toolCalls?.length && response.toolCalls.every(tc => tc.name === UPDATE_PLAN_TOOL.name)) {
+        const finished = planFinished(response.toolCalls.map(tc => planFromModel(ctx.taskId, ctx.userPrompt, tc.arguments, modelPlan)), modelPlan);
+        if (finished && reviewDue()) {
+          if (finished !== modelPlan && !(modelPlan && samePlan(modelPlan, finished))) adoptPlan(finished);
+          response = { ...response, toolCalls: [] };
+        } else if (finished && ++finishedPlanAnswers >= 2) {
+          reportNext = true;
+        }
+      }
 
       if (response.text && response.text !== "Default completion") {
         lastAssistantText = response.text;
@@ -820,14 +861,7 @@ export class AgentOrchestrator {
          * repair round under another name. A change the review makes is checked again when the
          * model next stops, because the verification is then stale.
          */
-        if (
-          ctx.review !== false &&
-          !reviewed &&
-          toolsEnabled &&
-          contract.expectedMutation &&
-          changeSet.changes.size > 0 &&
-          currentVerification()?.status !== "FAILED"
-        ) {
+        if (reviewDue()) {
           reviewed = true;
           this.transition(ctx, "VERIFYING", "Reviewing the change against the request");
           const diffs = Array.from(changeSet.changes.values()).map(change => ({
@@ -966,24 +1000,21 @@ export class AgentOrchestrator {
         // The model's own plan: shown to the person as the to-do list, never run as a tool.
         if (tc.name === UPDATE_PLAN_TOOL.name) {
           const next = planFromModel(ctx.taskId, ctx.userPrompt, tc.arguments, modelPlan);
+          const doneNote = reportNext ? PLAN_REPORT_NOTE : PLAN_DONE_NOTE;
           if (typeof next === "string") {
-            messages.push({ role: "tool", content: `ERROR: ${next}`, toolCallId: tc.id });
+            // A finished plan has nothing left to update: the error only sent the model back to retry it.
+            const finished = planFinished([], modelPlan);
+            messages.push({ role: "tool", content: finished ? `The plan is unchanged. ${doneNote}` : `ERROR: ${next}`, toolCallId: tc.id });
             continue;
           }
           // A plan that says what the last one said is not progress: say so, and move nothing.
           const allDone = next.steps.length > 0 && next.steps.every(step => step.status === "COMPLETED");
           if (modelPlan && samePlan(modelPlan, next)) {
-            messages.push({ role: "tool", content: allDone ? `The plan is unchanged. ${PLAN_DONE_NOTE}` : "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
+            messages.push({ role: "tool", content: allDone ? `The plan is unchanged. ${doneNote}` : "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
             continue;
           }
-          const first = !modelPlan;
-          modelPlan = next;
-          ctx.onEvent(
-            first
-              ? { type: "plan.created", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next }
-              : { type: "plan.updated", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
-          );
-          messages.push({ role: "tool", content: allDone ? `Plan updated. ${PLAN_DONE_NOTE}` : planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
+          adoptPlan(next);
+          messages.push({ role: "tool", content: allDone ? `Plan updated. ${doneNote}` : planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
           continue;
         }
 

@@ -258,6 +258,24 @@ export function samePlan(a: TaskPlan, b: TaskPlan): boolean {
 export const PLAN_DONE_NOTE = "Every step in the plan is done. If the work is finished, reply now with your final report and no tool call; if something is left, do it with the other tools.";
 
 /**
+ * Said with the finished plan the second time an answer is nothing but it: the next request goes
+ * without tools, so the model writes its report. In round 13, py-unicode wrote its report with a
+ * plan update beside it at 114 seconds, took "The plan is unchanged" for the tool failing, and
+ * tried to get the plan through for another ten minutes.
+ */
+export const PLAN_REPORT_NOTE = "Every step in the plan is done, and this is the second answer that only says so. Tools are not available for your next answer: reply with your final report. If something is left after all, say what in the report.";
+
+/**
+ * Whether a plan has steps and every one is done. The plan a response leaves is the last one its
+ * update_plan calls give that can be read, or the current one when none can (`plans` holds the
+ * calls' results: a plan, or the reason it could not be read).
+ */
+export function planFinished(plans: Array<TaskPlan | string>, current: TaskPlan | undefined): TaskPlan | undefined {
+  const after = [...plans].reverse().find((p): p is TaskPlan => typeof p !== "string") ?? current;
+  return after && after.steps.length > 0 && after.steps.every(s => s.status === "COMPLETED") ? after : undefined;
+}
+
+/**
  * Said when an answer was cut off at the output limit before it made a call. Taken as the model
  * stopping, it ran the checks and spent a repair round on work not yet made: in round 12, js-lru
  * reasoned for two minutes and 52,000 characters about whether its test or its code was wrong,

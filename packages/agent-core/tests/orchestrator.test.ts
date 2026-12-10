@@ -4,7 +4,7 @@ import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
-import { PLAN_DONE_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW } from "../src/loop_support.js";
+import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW } from "../src/loop_support.js";
 
 class MockModel implements ModelProvider {
   id = "mock";
@@ -454,6 +454,12 @@ describe("a model that only rewrites its plan", () => {
       if (last?.role === "tool") replies.push(last.content);
       return generate(req);
     };
+    const seenTools: string[][] = [];
+    const generate2 = model.generate.bind(model);
+    model.generate = async (req: any) => {
+      seenTools.push((req.tools ?? []).map((t: any) => t.name));
+      return generate2(req);
+    };
     model.responses = [plan("in_progress"), plan("completed"), plan("completed"), { text: "It reads the config." }];
     const registry = new ToolRegistry();
     const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
@@ -470,7 +476,42 @@ describe("a model that only rewrites its plan", () => {
     expect(res.status).toBe("completed");
     expect(replies[0]).toBe("Plan updated. Continue with the work.");
     expect(replies[1]).toBe(`Plan updated. ${PLAN_DONE_NOTE}`);
-    expect(replies[2]).toBe(`The plan is unchanged. ${PLAN_DONE_NOTE}`);
+    // The second answer that is only the finished plan: the next request goes without tools.
+    expect(replies[2]).toBe(`The plan is unchanged. ${PLAN_REPORT_NOTE}`);
     expect(PLAN_DONE_NOTE).toMatch(/reply now with your final report and no tool call/);
+    expect(seenTools[2]).toContain("update_plan");
+    expect(seenTools[3]).toEqual([]);
+    expect(res.finalText).toBe("It reads the config.");
+  });
+
+  it("is not sent back to retry a plan it cannot write once every step is done", async () => {
+    // Round 13's py-unicode took the error for the tool failing and tried again for ten minutes.
+    const model = new MockModel();
+    const replies: string[] = [];
+    const generate = model.generate.bind(model);
+    model.generate = async (req: any) => {
+      const last = req.messages.at(-1);
+      if (last?.role === "tool") replies.push(last.content);
+      return generate(req);
+    };
+    model.responses = [
+      { text: "", toolCalls: [{ id: "p1", name: "update_plan", arguments: { steps: [{ step: "Explain it", status: "completed" }] } }] },
+      { text: "", toolCalls: [{ id: "p2", name: "update_plan", arguments: { plan: "all done" } }] },
+      { text: "It reads the config." }
+    ];
+    const registry = new ToolRegistry();
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    await orchestrator.run({
+      taskId: "t-plan-bad",
+      workspaceRoot: "/fake",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Explain the module",
+      mode: "ASK",
+      limits: { maxSteps: 10, maxToolCalls: 10, maxExecutionTimeMs: 5000 },
+      onEvent: () => {}
+    });
+    expect(replies[1]).toBe(`The plan is unchanged. ${PLAN_REPORT_NOTE}`);
+    expect(replies.some(r => r.startsWith("ERROR"))).toBe(false);
   });
 });

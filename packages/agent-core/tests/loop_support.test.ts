@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -40,6 +40,19 @@ describe("the model's plan", () => {
   it("refuses a call that is not a plan, saying why", () => {
     expect(planFromModel("t", "g", {})).toMatch(/needs steps/);
     expect(planFromModel("t", "g", { steps: [{ step: "", status: "pending" }] })).toMatch(/step 1 has no text/);
+  });
+
+  it("is finished when the last readable plan an answer gives, or the current one, has every step done", () => {
+    const plan = (...statuses: string[]) => planFromModel("t", "g", { steps: statuses.map((status, i) => ({ step: `Step ${i + 1}`, status })) }) as any;
+    const done = plan("completed", "completed");
+    const open = plan("completed", "in_progress");
+    expect(planFinished([done], undefined)).toBe(done);
+    expect(planFinished([done, open], undefined)).toBeUndefined();
+    expect(planFinished([open, done], undefined)).toBe(done);
+    // A call that cannot be read leaves the plan as it was.
+    expect(planFinished(["update_plan needs steps"], done)).toBe(done);
+    expect(planFinished(["update_plan needs steps"], open)).toBeUndefined();
+    expect(planFinished([], undefined)).toBeUndefined();
   });
 });
 
