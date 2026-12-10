@@ -142,6 +142,7 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round14-reference` | reference | The bar a fifth time, straight after round 14 | 9 / 13 | 1.3M |
 | `round15-comu` | COMU | A call that passes more arguments than the function takes named; what the request says must not happen checked on disk | **13 / 13** | 3.5M |
 | `round15-reference` | reference | The bar a sixth time, straight after round 15, with no refusals either | 9 / 13 | 5.9M |
+| `round17-comu` | COMU | Everything since round 15, from the held-out, fresh and blind sets: the loop fixes, the request list in the review, budget notes, `--max-time` | **13 / 13** | 3.5M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
