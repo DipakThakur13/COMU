@@ -152,6 +152,28 @@ around it rather than in front of it:
   the project does not have, and the review never came.
 - **`comu run` has the panel's budget**: 100 steps, 30 minutes.
 
+### Answers that do nothing, and how a task ends (added after the blind benchmark set)
+
+The blind set (`evals/tasks-blind`) showed four tasks out of six ending badly for reasons that had
+nothing to do with the code. Each is now handled in the loop:
+
+- **An answer that only announces a step** ("Now let me add comprehensive tests to…:") is not a
+  report. A short answer like that, with no call, is asked for the step, twice at most in a task
+  (`announcesAction`). Taken as the report, it ended `py-args` and `py-cron` before the tests they
+  announced were written.
+- **An empty answer that spent far more output tokens than it shows** most likely held a tool call
+  the provider could not parse, often a whole file in one write. It gets its own note: a call was
+  likely lost; write the file in parts (`lostCallSuspected`). Seven runs had such answers. The
+  reference loop has no such retry, and its blind `js-merge` ended on one at its third step.
+- **Finish-like tool names** (`final`, `finalize`, `task_done`, `submit_result`) end the task, unless
+  a registered tool has the name. Any unknown tool's error says to reply with the report as plain
+  text. `js-template` called `final` eleven times until the call limit.
+- **Files a command changed** (`sed -i`, `echo >> file`) join the change set after each command. The
+  completion gate used to fail such a task as changed from outside: 10 runs in the benchmark's
+  history, 8 of them on work that passed every hidden test.
+- **A stream cut off after a long answer is tried again.** The provider retry budget counts time
+  spent waiting, not time spent receiving (`ModelRequestManager`).
+
 ## Consequences
 
 - On the benchmark, COMU went from 6 of 13 to the scores in `evals/README.md`; the gap to the
