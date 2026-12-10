@@ -35635,6 +35635,11 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
     }
     var PLAN_DONE_NOTE = "Every step in the plan is done. If the work is finished, reply now with your final report and no tool call; if something is left, do it with the other tools.";
+    var PLAN_REPORT_NOTE = "Every step in the plan is done, and this is the second answer that only says so. Tools are not available for your next answer: reply with your final report. If something is left after all, say what in the report.";
+    function planFinished(plans, current) {
+      const after = [...plans].reverse().find((p) => typeof p !== "string") ?? current;
+      return after && after.steps.length > 0 && after.steps.every((s) => s.status === "COMPLETED") ? after : void 0;
+    }
     var TRUNCATED_NOTE = "Your last answer was cut off at the output limit while you were still thinking, before you called a tool: nothing was done, and that reasoning is gone. Do not work it all out again from the start. Take the step you had settled on now, with a tool call, and keep your reasoning short; if you are torn between two readings, check one with a quick command instead of reasoning through both.";
     var MAX_TRUNCATED_IN_A_ROW = 3;
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
@@ -36013,17 +36018,19 @@ Your last ${STUCK_TEST_RUNS - 1} changes went to ${list(files.changed)} and not 
     var COMMAND_START = /^(\$ |node |python3? |npm |npx |pnpm |yarn |deno |bun |go |cargo |java |ruby |\.\/)/;
     function lineFormats(request) {
       const formats = [];
+      const starts = [];
       for (const m of request.matchAll(/`([^`\n]+)`/g)) {
         const text = m[1].trim();
         if (!new RegExp(PLACEHOLDER.source).test(text) || COMMAND_START.test(text) || / --?[a-z]/i.test(text)) continue;
         const parts = text.split(PLACEHOLDER);
+        if (parts[0].trim() && !starts.includes(parts[0].trim())) starts.push(parts[0].trim());
         const words = (s) => s.trim().split(/\s+/).filter(Boolean).length;
         const prefix = words(parts[0]) >= 2 ? parts[0].trimEnd() : void 0;
         const suffix = words(parts[parts.length - 1]) >= 2 ? parts[parts.length - 1].trimStart() : void 0;
         if (!prefix && !suffix) continue;
         const escape2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const pattern = new RegExp(`^${parts.map(escape2).join("\\S+")}$`);
-        if (!formats.some((f) => f.text === text)) formats.push({ text, pattern, ...prefix ? { prefix } : {}, ...suffix ? { suffix } : {} });
+        if (!formats.some((f) => f.text === text)) formats.push({ text, pattern, ...prefix ? { prefix } : {}, ...suffix ? { suffix } : {}, starts });
       }
       return formats;
     }
@@ -36032,7 +36039,7 @@ Your last ${STUCK_TEST_RUNS - 1} changes went to ${list(files.changed)} and not 
       for (const raw of output.split(/\r?\n/)) {
         const line = raw.trimEnd();
         for (const f of formats) {
-          const meant = f.prefix && line.startsWith(f.prefix) || f.suffix && line.endsWith(f.suffix);
+          const meant = f.prefix && (line.startsWith(f.prefix) || prefixedTwice(line, f.prefix, f.starts)) || f.suffix && line.endsWith(f.suffix);
           if (meant && !f.pattern.test(line) && !formats.some((other) => other.pattern.test(line))) {
             if (!found.some((x) => x.line === line)) found.push({ format: f.text, line });
             break;
@@ -36040,6 +36047,19 @@ Your last ${STUCK_TEST_RUNS - 1} changes went to ${list(files.changed)} and not 
         }
       }
       return found;
+    }
+    function prefixedTwice(line, prefix, starts) {
+      const at = line.indexOf(` ${prefix} `);
+      return at > 0 && starts.includes(line.slice(0, at).trim());
+    }
+    function formatsSeen(formats, output) {
+      const lines = output.split(/\r?\n/).map((l) => l.trimEnd());
+      return formats.filter((f) => lines.some((line) => f.pattern.test(line))).map((f) => f.text);
+    }
+    function unseenFormatsFinding(unseen) {
+      if (unseen.length === 0) return void 0;
+      const list = unseen.map((f) => `\`${f}\``).join(", ");
+      return `The request says the output has lines like ${list}, and no command you ran in this task printed ${unseen.length === 1 ? "such a line" : "lines like these"}. Run the program on input it will act on (set that input up again first if an earlier run used it up), and check each line it prints against the request, character for character.`;
     }
     function formatMismatchNote(mismatches) {
       const listed = mismatches.slice(0, 4).map((m) => `- \`${m.line}\` does not fit \`${m.format}\``).join("\n");
@@ -36057,6 +36077,15 @@ Find where each such line is built and make it exactly what the request says.`;
     }
     function sharedErrorNote(shared, failed) {
       return `${shared.count} of the ${failed} failing tests stop on the same error: \`${shared.message}\`. One cause breaks them all, so it is not in each test's own logic: look at what they share, such as how the test file imports and calls its test and assertion functions, or how the code under test is loaded, and fix that first.`;
+    }
+    function topLevelAssertionFile(outcome, output) {
+      if (outcome.failed.length !== 1 || outcome.passed.length > 0) return void 0;
+      const file = outcome.failed[0];
+      if (!/\.[cm]?[jt]sx?$/.test(file) || !isTestPath(file)) return void 0;
+      return /^# (node:internal\/modules\/run_main|\s*triggerUncaughtException)/m.test(output) && /^# AssertionError/m.test(output) ? file : void 0;
+    }
+    function topLevelAssertionNote(file) {
+      return `\`${file}\` stopped at its first failing assertion: its checks run at the top level of the file, not inside test() calls, so each run shows only the first failure and nothing after it. Put each check in its own \`test("what it checks", () => { ... })\` from node:test, so that one run names every check that fails.`;
     }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
@@ -36374,6 +36403,13 @@ Find where each such line is built and make it exactly what the request says.`;
         }
         let modelPlan;
         const currentPlan = () => modelPlan ? JSON.parse(JSON.stringify(modelPlan)) : void 0;
+        const adoptPlan = (next) => {
+          const first = !modelPlan;
+          modelPlan = next;
+          ctx.onEvent(
+            first ? { type: "plan.created", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next } : { type: "plan.updated", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
+          );
+        };
         this.transition(ctx, "PLANNING", "Reading the task");
         const initialPrompt = memoryContext ? `${ctx.userPrompt}
 
@@ -36402,12 +36438,17 @@ ${memoryContext}` : ctx.userPrompt;
         let lastAssistantText;
         let checkRounds = 0;
         let reviewed = false;
+        const reviewDue = () => ctx.review !== false && !reviewed && toolsEnabled && contract.expectedMutation && changeSet.changes.size > 0 && currentVerification()?.status !== "FAILED";
+        let finishedPlanAnswers = 0;
+        let reportNext = false;
         const noticedAtWrite = /* @__PURE__ */ new Map();
         const testRuns = new TestRunHistory();
         let regressionNotes = 0;
         let stuckNotes = 0;
         let sharedErrorNotes = 0;
+        let topLevelNotes = 0;
         const formats = lineFormats(ctx.userPrompt);
+        const formatsPrinted = /* @__PURE__ */ new Set();
         const formatNoted = /* @__PURE__ */ new Map();
         let idleCalls = 0;
         let changeMark = "";
@@ -36535,7 +36576,7 @@ ${memoryContext}` : ctx.userPrompt;
                 prompt: ctx.userPrompt,
                 systemPrompt,
                 messages,
-                tools: stallWithdrawn ? [] : tools
+                tools: stallWithdrawn || reportNext ? [] : tools
               },
               ctx.abortSignal
             );
@@ -36562,9 +36603,19 @@ ${memoryContext}` : ctx.userPrompt;
             });
             return { status: "failed", error: err.message, finalText: spokenText(lastAssistantText), steps, changeSet, plan: currentPlan() };
           }
-          if (stallWithdrawn && response.toolCalls?.length) response = { ...response, toolCalls: [] };
+          if ((stallWithdrawn || reportNext) && response.toolCalls?.length) response = { ...response, toolCalls: [] };
+          reportNext = false;
           const finishing = finishCall(response.toolCalls, (name) => this.registry.has(name));
           if (finishing) response = { ...response, text: response.text?.trim() ? response.text : finishing, toolCalls: [] };
+          if (toolsEnabled && response.toolCalls?.length && response.toolCalls.every((tc) => tc.name === UPDATE_PLAN_TOOL.name)) {
+            const finished = planFinished(response.toolCalls.map((tc) => planFromModel(ctx.taskId, ctx.userPrompt, tc.arguments, modelPlan)), modelPlan);
+            if (finished && reviewDue()) {
+              if (finished !== modelPlan && !(modelPlan && samePlan(modelPlan, finished))) adoptPlan(finished);
+              response = { ...response, toolCalls: [] };
+            } else if (finished && ++finishedPlanAnswers >= 2) {
+              reportNext = true;
+            }
+          }
           if (response.text && response.text !== "Default completion") {
             lastAssistantText = response.text;
           } else if (!lastAssistantText && response.text) {
@@ -36637,7 +36688,7 @@ ${memoryContext}` : ctx.userPrompt;
                 continue;
               }
             }
-            if (ctx.review !== false && !reviewed && toolsEnabled && contract.expectedMutation && changeSet.changes.size > 0 && currentVerification()?.status !== "FAILED") {
+            if (reviewDue()) {
               reviewed = true;
               this.transition(ctx, "VERIFYING", "Reviewing the change against the request");
               const diffs = Array.from(changeSet.changes.values()).map((change) => ({
@@ -36652,7 +36703,13 @@ ${memoryContext}` : ctx.userPrompt;
               const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
               messages.push({
                 role: "user",
-                content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers, ...unpassed])
+                content: reviewMessage(ctx.userPrompt, diffs, [
+                  ...interfaceFindings(ctx.userPrompt, files),
+                  ...speedFindings(ctx.userPrompt, files),
+                  ...leftovers,
+                  ...unpassed,
+                  ...[unseenFormatsFinding(formats.map((f) => f.text).filter((text) => !formatsPrinted.has(text)))].filter((f) => f !== void 0)
+                ])
               });
               if (stallWithdrawn) {
                 stallWithdrawn = false;
@@ -36740,21 +36797,19 @@ ${memoryContext}` : ctx.userPrompt;
               }
               if (tc.name === UPDATE_PLAN_TOOL.name) {
                 const next = planFromModel(ctx.taskId, ctx.userPrompt, tc.arguments, modelPlan);
+                const doneNote = reportNext ? PLAN_REPORT_NOTE : PLAN_DONE_NOTE;
                 if (typeof next === "string") {
-                  messages.push({ role: "tool", content: `ERROR: ${next}`, toolCallId: tc.id });
+                  const finished = planFinished([], modelPlan);
+                  messages.push({ role: "tool", content: finished ? `The plan is unchanged. ${doneNote}` : `ERROR: ${next}`, toolCallId: tc.id });
                   continue;
                 }
                 const allDone = next.steps.length > 0 && next.steps.every((step) => step.status === "COMPLETED");
                 if (modelPlan && samePlan(modelPlan, next)) {
-                  messages.push({ role: "tool", content: allDone ? `The plan is unchanged. ${PLAN_DONE_NOTE}` : "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
+                  messages.push({ role: "tool", content: allDone ? `The plan is unchanged. ${doneNote}` : "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
                   continue;
                 }
-                const first = !modelPlan;
-                modelPlan = next;
-                ctx.onEvent(
-                  first ? { type: "plan.created", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next } : { type: "plan.updated", eventId: (0, import_protocol3.newEventId)(), taskId: ctx.taskId, timestamp: (/* @__PURE__ */ new Date()).toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
-                );
-                messages.push({ role: "tool", content: allDone ? `Plan updated. ${PLAN_DONE_NOTE}` : planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
+                adoptPlan(next);
+                messages.push({ role: "tool", content: allDone ? `Plan updated. ${doneNote}` : planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
                 continue;
               }
               recentCalls.push(callKey(tc.name, tc.arguments));
@@ -37010,8 +37065,12 @@ ${outcome.failed.slice(0, 15).map((n) => `- ${n}`).join("\n")}${outcome.failed.l
                         }).filter((d) => d !== void 0);
                         notes.push(regressionNote(command, run.regressed, diffs));
                       }
+                      const topLevel = topLevelAssertionFile(outcome, output);
                       const shared = sharedError(outcome);
-                      if (shared && sharedErrorNotes < MAX_TEST_NOTES) {
+                      if (topLevel && topLevelNotes < MAX_TEST_NOTES) {
+                        topLevelNotes++;
+                        notes.push(topLevelAssertionNote(topLevel));
+                      } else if (shared && sharedErrorNotes < MAX_TEST_NOTES) {
                         sharedErrorNotes++;
                         notes.push(sharedErrorNote(shared, outcome.failed.length));
                       } else if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
@@ -37026,6 +37085,7 @@ ${outcome.failed.slice(0, 15).map((n) => `- ${n}`).join("\n")}${outcome.failed.l
 ${notes.join("\n\n")}`;
                     }
                     if (formats.length > 0) {
+                      for (const seen of formatsSeen(formats, output)) formatsPrinted.add(seen);
                       const fresh = formatMismatches(formats, output).filter((m) => (formatNoted.get(m.line) ?? 0) < 2);
                       for (const m of fresh) formatNoted.set(m.line, (formatNoted.get(m.line) ?? 0) + 1);
                       if (fresh.length > 0) toolResultStr = `${toolResultStr}
