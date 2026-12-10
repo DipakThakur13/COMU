@@ -921,3 +921,21 @@ export function sharedError(outcome: TestOutcome): { message: string; count: num
 export function sharedErrorNote(shared: { message: string; count: number }, failed: number): string {
   return `${shared.count} of the ${failed} failing tests stop on the same error: \`${shared.message}\`. One cause breaks them all, so it is not in each test's own logic: look at what they share, such as how the test file imports and calls its test and assertion functions, or how the code under test is loaded, and fix that first.`;
 }
+
+/**
+ * A node test file whose assertions run at its top level, outside test() calls: node reports the
+ * file as the one test, failed on an assertion. Each run then shows only the first failing check.
+ * In round 13, js-lru's own test file was like this, and it took fifteen runs to see its failures
+ * one at a time. Returns the file.
+ */
+export function topLevelAssertionFile(outcome: TestOutcome, output: string): string | undefined {
+  if (outcome.failed.length !== 1 || outcome.passed.length > 0) return undefined;
+  const file = outcome.failed[0];
+  if (!/\.[cm]?[jt]sx?$/.test(file) || !isTestPath(file)) return undefined;
+  // The file's own output, which node passes on as comments: an assertion thrown at the top level.
+  return /^# (node:internal\/modules\/run_main|\s*triggerUncaughtException)/m.test(output) && /^# AssertionError/m.test(output) ? file : undefined;
+}
+
+export function topLevelAssertionNote(file: string): string {
+  return `\`${file}\` stopped at its first failing assertion: its checks run at the top level of the file, not inside test() calls, so each run shows only the first failure and nothing after it. Put each check in its own \`test("what it checks", () => { ... })\` from node:test, so that one run names every check that fails.`;
+}

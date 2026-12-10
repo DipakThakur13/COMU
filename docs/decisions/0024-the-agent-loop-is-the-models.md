@@ -92,6 +92,12 @@ around it rather than in front of it:
   its helpers or how the code under test is loaded. On this model the first test file for `js-lru`
   made that mistake in every round; in round 12 twenty tests failed on it for ten runs while the
   model changed the code under test.
+- **A test file that stops at its first failure is named.** When node reports the test file itself
+  as the one failing test, on an assertion thrown at the file's top level, the result says its
+  checks run outside `test()` calls, so each run shows only the first failure, and asks for each
+  check in its own `test()`. In round 13, `js-lru`'s own test file was written that way after
+  `describe` failed unimported, and it took fifteen runs to see its failures one at a time. A file
+  that fails to load (a bad import) is left to its error message.
 - **Output is held to the formats the request gives.** A request that writes an output line in
   backticks with placeholders (`would delete <path>`, `<N> files would be deleted`) gives a format.
   An output line that starts or ends with the format's fixed words, two or more, but does not fit

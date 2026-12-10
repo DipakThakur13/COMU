@@ -49,6 +49,8 @@ import {
   isTestPath,
   sharedError,
   sharedErrorNote,
+  topLevelAssertionFile,
+  topLevelAssertionNote,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -503,6 +505,7 @@ export class AgentOrchestrator {
     let regressionNotes = 0;
     let stuckNotes = 0;
     let sharedErrorNotes = 0;
+    let topLevelNotes = 0;
     // The output line formats the request gives, and how often each misfit line has been named.
     const formats = lineFormats(ctx.userPrompt);
     // The formats some command's output has fitted: one never printed is named in the review.
@@ -1296,8 +1299,12 @@ export class AgentOrchestrator {
                     .filter((d): d is { path: string; diff: string } => d !== undefined);
                   notes.push(regressionNote(command, run.regressed, diffs));
                 }
+                const topLevel = topLevelAssertionFile(outcome, output);
                 const shared = sharedError(outcome);
-                if (shared && sharedErrorNotes < MAX_TEST_NOTES) {
+                if (topLevel && topLevelNotes < MAX_TEST_NOTES) {
+                  topLevelNotes++;
+                  notes.push(topLevelAssertionNote(topLevel));
+                } else if (shared && sharedErrorNotes < MAX_TEST_NOTES) {
                   sharedErrorNotes++;
                   notes.push(sharedErrorNote(shared, outcome.failed.length));
                 } else if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {

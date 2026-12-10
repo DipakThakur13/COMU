@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -513,6 +513,28 @@ describe("output in a format the request gives", () => {
     const finding = unseenFormatsFinding(["would delete <path>"])!;
     expect(finding).toContain("The request says the output has lines like `would delete <path>`, and no command you ran in this task printed such a line.");
     expect(finding).toMatch(/set that input up again first if an earlier run used it up/);
+  });
+});
+
+describe("a node test file with its checks at the top level", () => {
+  const fileRun = (comment: string) =>
+    `> node --test test/*.test.js\n\nTAP version 13\n${comment}\n# Node.js v22.23.5\n# Subtest: test/lru.test.js\nnot ok 1 - test/lru.test.js\n  ---\n  type: 'test'\n  error: 'test failed'\n  code: 'ERR_TEST_FAILURE'\n  ...\n1..1\n# tests 1\n# pass 0\n# fail 1\n`;
+
+  it("is named when node reports the file itself failed on an assertion thrown at its top level", () => {
+    // Round 13's js-lru: fifteen runs, each showing only the first failing check.
+    const out = fileRun("# node:internal/modules/run_main:123\n#     triggerUncaughtException(\n#     ^\n# AssertionError [ERR_ASSERTION]: expired get returns undefined\n# + actual - expected");
+    const outcome = testOutcome(out)!;
+    expect(outcome.failed).toEqual(["test/lru.test.js"]);
+    expect(topLevelAssertionFile(outcome, out)).toBe("test/lru.test.js");
+    expect(topLevelAssertionNote("test/lru.test.js")).toContain("`test/lru.test.js` stopped at its first failing assertion");
+    expect(topLevelAssertionNote("test/lru.test.js")).toMatch(/its own `test\("what it checks", \(\) => \{ \.\.\. \}\)` from node:test/);
+  });
+
+  it("is not named for a file that fails to load, or for named tests that fail", () => {
+    const load = fileRun("# file:///w/test/lru.test.js:2\n# import LRUCache from '../src/lru.js';\n# SyntaxError: The requested module '../src/lru.js' does not provide an export named 'default'");
+    expect(topLevelAssertionFile(testOutcome(load)!, load)).toBeUndefined();
+    const named = "not ok 1 - expires entries\n  ---\n  error: 'x'\n  name: 'AssertionError'\n  ...\n# AssertionError: x\n# tests 1\n";
+    expect(topLevelAssertionFile(testOutcome(named)!, named)).toBeUndefined();
   });
 });
 
