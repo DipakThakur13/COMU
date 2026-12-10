@@ -85,16 +85,17 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round12-comu` | COMU | Output held to the line formats the request gives; one error behind many failures named | 11 / 13 | 3.0M |
 | `round13-comu` | COMU | Its own failing tests questioned when only the code changes; 1,000 seeded random inputs for "same results"; a cut-off answer resumed | **12 / 13** | 4.2M |
 | `round14-comu` | COMU | An answer that is only a finished plan ends the turn; formats no command printed, and test files with top-level checks, named | **12 / 13** | 3.3M |
+| `round14-reference` | reference | The bar a fifth time, straight after round 14 | 9 / 13 | 1.3M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
 ³ Two tasks (`js-lru`, `py-cli-spec`) hit the 15-minute limit with the work done; they passed and record no tokens.
 
-The reference loop scored 10, 7, 11 and 9 on the same tasks: provider throttling and the model's
+The reference loop scored 10, 7, 11, 9 and 9 on the same tasks: provider throttling and the model's
 own variance move a single run by several tasks. Rounds 8, 10, 13 and 14 are the best runs by either agent, 12 of 13.
-Over each agent's three most recent runs COMU passed 35 of 39 (11, 12 and 12) and the reference 27
-of 39 (7, 11 and 9). Run back to back, COMU won rounds 3 (11 to 7) and 9 (10 to 9) and lost round 6
-(10 to 11); the reference won the baseline, 10 to 6. In round 9 COMU passed the Python tasks the reference
+Over each agent's three most recent runs COMU passed 35 of 39 (11, 12 and 12) and the reference 29
+of 39 (11, 9 and 9). Run back to back, COMU won rounds 3 (11 to 7), 9 (10 to 9) and 14 (12 to 9) and
+lost round 6 (10 to 11); the reference won the baseline, 10 to 6. In round 9 COMU passed the Python tasks the reference
 dropped (`py-perf`, `py-rename`, `py-unicode`) and the reference passed the JavaScript tasks COMU
 dropped (`js-async`, `js-cli-flag`, `js-lru`). COMU spends several times the tokens; the
 reference's totals also leave out the tasks it timed out on. The reference has not passed `py-perf` in any run. Until round 8, COMU read pytest's "no tests ran"
@@ -151,6 +152,14 @@ passed the flag to `cleanup()`, which never read it. The model saw a file gone a
 and a normal run straight after one find nothing to delete, and put both down to the files'
 timestamps. The review now quotes what the request says must not happen ("nothing is deleted")
 and asks for the files to be listed before and after a run.
+
+The reference loop, run straight after, passed 9: it failed `js-large-file`, `js-lru`, `js-slugify`
+and `py-perf`, all of which COMU passed, and passed `js-cli-flag`, which COMU failed. It used 1.3M
+tokens and 1,839 seconds to COMU's 3.3M and 4,369. Its `js-cli-flag` change made `cleanup()` take
+the flag, where COMU's model had added the parameter and then taken it out again while the entry
+point still passed it. COMU now names a call that passes more arguments than the one function of
+that name takes; run over the final code of every recorded run, it named that call, the same call
+in the reference's failed baseline run, and nothing else.
 
 Throttling takes much of the time limit. In rounds 10 and 11, waiting out 429 refusals cost about
 220 seconds a task (430 of `py-cli-spec`'s 669 in round 11). Across rounds 10 to 12, the share of
