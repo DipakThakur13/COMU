@@ -30,9 +30,9 @@ describe("NvidiaModelCatalog (M01-M14)", () => {
     const profile = NvidiaModelCatalog.get("nvidia/nemotron-3.5-lightning-30b-a3b");
     expect(profile.defaults.temperature).toBe(0.6);
     expect(profile.defaults.topP).toBe(0.95);
-    expect(profile.defaults.maxTokens).toBe(16384);
+    expect(profile.defaults.maxTokens).toBe(8192);
     expect(profile.defaults.stream).toBe(true);
-    expect(profile.modelSpecificOptions?.reasoningBudget).toBe(16384);
+    expect(profile.modelSpecificOptions?.reasoningBudget).toBe(8192);
     expect(profile.modelSpecificOptions?.chatTemplateKwargs).toEqual({ enable_thinking: true });
   });
 

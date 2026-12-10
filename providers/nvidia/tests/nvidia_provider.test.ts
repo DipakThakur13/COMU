@@ -99,7 +99,7 @@ describe("NvidiaProvider Integration Tests (M03-M08, M15-M30)", () => {
     await provider.generate({ prompt: "hi", model: "nvidia/nemotron-3.5-lightning-30b-a3b" });
     const reqBody2 = JSON.parse(fetchMock.mock.calls[1][1].body as string);
     expect(reqBody2.chat_template_kwargs).toEqual({ enable_thinking: true });
-    expect(reqBody2.reasoning_budget).toBe(16384);
+    expect(reqBody2.reasoning_budget).toBe(8192);
   });
 
   it("turns thinking off for one request when asked, and leaves the profile as it was", async () => {
@@ -113,7 +113,7 @@ describe("NvidiaProvider Integration Tests (M03-M08, M15-M30)", () => {
     await provider.generate({ prompt: "hi", model: "nvidia/nemotron-3.5-lightning-30b-a3b" });
     const on = JSON.parse(fetchMock.mock.calls[1][1].body as string);
     expect(on.chat_template_kwargs).toEqual({ enable_thinking: true });
-    expect(on.reasoning_budget).toBe(16384);
+    expect(on.reasoning_budget).toBe(8192);
 
     // A model whose template has no such switch is sent as it always is.
     await provider.generate({ prompt: "hi", model: "deepseek-ai/deepseek-v4-pro-0813", thinking: false });
