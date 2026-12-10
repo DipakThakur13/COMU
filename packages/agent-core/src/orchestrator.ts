@@ -22,6 +22,7 @@ import type { SubagentResult } from "@comu/protocol";
 import { formatToolResult, MAX_COMMAND_OUTPUT } from "./tool_output.js";
 import {
   PLAN_WITHDRAWN_NOTE,
+  PLAN_DONE_NOTE,
   REPEAT_NOTE,
   STALL_NOTE_AT,
   STALL_WITHDRAWN_NOTE,
@@ -945,8 +946,9 @@ export class AgentOrchestrator {
             continue;
           }
           // A plan that says what the last one said is not progress: say so, and move nothing.
+          const allDone = next.steps.length > 0 && next.steps.every(step => step.status === "COMPLETED");
           if (modelPlan && samePlan(modelPlan, next)) {
-            messages.push({ role: "tool", content: "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
+            messages.push({ role: "tool", content: allDone ? `The plan is unchanged. ${PLAN_DONE_NOTE}` : "The plan is unchanged. Do the next step of the work now; update the plan only when a step's status changes.", toolCallId: tc.id });
             continue;
           }
           const first = !modelPlan;
@@ -956,7 +958,7 @@ export class AgentOrchestrator {
               ? { type: "plan.created", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next }
               : { type: "plan.updated", eventId: newEventId(), taskId: ctx.taskId, timestamp: new Date().toISOString(), planId: next.planId, planVersion: next.version, plan: next, mutationReason: "The plan was updated" }
           );
-          messages.push({ role: "tool", content: planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
+          messages.push({ role: "tool", content: allDone ? `Plan updated. ${PLAN_DONE_NOTE}` : planOnlyStreak >= 2 ? `Plan updated. ${PLAN_WITHDRAWN_NOTE}` : "Plan updated. Continue with the work.", toolCallId: tc.id });
           continue;
         }
 

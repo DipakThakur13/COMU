@@ -250,6 +250,13 @@ export function samePlan(a: TaskPlan, b: TaskPlan): boolean {
   return a.steps.length === b.steps.length && a.steps.every((s, i) => s.title === b.steps[i].title && s.status === b.steps[i].status);
 }
 
+/**
+ * What update_plan answers once every step is done. "Continue with the work" sent a model that had
+ * finished back for more: in rounds 10 and 11 it called update_plan again with the same finished
+ * plan 35 times, each one more request to a provider that limits them, before it wrote its report.
+ */
+export const PLAN_DONE_NOTE = "Every step in the plan is done. If the work is finished, reply now with your final report and no tool call; if something is left, do it with the other tools.";
+
 export const PLAN_WITHDRAWN_NOTE =
   "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
 

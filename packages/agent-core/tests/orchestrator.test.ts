@@ -4,6 +4,7 @@ import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
+import { PLAN_DONE_NOTE } from "../src/loop_support.js";
 
 class MockModel implements ModelProvider {
   id = "mock";
@@ -394,5 +395,37 @@ describe("a model that only rewrites its plan", () => {
     expect(seenTools[0]).toContain("update_plan");
     // After three plan-only answers in a row, it is withdrawn.
     expect(seenTools[3]).not.toContain("update_plan");
+  });
+
+  it("is asked for its final report once every step is done, not sent back to work", async () => {
+    // Rounds 10 and 11: told "Continue with the work" and "Do the next step", a model that had
+    // finished sent its finished plan again 35 times before it wrote its report.
+    const plan = (status: string) => ({ text: "", toolCalls: [{ id: `p-${Math.random()}`, name: "update_plan", arguments: { steps: [{ step: "Read it", status: "completed" }, { step: "Explain it", status }] } }] });
+    const model = new MockModel();
+    const replies: string[] = [];
+    const generate = model.generate.bind(model);
+    model.generate = async (req: any) => {
+      const last = req.messages.at(-1);
+      if (last?.role === "tool") replies.push(last.content);
+      return generate(req);
+    };
+    model.responses = [plan("in_progress"), plan("completed"), plan("completed"), { text: "It reads the config." }];
+    const registry = new ToolRegistry();
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const res = await orchestrator.run({
+      taskId: "t-plan-done",
+      workspaceRoot: "/fake",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Explain the module",
+      mode: "ASK",
+      limits: { maxSteps: 10, maxToolCalls: 10, maxExecutionTimeMs: 5000 },
+      onEvent: () => {}
+    });
+    expect(res.status).toBe("completed");
+    expect(replies[0]).toBe("Plan updated. Continue with the work.");
+    expect(replies[1]).toBe(`Plan updated. ${PLAN_DONE_NOTE}`);
+    expect(replies[2]).toBe(`The plan is unchanged. ${PLAN_DONE_NOTE}`);
+    expect(PLAN_DONE_NOTE).toMatch(/reply now with your final report and no tool call/);
   });
 });

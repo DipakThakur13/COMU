@@ -36,7 +36,10 @@ The loop is the model's, as in the agents that code well, and COMU's safety and 
 around it rather than in front of it:
 
 - **The model works until it stops calling tools.** No template plan. The model keeps its own
-  plan with `update_plan`, which the interface shows as the to-do list.
+  plan with `update_plan`, which the interface shows as the to-do list. Once every step is marked
+  done, the answer to `update_plan` asks for the final report with no tool call, rather than
+  "continue with the work". A model told to continue after it had finished sent the same finished
+  plan again 35 times in rounds 10 and 11, each one a request to a provider that limits them.
 - **Tool errors go back to the model as text and never end the task.** A failed call that changed
   a file anyway is recorded as a change and the model is told to read the file again. The
   integrity check compares against the file just before the call.
