@@ -43,7 +43,7 @@ are no longer held out. Run them with `--set holdout` (`--set all` runs every se
 
 ### Fresh tasks
 
-`tasks-fresh/` holds five tasks written after the held-out set had been used for tuning. No check was
+`tasks-fresh/` holds six tasks written after the held-out set had been used for tuning. No check was
 built from them; their first runs are the unbiased measure. Run them with `--set fresh`.
 
 | Task | Kind | What it asks |
@@ -53,6 +53,7 @@ built from them; their first runs are the unbiased measure. Run them with `--set
 | `py-wrap` | bugfix | Word wrap that overflows on long words, keeps runs of spaces and merges paragraphs |
 | `js-semver` | feature | Prerelease ordering and ranges (`^`, `~`, comparators, `\|\|`) for a version helper, and the newest match |
 | `ts-money` | debugging | Invoice amounts a cent off, through float parsing, per-line tax and formatting (TypeScript) |
+| `py-logsum` | feature | An access-log summary gains `--since` across time zones, a status-class line, tie order, `--top` and a count of unreadable lines |
 
 ## Running it
 
