@@ -1730,7 +1730,7 @@ export class AgentOrchestrator {
   }
 
   /**
-   * Acceptance tests written from the request alone (decision 0026, acceptance.ts). When the last
+   * Acceptance tests written from the request alone (decision 0028, acceptance.ts). When the last
    * test command ran on the code as it is now and COMU may run it without asking, a separate request
    * with no tools and none of the conversation writes a test file from the request, imitating one of
    * the model's test files; it runs in a scratch copy with that command, and its failing tests are

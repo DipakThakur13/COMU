@@ -1,7 +1,7 @@
 import { addedTests, testKey, type TestOutcome } from "./loop_support.js";
 
 /**
- * Acceptance tests written from the request alone (decision 0026).
+ * Acceptance tests written from the request alone (decision 0028).
  *
  * The model that wrote the code also wrote its tests, and both come from the same reading of the
  * request: a case it did not think of is missing from the code and from the tests, and the tests
