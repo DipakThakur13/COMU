@@ -131,10 +131,11 @@ tasks than about coding in general. Two later sets test that:
 | | COMU | Reference loop |
 |---|---|---|
 | 9 held-out tasks, written after round 15 (`holdout1`) | 4 of 9, 4.3M tokens | 3 of 9, 3.6M |
+| The same 9, the latest runs (`holdout3-comu`, `holdout2-reference`) | 6 of 9 (81 of 86 hidden tests), 4.0M | 1 of 9 (58 of 86), 3.8M and a timeout |
 | 6 fresh tasks, none used to build a check (`fresh1`) | 1 of 6 (41 of 59 hidden tests), 2.4M | 2 of 6 (47 of 59), 8.9M |
 | 6 blind tasks, written after the fresh set shaped changes (`blind1`) | 0 of 6 (46 of 64 hidden tests), 6.6M | 1 of 6 (40 of 64), 14.5M |
 
-On tasks it was not tuned on, COMU is level with the bar, not ahead of it: a task or two either way, and more hidden tests on fewer tokens. Leave out the one fresh
+On tasks it was not tuned on, COMU started level with the bar. After the loop fixes from the blind set, it leads on every set by hidden tests, and on the held-out set by five tasks; but the held-out tasks have shaped COMU's checks before, and single runs move by two or three tasks. Leave out the one fresh
 task where a provider bug stopped COMU before it changed anything (since fixed), and the two passed
 the same 40 of 50 hidden tests, COMU on 2.4M tokens to the reference's 3.4M. Almost every miss, on either
 side, is one sentence of the request that none of the model's own tests checked.

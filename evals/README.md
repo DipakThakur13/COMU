@@ -243,6 +243,7 @@ done. Each run's table is in `results/<label>/summary.md`.
 | `holdout1-reference` | reference | The bar, straight after | 3 / 9 | 3.6M |
 | `holdout2-comu` | COMU | Round 16: the checks built from `holdout1-comu`'s failures | 4 / 9 | 3.6M |
 | `holdout3-comu` | COMU | The blind set's loop fixes, the review's request list, the retry budget | 6 / 9 | 4.0M |
+| `holdout2-reference` | reference | The bar, straight after `holdout3-comu` | 1 / 9 | 3.8M + a timeout |
 
 Both agents found the held-out tasks much harder than the core set: COMU passed 4 of 9 straight after
 13 of 13, the reference 3 of 9 after 9 of 13. COMU's checks were built from its failures on the
@@ -317,7 +318,9 @@ that pass there too (`js-ndjson`). From this run on the held-out set has shaped 
 
 `holdout3-comu` passed six, the most on this set: `js-ndjson`, `js-orders`, `js-promisify`,
 `js-retry`, `py-config` and `py-dates`. Counted by hidden tests, it passed 81 of 86, against
-`holdout2-comu`'s 75 and `holdout1-reference`'s 51. Its three failures were each a sentence half
+`holdout2-comu`'s 75 and `holdout1-reference`'s 51. The reference, run again straight after, passed
+one task (`js-emitter`, which COMU failed) and 58 hidden tests. Its `py-csv` parser hung inside the
+hidden tests, so that task counts as 0 of 11. Its three failures were each a sentence half
 met:
 
 - `js-emitter` threw on every `"error"` event, where the request says to throw when there is no
