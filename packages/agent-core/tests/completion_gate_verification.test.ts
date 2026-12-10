@@ -338,6 +338,56 @@ describe("a parameter added and never passed", () => {
   });
 });
 
+describe("a call that passes more than the function takes", () => {
+  it("is named in the write's result and in the review, from the function's one definition", async () => {
+    // Round 14's js-cli-flag: the entry point passed options.dryRun to a cleanup() that never took
+    // it, so the dry run printed the right lines and deleted the files.
+    const files = new Map<string, string>([
+      ["lib/cleanup.js", "export function cleanup(dir, days, onDelete = () => {}) {\n  return 0;\n}\n"],
+      ["bin/cleanup.js", "const removed = cleanup(options.dir, options.days, path => console.log(`deleted ${path}`));\n"]
+    ]);
+    const registry = new ToolRegistry();
+    registry.register({ name: "write_file", description: "write", capabilities: ["write"], inputSchema: {}, execute: async (args: any) => (files.set(args.path, args.content), { status: "ok" }) });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        const content = files.get(args.path);
+        if (content === undefined) throw new Error(`ENOENT: ${args.path}`);
+        return { content, hash: `h-${content.length}` };
+      }
+    });
+    registry.register({
+      name: "search_text",
+      description: "search",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        const re = new RegExp(args.query);
+        const matches = [...files].flatMap(([path, content]) => content.split("\n").flatMap((preview, i) => (re.test(preview) ? [{ path, line: i + 1, preview }] : [])));
+        return { matches, truncated: false };
+      }
+    });
+    const bin = "const removed = cleanup(options.dir, options.days, path => console.log(`deleted ${path}`), options.dryRun);\n";
+    const requests: any[] = [];
+    const model = new ScriptedModel([write("w1", "bin/cleanup.js", bin), { text: "Added --dry-run." }, { text: "Checked." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Add a `--dry-run` option to the cleanup CLI.");
+
+    const written = requests[1].messages.at(-1).content as string;
+    expect(written).toContain("bin/cleanup.js:1 calls cleanup() with 4 arguments, but cleanup in lib/cleanup.js takes 3 (`dir`, `days`, `onDelete`)");
+    expect(written).toContain("the 4th argument, `options.dryRun`, is dropped without an error");
+    expect(requests[2].messages.at(-1).content).toMatch(/calls cleanup\(\) with 4 arguments/);
+  });
+});
+
 describe("findings said as the file is written", () => {
   it("names a default-only export in the write's result, at most twice", async () => {
     // Round 8's js-lru: a default export, fifteen minutes on its own failing tests, no review.

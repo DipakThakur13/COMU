@@ -575,6 +575,109 @@ export function unpassedParameterFinding(
   return `${path}: ${fn.name}() gained ${list}, but no call passes ${unpassed.length > 1 ? "them" : "it"}, so ${unpassed.length > 1 ? "they are" : "it is"} always the default:\n  ${shown.join("\n  ")}\nPass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (the command-line entry point, the caller the request is about), then run that path and check the effect.`;
 }
 
+/**
+ * The arguments of the call whose "(" was just opened at `from`, split at the commas between them.
+ * Strings, template literals and nested brackets are read whole. Undefined when the call does not
+ * close within the text.
+ */
+export function callArguments(text: string, from: number): string[] | undefined {
+  return scanCall(text, from)?.args;
+}
+
+function scanCall(text: string, from: number): { args: string[]; end: number } | undefined {
+  const args: string[] = [];
+  let depth = 0;
+  let start = from;
+  for (let i = from; i < text.length && i < from + 4000; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      // Skip to the closing quote; a template literal's ${…} cannot hold a backtick of its own here.
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++;
+      continue;
+    }
+    if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      continue;
+    }
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) {
+      if (depth === 0) {
+        if (c !== ")") return undefined;
+        const last = text.slice(start, i).trim();
+        if (last) args.push(last);
+        return { args, end: i + 1 };
+      }
+      depth--;
+    } else if (c === "," && depth === 0) {
+      args.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  return undefined;
+}
+
+const NOT_CALLS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "typeof", "require", "import", "super", "await", "yield", "new", "delete", "void", "in", "of"]);
+
+/**
+ * Calls to a plain function name on the lines a change added to a JavaScript or TypeScript file,
+ * with their arguments: the ones to hold against the function's own parameters. Method calls,
+ * constructors, definitions and calls with a spread argument are left out.
+ */
+export function addedCalls(path: string, before: string, after: string): Array<{ name: string; args: string[]; line: number; preview: string }> {
+  if (!/\.(m|c)?(j|t)sx?$/.test(path)) return [];
+  const old = new Set(before.split(/\r?\n/).map(l => l.trim()));
+  const lines = after.split(/\r?\n/);
+  const out: Array<{ name: string; args: string[]; line: number; preview: string }> = [];
+  let offset = 0;
+  for (const [i, line] of lines.entries()) {
+    const at = offset;
+    offset += line.length + 1;
+    const trimmed = line.trim();
+    if (!trimmed || old.has(trimmed) || /^(\/\/|\*|\/\*)/.test(trimmed)) continue;
+    for (const m of line.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
+      const name = m[1];
+      const lead = line.slice(0, m.index ?? 0);
+      if (NOT_CALLS.has(name) || /(\bfunction\s*\*?|\bnew|\bclass|\bdef)\s*$/.test(lead)) continue;
+      // A method definition (`name(a, b) {`) is not a call.
+      if (new RegExp(`^\\s*(static\\s+|async\\s+|get\\s+|set\\s+)*${name.replace(/\$/g, "\\$")}\\s*\\(`).test(line) && /\)\s*\{\s*$/.test(line)) continue;
+      const args = callArguments(after, at + (m.index ?? 0) + m[0].length);
+      if (!args || args.length === 0 || args.some(a => a.startsWith("..."))) continue;
+      out.push({ name, args, line: i + 1, preview: trimmed });
+    }
+  }
+  return out;
+}
+
+/**
+ * The parameters of the one function called `name` that a file defines (`function name(`,
+ * `const name = (…) =>`, `const name = function (`), or undefined: when it defines none or more
+ * than one, takes a rest parameter, or the file reads `arguments`.
+ */
+export function declaredParameters(content: string, name: string): string[] | undefined {
+  const n = name.replace(/\$/g, "\\$");
+  const heads = Array.from(content.matchAll(new RegExp(`(?:\\bfunction\\s*\\*?\\s*${n}\\s*\\(|\\b(?:const|let|var)\\s+${n}\\s*=\\s*(?:async\\s*)?(?:function\\s*\\*?\\s*)?\\()`, "g")));
+  if (heads.length !== 1 || /\barguments\b/.test(content)) return undefined;
+  const scanned = scanCall(content, (heads[0].index ?? 0) + heads[0][0].length);
+  if (!scanned || scanned.args.some(p => p.startsWith("..."))) return undefined;
+  // `const x = (a + b) * 2` is not a function: a parameter list is followed by `=>`, a body, or a type.
+  if (!/^\s*(=>|\{|:)/.test(content.slice(scanned.end, scanned.end + 200))) return undefined;
+  return scanned.args.map(paramName);
+}
+
+/** A call that passes more arguments than its function takes, as a finding. */
+export function extraArgumentFinding(
+  call: { path: string; name: string; args: string[]; line: number },
+  definedIn: string,
+  params: string[]
+): string | undefined {
+  if (call.args.length <= params.length) return undefined;
+  const extra = call.args.slice(params.length);
+  const nth = (k: number) => `${k}${k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th"}`;
+  const which = extra.length === 1 ? `the ${nth(params.length + 1)} argument, \`${extra[0].slice(0, 60)}\`, is` : `arguments ${params.length + 1} to ${call.args.length} are`;
+  const takes = params.length === 0 ? "takes none" : `takes ${params.length} (${params.map(p => `\`${p}\``).join(", ")})`;
+  return `${call.path}:${call.line} calls ${call.name}() with ${call.args.length} arguments, but ${call.name} in ${definedIn} ${takes}: ${which} dropped without an error, so passing it changes nothing. Make the function take it and act on it, or stop passing it.`;
+}
+
 /** The text between the parenthesis just opened at `from` and the one that closes it. */
 function paramsAt(content: string, from: number): string | undefined {
   let depth = 1;

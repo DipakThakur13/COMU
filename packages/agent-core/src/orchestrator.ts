@@ -25,6 +25,9 @@ import {
   PLAN_DONE_NOTE,
   PLAN_REPORT_NOTE,
   planFinished,
+  addedCalls,
+  declaredParameters,
+  extraArgumentFinding,
   TRUNCATED_NOTE,
   MAX_TRUNCATED_IN_A_ROW,
   REPEAT_NOTE,
@@ -876,6 +879,12 @@ export class AgentOrchestrator {
             }));
           const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
           const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
+          const extraArguments: string[] = [];
+          for (const change of changeSet.changes.values()) {
+            if (typeof change.newContent !== "string") continue;
+            const path = isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path;
+            extraArguments.push(...(await this.extraArguments(path, change.originalContent ?? "", change.newContent, runtimeToolCtx)));
+          }
           messages.push({
             role: "user",
             content: reviewMessage(ctx.userPrompt, diffs, [
@@ -883,6 +892,7 @@ export class AgentOrchestrator {
               ...speedFindings(ctx.userPrompt, files),
               ...leftovers,
               ...unpassed,
+              ...extraArguments,
               ...[unseenFormatsFinding(formats.map(f => f.text).filter(text => !formatsPrinted.has(text)))].filter((f): f is string => f !== undefined)
             ])
           });
@@ -1261,7 +1271,8 @@ export class AgentOrchestrator {
                 {
                   const rel = isAbsolute(targetPath) ? relativePath(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                   const file = [{ path: rel, content: newContent }];
-                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file)].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
+                  const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
+                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
                   for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                   if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:\n${fresh.map(f => `- ${f}`).join("\n")}`;
                 }
@@ -1508,6 +1519,42 @@ export class AgentOrchestrator {
    * js-cli-flag, rounds 5 and 9: `cleanup(dir, days, onDelete, dryRun = false)`, and the command
    * still called `cleanup(dir, days, onDelete)`, so --dry-run deleted the files.
    */
+  /**
+   * Calls a change added that pass more arguments than the function takes, found by reading the
+   * one definition of each called name in the workspace (decision 0025). JavaScript drops the extra
+   * arguments without an error: in round 14, js-cli-flag's entry point passed `options.dryRun` to a
+   * `cleanup()` that never took it, so the dry run deleted the files.
+   */
+  private async extraArguments(path: string, before: string, after: string, toolCtx: any): Promise<string[]> {
+    const calls = addedCalls(path, before, after);
+    const findings: string[] = [];
+    for (const name of [...new Set(calls.map(c => c.name))].slice(0, 8)) {
+      try {
+        const escaped = name.replace(/\$/g, "\\$");
+        const res = (await this.executor.execute(
+          "search_text",
+          { query: `(function\\s*\\*?\\s*${escaped}\\s*\\(|(const|let|var)\\s+${escaped}\\s*=)`, isRegex: true, caseSensitive: true },
+          toolCtx
+        )) as any;
+        const files = [...new Set((Array.isArray(res?.matches) ? res.matches : []).map((m: any) => String(m.path ?? m.file ?? "")).filter(Boolean))] as string[];
+        if (files.length !== 1 || !/\.(m|c)?(j|t)sx?$/.test(files[0])) continue;
+        const read = (await this.executor.execute("read_file", { path: files[0] }, toolCtx)) as any;
+        const params = typeof read?.content === "string" ? declaredParameters(read.content, name) : undefined;
+        if (!params) continue;
+        for (const call of calls.filter(c => c.name === name)) {
+          const finding = extraArgumentFinding({ path, ...call }, files[0], params);
+          if (finding) {
+            findings.push(finding);
+            break;
+          }
+        }
+      } catch {
+        // No search or read tool here: the review still asks for each requirement to be run.
+      }
+    }
+    return findings;
+  }
+
   private async unpassedParameters(changeSet: any, workspaceRoot: string, toolCtx: any): Promise<string[]> {
     const findings: string[] = [];
     for (const change of changeSet.changes.values()) {

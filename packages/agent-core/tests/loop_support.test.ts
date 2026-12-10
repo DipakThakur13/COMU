@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -240,6 +240,51 @@ describe("a request that says what must not happen", () => {
     expect(forbiddenEffects("Do not change anything else in the file.")).toEqual([]);
     expect(forbiddenEffects("Rename it everywhere. Do not keep the old name as an alias.")).toEqual([]);
     expect(reviewMessage("Fix the bug.", [{ path: "a.js", diff: "+x" }])).not.toMatch(/must not happen/);
+  });
+});
+
+describe("calls that pass more than the function takes", () => {
+  it("reads a call's arguments whole: strings, template literals, callbacks and nested calls", () => {
+    const text = "f(a, \"x, y\", `deleted ${p}, ok`, (q) => g(q, 1), { k: [1, 2] })";
+    expect(callArguments(text, 2)).toEqual(["a", "\"x, y\"", "`deleted ${p}, ok`", "(q) => g(q, 1)", "{ k: [1, 2] }"]);
+    expect(callArguments("f()", 2)).toEqual([]);
+    expect(callArguments("f(a, b", 2)).toBeUndefined();
+  });
+
+  it("finds plain calls on added lines only, not methods, constructors, definitions or spreads", () => {
+    const before = "const n = cleanup(dir, days, log);\n";
+    const after = [
+      "const n = cleanup(dir, days, log);",
+      "const m = cleanup(dir, days, log, dryRun);",
+      "obj.cleanup(a, b, c, d);",
+      "new Cleaner(a, b);",
+      "function helper(a, b) {",
+      "  return other(...args);",
+      "}",
+      "if (ready(x)) run(y, z);"
+    ].join("\n");
+    expect(addedCalls("bin/cli.js", before, after).map(c => `${c.name}/${c.args.length}@${c.line}`)).toEqual(["cleanup/4@2", "ready/1@8", "run/2@8"]);
+    expect(addedCalls("tool.py", before, after)).toEqual([]);
+  });
+
+  it("reads the parameters of a file's one definition, and gives up on rest parameters, arguments and look-alikes", () => {
+    expect(declaredParameters("export function cleanup(dir, days, onDelete = () => {}) {}", "cleanup")).toEqual(["dir", "days", "onDelete"]);
+    expect(declaredParameters("export const f = async (a, { b } = {}) => a;", "f")).toEqual(["a", "{ b }"]);
+    expect(declaredParameters("const g = function (x) { return x; };", "g")).toEqual(["x"]);
+    expect(declaredParameters("function h(a: string, b?: number): void {}", "h")).toEqual(["a", "b?"]);
+    expect(declaredParameters("function g(...xs) {}", "g")).toBeUndefined();
+    expect(declaredParameters("function g(a) { return arguments.length; }", "g")).toBeUndefined();
+    expect(declaredParameters("const total = (a + b) * 2;", "total")).toBeUndefined();
+    expect(declaredParameters("function f(a) {}\nfunction f(a, b) {}", "f")).toBeUndefined();
+  });
+
+  it("is a finding only when the call passes more than the definition takes", () => {
+    const call = { path: "bin/cleanup.js", name: "cleanup", args: ["options.dir", "options.days", "onDelete", "options.dryRun"], line: 24 };
+    expect(extraArgumentFinding(call, "lib/cleanup.js", ["dir", "days", "onDelete"])).toBe(
+      "bin/cleanup.js:24 calls cleanup() with 4 arguments, but cleanup in lib/cleanup.js takes 3 (`dir`, `days`, `onDelete`): the 4th argument, `options.dryRun`, is dropped without an error, so passing it changes nothing. Make the function take it and act on it, or stop passing it."
+    );
+    expect(extraArgumentFinding(call, "lib/cleanup.js", ["dir", "days", "onDelete", "dryRun"])).toBeUndefined();
+    expect(extraArgumentFinding({ ...call, args: ["a", "b", "c", "d", "e"] }, "lib/cleanup.js", ["dir", "days", "onDelete"])).toMatch(/arguments 4 to 5 are dropped/);
   });
 });
 

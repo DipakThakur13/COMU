@@ -74,9 +74,17 @@ files without running anything (`interfaceFindings`):
   the search tool. `js-cli-flag` failed this way in rounds 5 and 9: `cleanup()` gained `dryRun`,
   the command still called `cleanup(dir, days, onDelete)`, and `--dry-run` deleted the files.
 
-The findings about a file's own content (the export, the options object, the list lookup) are also
-said in the result of the write that produced it, each at most twice, since the review only comes
-when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes
+- the other way round: a call the change added, in JavaScript or TypeScript, that passes more
+  arguments than the one function of that name in the workspace takes (`addedCalls`,
+  `declaredParameters`). JavaScript drops the extra ones without an error. In round 14,
+  `js-cli-flag` passed `options.dryRun` to a `cleanup()` that never took it: the model had added
+  the parameter, then taken it out again. Run over the final code of every recorded run, the check
+  named this call there and in the reference loop's failed baseline run, and nothing else in 1,050
+  added calls.
+
+The findings about a file's own content (the export, the options object, the list lookup, the extra
+arguments) are also said in the result of the write that produced it, each at most twice, since the
+review only comes when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes
 on its own failing tests; it never stopped, and never heard about the export.
 
 Each finding names the file, the call or import that will break, and the fix. Each check is narrow
