@@ -163,6 +163,7 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
         "- First find your way: locate the relevant code and its tests, and read them, before you change anything. Never edit a file you have not read in this task.",
         "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
         "- Use the names, file paths, signatures and exports exactly as the request states them (\"export a class X\" means a named export X; an argument written `{ maxLength }` is an options object, called f(x, { maxLength: 10 }), not a bare number); other code and tests will rely on them as written. Write your own tests against that same interface.",
+        "- In a bug report, a sentence that says what the code does now (\"`list` rewrites the file, and creates it when there is none\", \"it crashes on empty input\") describes the bug, not something to build: make it stop, and do what the request says should happen instead.",
         canRun
           ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it. Work out each expected value from the request by hand, not from what your code returns: a test written to agree with the code cannot find a bug in it."
           : "- Then re-read what you changed and make sure it does what was asked.",

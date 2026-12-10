@@ -143,6 +143,7 @@ describe("the working instructions for small models", () => {
   it("asks for existing behaviour to be kept and every stated requirement to be checked", () => {
     const prompt = buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file", "execute_command"], expectedMutation: true });
     expect(prompt).toMatch(/Keep what already works working/);
+    expect(prompt).toMatch(/In a bug report, a sentence that says what the code does now .* describes the bug, not something to build/);
     expect(prompt).toMatch(/by running it if nothing tests it/);
     expect(prompt).toMatch(/go through the task's requirements one by one, including every example and edge case/);
   });
