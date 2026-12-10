@@ -82,8 +82,22 @@ files without running anything (`interfaceFindings`):
   named this call there and in the reference loop's failed baseline run, and nothing else in 1,050
   added calls.
 
+- a program the request names (a Python file with a `__main__` block, a script with a shebang or
+  that reads `process.argv`) that the change touched and no command has run since, counting a
+  command only if it ran while the file was as it is now and names the file or its module, or runs
+  a test file of the task's that does (`unrunEntryPoints`). In the first held-out run, `py-config`'s
+  `app/server.py` handed `load_config` its `--set` values without the `--set`s, so every option was
+  ignored; the model's tests called `load_config` directly and never ran the server.
+
+- a default the request describes (`` `sleep` (default: a setTimeout-based function) ``) written as
+  a function that never uses its parameters (`stubDefaultFindings`). A model that passes a fake for
+  every option in its tests writes a placeholder for the real one and never runs it. In the same
+  run, `js-retry` had `sleep = (ms) => Promise.resolve()`, so no retry waited, and every test passed
+  its own `sleep`. Run over the 579 changed files of every recorded run, the check named that line
+  and nothing else.
+
 The findings about a file's own content (the export, the options object, the list lookup, the extra
-arguments) are also said in the result of the write that produced it, each at most twice, since the
+arguments, the stub default) are also said in the result of the write that produced it, each at most twice, since the
 review only comes when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes
 on its own failing tests; it never stopped, and never heard about the export.
 

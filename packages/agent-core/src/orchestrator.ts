@@ -56,6 +56,8 @@ import {
   sharedErrorNote,
   topLevelAssertionFile,
   topLevelAssertionNote,
+  unrunEntryPoints,
+  stubDefaultFindings,
   TestRunHistory,
   lineFormats,
   formatMismatches,
@@ -537,6 +539,9 @@ export class AgentOrchestrator {
     // The formats some command's output has fitted: one never printed is named in the review.
     const formatsPrinted = new Set<string>();
     const formatNoted = new Map<string, number>();
+    // Each command run, with the changed files as they were then: a program never run since its last change is named in the review.
+    const commandsRun: Array<{ command: string; contents: Map<string, string | undefined> }> = [];
+    const workspacePath = (path: string) => (isAbsolute(path) ? relativePath(ctx.workspaceRoot, path).split("\\").join("/") : path);
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
     let changeMark = "";
@@ -884,6 +889,7 @@ export class AgentOrchestrator {
             if (typeof change.newContent !== "string") continue;
             const path = isAbsolute(change.path) ? relativePath(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path;
             extraArguments.push(...(await this.extraArguments(path, change.originalContent ?? "", change.newContent, runtimeToolCtx)));
+            extraArguments.push(...stubDefaultFindings(ctx.userPrompt, path, change.originalContent ?? "", change.newContent));
           }
           messages.push({
             role: "user",
@@ -893,6 +899,7 @@ export class AgentOrchestrator {
               ...leftovers,
               ...unpassed,
               ...extraArguments,
+              ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
               ...[unseenFormatsFinding(formats.map(f => f.text).filter(text => !formatsPrinted.has(text)))].filter((f): f is string => f !== undefined)
             ])
           });
@@ -1272,7 +1279,7 @@ export class AgentOrchestrator {
                   const rel = isAbsolute(targetPath) ? relativePath(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                   const file = [{ path: rel, content: newContent }];
                   const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
-                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
+                  const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings, ...stubDefaultFindings(ctx.userPrompt, rel, baselineContent ?? "", newContent)].filter(f => (noticedAtWrite.get(f) ?? 0) < 2);
                   for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                   if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:\n${fresh.map(f => `- ${f}`).join("\n")}`;
                 }
@@ -1320,6 +1327,12 @@ export class AgentOrchestrator {
              */
             if (tc.name === "execute_command" && result && typeof result === "object") {
               const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+              if (commandsRun.length < 400) {
+                commandsRun.push({
+                  command: String(tc.arguments?.command ?? ""),
+                  contents: new Map(Array.from(changeSet.changes.values()).map(change => [workspacePath(change.path), change.newContent] as const))
+                });
+              }
               const outcome = testOutcome(output);
               const command = (describeToolTarget(tc.name, tc.arguments) ?? "").replace(/\s+/g, " ");
               if (outcome && command) {

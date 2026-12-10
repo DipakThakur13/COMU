@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -650,5 +650,81 @@ describe("one error shared by most failing tests", () => {
     const h = new TestRunHistory();
     const results = [1, 2, 3, 4].map(i => h.record("t", { passed: ["a"], failed: ["b", "c"] }, new Map([["f", `v${i}`]])));
     expect(results[3].stuck).toEqual([]);
+  });
+});
+
+describe("programs changed and never run", () => {
+  const server = { path: "app/server.py", content: 'import sys\n\ndef main(argv):\n    pass\n\nif __name__ == "__main__":\n    main(sys.argv[1:])\n' };
+  const cli = { path: "bin/todo.js", content: "#!/usr/bin/env node\nconsole.log(1);\n" };
+  const request = "Change load_config. Also make `app/server.py` pass its `--set` options through, and `bin/todo.js` use await.";
+  const at = (files: Array<{ path: string; content: string }>) => new Map(files.map(f => [f.path, f.content] as const));
+
+  it("knows a program from a library", () => {
+    expect(isEntryPoint(server.path, server.content)).toBe(true);
+    expect(isEntryPoint("app/config.py", "def load_config():\n    pass\n")).toBe(false);
+    expect(isEntryPoint("pkg/__main__.py", "run()\n")).toBe(true);
+    expect(isEntryPoint(cli.path, cli.content)).toBe(true);
+    expect(isEntryPoint("src/cli.js", "const file = process.argv[2];\n")).toBe(true);
+    expect(isEntryPoint("src/lib.js", "export const x = 1;\n")).toBe(false);
+    expect(isEntryPoint("tests/test_server.py", 'if __name__ == "__main__":\n    unittest.main()\n')).toBe(false);
+  });
+
+  it("names a program the request names that no command ran since its last change", () => {
+    const findings = unrunEntryPoints(request, [server, cli], [
+      { command: "python3 -m unittest tests.test_config", contents: at([server, cli]) },
+      { command: "cat app/server.py && git diff bin/todo.js", contents: at([server, cli]) }
+    ]);
+    expect(findings).toHaveLength(2);
+    expect(findings[0]).toMatch(/^`app\/server\.py` is a program \(it has a `__main__` block\) that the request names, and no command has run it since you last changed it\./);
+    expect(findings[1]).toMatch(/^`bin\/todo\.js` is a program \(it is run from the command line\)/);
+  });
+
+  it("counts a run by path, by module or from its folder, but only of the file as it is now", () => {
+    const old = { ...server, content: "old" };
+    expect(unrunEntryPoints(request, [server], [{ command: "python3 -m app.server --set server.port=1", contents: at([old]) }])).toHaveLength(1);
+    expect(unrunEntryPoints(request, [server], [{ command: "cd /w && python3 -m app.server --set server.port=1", contents: at([server]) }])).toEqual([]);
+    expect(unrunEntryPoints(request, [server], [{ command: "python3 app/server.py c.json", contents: at([server]) }])).toEqual([]);
+    expect(unrunEntryPoints(request, [cli], [{ command: "cd bin && node todo.js f.json list", contents: at([cli]) }])).toEqual([]);
+    expect(unrunEntryPoints(request, [cli], [{ command: "./bin/todo.js f.json list", contents: at([cli]) }])).toEqual([]);
+    expect(unrunEntryPoints(request, [server], [{ command: "python3 -m app.server_old", contents: at([server]) }])).toHaveLength(1);
+  });
+
+  it("counts a test run when a test file of the task's runs the program", () => {
+    const test = { path: "tests/test_server.py", content: 'subprocess.run([sys.executable, "-m", "app.server"])' };
+    expect(unrunEntryPoints(request, [server, test], [{ command: "python3 -m unittest discover", contents: at([server, test]) }])).toEqual([]);
+    const unrelated = { path: "tests/test_config.py", content: "load_config()" };
+    expect(unrunEntryPoints(request, [server, unrelated], [{ command: "python3 -m pytest", contents: at([server, unrelated]) }])).toHaveLength(1);
+  });
+
+  it("says nothing of a program the request does not name", () => {
+    expect(unrunEntryPoints("Fix the rounding in money.js.", [cli, server], [])).toEqual([]);
+  });
+});
+
+describe("defaults written as stubs", () => {
+  const request = "- Options: `retries` (default 3), `baseDelayMs` (default 100), `sleep` (default: a `setTimeout`-based function `ms => Promise`), `random` (default `Math.random`).\nReturn `this`.";
+
+  it("reads the names the request gives a default for", () => {
+    expect(namesWithDefaults(request)).toEqual(["retries", "baseDelayMs", "sleep", "random"]);
+    expect(namesWithDefaults("Add `--dry-run`, which prints `would delete <path>`.")).toEqual([]);
+  });
+
+  it("names a default that ignores what it is given", () => {
+    const after = "export function withRetry(transport, options = {}) {\n  const {\n    retries = 3,\n    sleep = (ms) => Promise.resolve(),\n    random = Math.random,\n  } = options;\n}\n";
+    const findings = stubDefaultFindings(request, "src/retry.js", "", after);
+    expect(findings).toEqual([
+      "src/retry.js:4 gives `sleep` the default `(ms) => Promise.resolve()`, which never uses `ms`: it does nothing with what it is given. The request says what `sleep`'s default is; make it do that, and check it once without passing `sleep` (a test that always passes its own `sleep` never runs the default)."
+    ]);
+  });
+
+  it("leaves real defaults, functions without parameters, old lines and tests alone", () => {
+    const real = "  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),\n  random = () => 0.5,\n";
+    expect(stubDefaultFindings(request, "src/retry.js", "", real)).toEqual([]);
+    expect(stubDefaultFindings(request, "src/retry.js", "", "  sleep = async function (ms) { await wait(ms); },\n")).toEqual([]);
+    const stub = "  sleep = (ms) => Promise.resolve(),\n";
+    expect(stubDefaultFindings(request, "src/retry.js", stub, stub)).toEqual([]);
+    expect(stubDefaultFindings(request, "test/retry.test.js", "", stub)).toEqual([]);
+    expect(stubDefaultFindings("Fix the retry loop.", "src/retry.js", "", stub)).toEqual([]);
+    expect(stubDefaultFindings(request, "src/retry.js", "", "  sleep = function (ms) {},\n")).toHaveLength(1);
   });
 });

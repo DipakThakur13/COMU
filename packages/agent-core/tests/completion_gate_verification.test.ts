@@ -388,6 +388,66 @@ describe("a call that passes more than the function takes", () => {
   });
 });
 
+describe("a program the request names, changed and never run", () => {
+  // The held-out py-config: app/server.py handed load_config its --set values without the --sets,
+  // and the model's tests called load_config directly; the server was never run.
+  const server = 'import sys\nfrom app.config import load_config\n\ndef main(argv):\n    config = load_config(args=[a for a in argv if a != "--set"])\n\nif __name__ == "__main__":\n    main(sys.argv[1:])\n';
+  const prompt = "Add `--set` options to load_config. Also make `app/server.py` pass its `--set` options through.";
+  const setup = () => {
+    const { registry } = workspace({ initial: "" });
+    const commands: string[] = [];
+    registry.register({ name: "execute_command", description: "run", capabilities: ["execute"], inputSchema: {}, execute: async (args: any) => (commands.push(args.command), { exitCode: 0, stdout: "ok", stderr: "" }) });
+    return { registry, commands };
+  };
+  const exec = (id: string, command: string): ModelResponse => ({ text: "", toolCalls: [{ id, name: "execute_command", arguments: { command } }] });
+  const reviewOf = async (script: ModelResponse[]) => {
+    const { registry } = setup();
+    const requests: any[] = [];
+    const model = new ScriptedModel(script);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    await run(model, registry, prompt);
+    return requests.map(r => r.messages.at(-1).content as string).find(c => c.startsWith("Before this is handed over")) ?? "";
+  };
+
+  it("is named in the review when only the tests ran", async () => {
+    const review = await reviewOf([write("w1", "app/server.py", server), exec("c1", "python3 -m unittest discover"), { text: "Done." }, { text: "Checked." }]);
+    expect(review).toContain("`app/server.py` is a program (it has a `__main__` block) that the request names, and no command has run it since you last changed it.");
+  });
+
+  it("is not named once the program has run as it is now", async () => {
+    const review = await reviewOf([write("w1", "app/server.py", server), exec("c1", "python3 -m app.server --set server.port=7001"), { text: "Done." }, { text: "Checked." }]);
+    expect(review).toContain("Before this is handed over");
+    expect(review).not.toContain("is a program");
+  });
+
+  it("is named again when the program changed after it ran", async () => {
+    const review = await reviewOf([write("w1", "app/server.py", server), exec("c1", "python3 -m app.server --set a=1"), write("w2", "app/server.py", server + "# changed\n"), { text: "Done." }, { text: "Checked." }]);
+    expect(review).toContain("`app/server.py` is a program");
+  });
+});
+
+describe("a default the request describes, written as a stub", () => {
+  it("is named in the write's result", async () => {
+    // The held-out js-retry: `sleep = (ms) => Promise.resolve()`, so no retry ever waited.
+    const { registry } = workspace({ initial: "" });
+    const requests: any[] = [];
+    const code = "export function withRetry(transport, { retries = 3, sleep = (ms) => Promise.resolve() } = {}) {\n  return transport;\n}\n";
+    const model = new ScriptedModel([write("w1", "src/retry.js", code), { text: "Done." }, { text: "Checked." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    await run(model, registry, "Add `withRetry`. Options: `retries` (default 3), `sleep` (default: a `setTimeout`-based function `ms => Promise`).");
+    const written = requests[1].messages.at(-1).content as string;
+    expect(written).toContain("src/retry.js:1 gives `sleep` the default `(ms) => Promise.resolve()`, which never uses `ms`");
+  });
+});
+
 describe("findings said as the file is written", () => {
   it("names a default-only export in the write's result, at most twice", async () => {
     // Round 8's js-lru: a default export, fifteen minutes on its own failing tests, no review.

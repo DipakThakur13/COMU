@@ -1093,3 +1093,146 @@ export function topLevelAssertionFile(outcome: TestOutcome, output: string): str
 export function topLevelAssertionNote(file: string): string {
   return `\`${file}\` stopped at its first failing assertion: its checks run at the top level of the file, not inside test() calls, so each run shows only the first failure and nothing after it. Put each check in its own \`test("what it checks", () => { ... })\` from node:test, so that one run names every check that fails.`;
 }
+
+/** A file people run as a program: a Python `__main__` block, or a script with a shebang or that reads its arguments. */
+export function isEntryPoint(path: string, content: string): boolean {
+  if (isTestPath(path)) return false;
+  if (/\.py$/.test(path)) return /^if\s+__name__\s*==\s*["']__main__["']\s*:/m.test(content) || /(^|\/)__main__\.py$/.test(path);
+  if (/\.[cm]?[jt]s$/.test(path)) return content.startsWith("#!") || /\bprocess\.argv\b/.test(content);
+  return false;
+}
+
+/** Commands that look at a file without running it. */
+const VIEWERS = new Set(["cat", "head", "tail", "less", "more", "grep", "rg", "sed", "awk", "git", "ls", "wc", "diff", "file", "stat", "echo", "printf", "chmod", "cp", "mv", "rm", "touch", "find", "vi", "vim", "nano", "code"]);
+
+/** How a command could name an entry point: its path, and for Python the module `-m` takes. */
+function entryPointPatterns(path: string): { inRequest: RegExp; inCommand: RegExp; inTest: RegExp } {
+  const p = path.split("\\").join("/").replace(/^\.\//, "");
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const base = p.split("/").pop() ?? p;
+  const names = [esc(p)];
+  // A file below the folder a command ran in is named by a shorter path: `node cli.js` from src/.
+  if (base !== p) names.push(`(?<![\\w./-])${esc(base)}`);
+  if (/\.py$/.test(p)) {
+    const module = p.replace(/\.py$/, "").replace(/\/__main__$/, "").split("/").join(".");
+    names.push(`-m\\s+${esc(module)}(?![\\w.])`);
+    // A test may run it as `[sys.executable, "-m", "app.server"]`, or import it and call its main.
+    const inTest = new RegExp(`${names.slice(0, 2).join("|")}|(?<![\\w.])${esc(module)}(?![\\w.])`);
+    return { inRequest: new RegExp(`${esc(p)}|${esc(module)}(?![\\w.])`), inCommand: new RegExp(names.join("|")), inTest };
+  }
+  const inCommand = new RegExp(`(${names.join("|")})(?![\\w-])`);
+  return { inRequest: new RegExp(`${esc(p)}|(?<![\\w./-])${esc(base)}(?![\\w-])`), inCommand, inTest: inCommand };
+}
+
+/**
+ * For the review: programs the request names that the model changed and never ran afterwards. A
+ * command counts when the file was as it is now while it ran and the command names it, or runs a
+ * test file of the task's that names it (a test that runs the program). In the held-out
+ * `py-config`, `app/server.py` handed `load_config` its `--set` values without the `--set`s, so the
+ * options were ignored; the model's own tests called `load_config` directly and never ran the
+ * server.
+ */
+export function unrunEntryPoints(
+  request: string,
+  changed: ReadonlyArray<{ path: string; content: string }>,
+  commands: ReadonlyArray<{ command: string; contents: ReadonlyMap<string, string | undefined> }>
+): string[] {
+  const findings: string[] = [];
+  for (const file of changed) {
+    if (!isEntryPoint(file.path, file.content)) continue;
+    const { inRequest, inCommand, inTest } = entryPointPatterns(file.path);
+    if (!inRequest.test(request)) continue;
+    const ran = commands.some(({ command, contents }) => {
+      if (contents.get(file.path) !== file.content) return false;
+      // Each part of a compound command on its own: `cd x && node cli.js`, but not `cat cli.js`.
+      for (const part of command.split(/&&|\|\||[;|\n]/)) {
+        const words = part.trim().split(/\s+/).filter(w => !/^\w+=/.test(w));
+        if (words.length === 0 || VIEWERS.has(words[0].split("/").pop() ?? "")) continue;
+        if (inCommand.test(part)) return true;
+        // A test run, with a test file of the task's that names the program.
+        if (/\b(test|pytest|unittest|jest|vitest|mocha)\b/.test(part)) {
+          for (const [path, content] of contents) if (content && isTestPath(path) && inTest.test(content)) return true;
+        }
+      }
+      return false;
+    });
+    if (ran) continue;
+    const how = /\.py$/.test(file.path) ? "it has a `__main__` block" : "it is run from the command line";
+    findings.push(
+      `\`${file.path}\` is a program (${how}) that the request names, and no command has run it since you last changed it. Your tests of the code it calls do not show it calling that code the right way. Run it as the request describes, with the options and input the request names, and check that what it prints shows each change working.`
+    );
+  }
+  return findings;
+}
+
+/** Names the request gives a default for: `` `sleep` (default: a setTimeout-based function) ``. */
+export function namesWithDefaults(request: string): string[] {
+  const names = new Set<string>();
+  const text = request.replace(/```[\s\S]*?```/g, " ");
+  for (const m of text.matchAll(/`([A-Za-z_$][\w$]*)`([^`\n]{0,40})/g)) {
+    if (/\bdefaults?\b/i.test(m[2])) names.add(m[1]);
+  }
+  return [...names];
+}
+
+/**
+ * Defaults the request describes, written as functions that ignore what they are given. A model
+ * that tests with fakes for every option writes a placeholder for the real default and never runs
+ * it. In the held-out js-retry, the request said `sleep` defaults to "a setTimeout-based function";
+ * the code had `sleep = (ms) => Promise.resolve()`, so no retry ever waited, and every test passed
+ * because each one passed its own sleep.
+ */
+export function stubDefaultFindings(request: string, path: string, before: string, after: string): string[] {
+  if (!/\.[cm]?[jt]sx?$/.test(path) || isTestPath(path)) return [];
+  const names = namesWithDefaults(request);
+  if (names.length === 0) return [];
+  const old = new Set(before.split("\n").map(l => l.trim()));
+  const findings: string[] = [];
+  for (const name of names) {
+    const esc = name.replace(/\$/g, "\\$");
+    const header = new RegExp(`(?<![\\w$.])${esc}\\s*=\\s*(?:async\\s*)?(?:(?:\\(([^()]*)\\)|([A-Za-z_$][\\w$]*))\\s*=>|function\\s*[\\w$]*\\s*\\(([^()]*)\\)\\s*(?=\\{))\\s*`, "g");
+    for (const m of after.matchAll(header)) {
+      const lineStart = after.lastIndexOf("\n", m.index!) + 1;
+      const lineEnd = after.indexOf("\n", m.index!);
+      const line = after.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
+      if (old.has(line.trim())) continue;
+      const body = functionBody(after, m.index! + m[0].length);
+      if (body === undefined) continue;
+      const declared = (m[1] ?? m[2] ?? m[3] ?? "")
+        .split(",")
+        .map(p => p.replace(/=.*$/, "").replace(/[{}[\]\s.]/g, ""))
+        .filter(p => /^[A-Za-z_$][\w$]*$/.test(p));
+      if (declared.length === 0 || /\barguments\b/.test(body)) continue;
+      if (declared.some(p => new RegExp(`(?<![\\w$])${p.replace(/\$/g, "\\$")}(?![\\w$])`).test(body))) continue;
+      const shown = `${m[0].slice(m[0].indexOf("=") + 1)}${body}`.replace(/\s+/g, " ").trim();
+      const lineNo = after.slice(0, m.index!).split("\n").length;
+      findings.push(
+        `${path}:${lineNo} gives \`${name}\` the default \`${shown.length > 80 ? `${shown.slice(0, 80)}…` : shown}\`, which never uses ${declared.map(p => `\`${p}\``).join(" or ")}: it does nothing with what it is given. The request says what \`${name}\`'s default is; make it do that, and check it once without passing \`${name}\` (a test that always passes its own \`${name}\` never runs the default).`
+      );
+    }
+  }
+  return findings;
+}
+
+/** A function's body from where it starts: a block to its closing brace, or an expression to the first `,` `;` or closer outside brackets. */
+function functionBody(text: string, from: number): string | undefined {
+  let depth = 0;
+  let quote = "";
+  const block = text[from] === "{";
+  for (let i = from; i < text.length && i < from + 4000; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return block ? undefined : text.slice(from, i);
+      depth--;
+      if (block && depth === 0) return text.slice(from, i + 1);
+    } else if (!block && depth === 0 && (c === "," || c === ";" || c === "\n")) return text.slice(from, i);
+  }
+  return block ? undefined : text.slice(from);
+}
