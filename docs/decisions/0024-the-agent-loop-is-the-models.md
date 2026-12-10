@@ -40,6 +40,8 @@ around it rather than in front of it:
   done, the answer to `update_plan` asks for the final report with no tool call, rather than
   "continue with the work". A model told to continue after it had finished sent the same finished
   plan again 35 times in rounds 10 and 11, each one a request to a provider that limits them.
+  The tool asks to be sent in the same answer as the next tool call: in those rounds each of its
+  59 changes to the plan came in an answer of its own.
 - **Tool errors go back to the model as text and never end the task.** A failed call that changed
   a file anyway is recorded as a change and the model is told to read the file again. The
   integrity check compares against the file just before the call.

@@ -72,7 +72,7 @@ const TOOL_GUIDE: Array<{ names: string[]; guide: string }> = [
     guide: "Git: commit, branch or push only when the task asks for it, with the git_* tools; the shell cannot change git state."
   },
   { names: ["web_docs"], guide: "web_docs looks up library or API documentation when the code alone does not answer a question." },
-  { names: ["update_plan"], guide: "update_plan keeps a short to-do list the user can see, for a task with several steps." },
+  { names: ["update_plan"], guide: "update_plan keeps a short to-do list the user can see, for a task with several steps. Send it alongside the next tool call, not on its own." },
   {
     names: ["delegate_subtask"],
     guide:

@@ -34,7 +34,7 @@ export function offeredToolNames(prompt: string, override?: readonly string[]): 
 export const UPDATE_PLAN_TOOL: ToolDefinition = {
   name: "update_plan",
   description:
-    "Keep a short to-do list for a task with several steps, and update it as you go: mark one step in_progress at a time and mark steps completed as you finish them. The user sees it. Skip it for a task you can do in one or two steps.",
+    "Keep a short to-do list for a task with several steps, and update it as you go: mark one step in_progress at a time and mark steps completed as you finish them. Call it in the same answer as the tool call that starts the next step, not in an answer of its own. The user sees it. Skip it for a task you can do in one or two steps.",
   inputSchema: {
     type: "object",
     properties: {
