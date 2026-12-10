@@ -136,6 +136,7 @@ tasks than about coding in general. Two later sets test that:
 | The same 6, COMU's latest run (`fresh3-comu`) | 2 of 6 (51 of 59), 4.8M | (not run again) |
 | 6 blind tasks, written after the fresh set shaped changes (`blind1`) | 0 of 6 (46 of 64 hidden tests), 6.6M | 1 of 6 (40 of 64), 14.5M |
 | The same 6, all runs so far (COMU five, reference two) | 0 of 6 each time (46, 50, 46, 43, 52 of 64) | 1, 0 of 6 (40, 25 of 64) |
+| 6 sealed tasks, written after the blind set shaped changes (`sealed1`) | 1 of 6 (37 of 55 hidden tests), 7.4M | 0 of 6 (29 of 55), 9.0M |
 
 On tasks it was not tuned on, COMU started level with the bar. After the loop fixes from the blind set, it leads on every set by hidden tests, and on the held-out set by five tasks; but the held-out tasks have shaped COMU's checks before, and single runs move by two or three tasks. Leave out the one fresh
 task where a provider bug stopped COMU before it changed anything (since fixed), and the two passed

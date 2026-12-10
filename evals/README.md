@@ -543,7 +543,8 @@ Five of the six tasks missed one or two hidden tests each:
 
 | Run | Agent | What it measured | Passed | Tokens |
 | --- | --- | --- | --- | --- |
-| `sealed1-comu` | COMU | COMU after `blind5`, on six tasks nothing was built from | 1 / 6 | 7.4M |
+| `sealed1-comu` | COMU | COMU after `blind5`, on six tasks nothing was built from | 1 / 6, 37 of 55 hidden tests | 7.4M |
+| `sealed1-reference` | reference | The bar, straight after | 0 / 6, 29 of 55 hidden tests | 9.0M |
 
 `sealed1-comu` passed `js-limiter`. The others:
 
@@ -554,4 +555,16 @@ Five of the six tasks missed one or two hidden tests each:
 - `ts-diffstat`, 3 of 10: binaries, no-newline markers and CRLF missed. It spent 600 of its 743 model
   seconds on four answers of 13,000 to 16,400 tokens of reasoning, each followed by a command of a
   line or two.
+
+The reference passed none, and 29 hidden tests to COMU's 37, counting each hidden test once,
+whatever its subtests.
+
+- `py-ini` and `ts-diffstat` stopped within five calls on an empty answer, which it never asks again.
+  Its `ts-diffstat` left no module the hidden tests could load.
+- `js-glob` and `js-limiter` ran to its 100-call limit.
+- Its `js-limiter` passed 5 of 8 hidden tests, where COMU passed the task.
+
+After `sealed1`, this model's answers are capped at 8,192 output tokens, as the reference's are. Of
+the 32 answers that went past 8,192 in seven earlier runs, 13 had reasoned to the old limit of
+16,384 with nothing to show. `sealed2-comu` is the first run with the cap.
 
