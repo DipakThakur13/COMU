@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings, requestRequirements } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -130,6 +130,41 @@ describe("the review message", () => {
     expect(text).toMatch(/Everything the request did not ask to change: is it still exactly as before/);
     expect(text).toMatch(/names, file paths, function signatures, argument shapes and exports exactly as the request gives them/);
     expect(text).toMatch(/reply with your final report .* and no tool calls/);
+  });
+
+  it("lists the request a sentence at a time and asks for the test that checks each", () => {
+    const request = [
+      "Invoices are wrong by a cent, e.g. on large amounts. One came out as:",
+      "",
+      "```",
+      "Total: 2284.35",
+      "```",
+      "",
+      "Their rules:",
+      "",
+      "- Tax is the subtotal times the rate, rounded once. It is not worked out line by line.",
+      "- Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`.",
+      "  A credit prints with a minus sign.",
+      "",
+      "Add tests in `test/`."
+    ].join("\n");
+    expect(requestRequirements(request)).toEqual([
+      "Invoices are wrong by a cent, e.g. on large amounts.",
+      "One came out as: [the example shown in the request]",
+      "Tax is the subtotal times the rate, rounded once.",
+      "It is not worked out line by line.",
+      "Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`.",
+      "A credit prints with a minus sign.",
+      "Add tests in `test/`."
+    ]);
+    const text = reviewMessage(request, []);
+    expect(text).toContain("The request, a sentence at a time:\nR1. Invoices are wrong by a cent, e.g. on large amounts.\nR2. One came out as:");
+    expect(text).toContain("R5. Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`.");
+    expect(text).toMatch(/list each R number with the test that checks it/);
+  });
+
+  it("lists nothing for a request of one sentence", () => {
+    expect(reviewMessage("Add a --dry-run flag to the CLI.", [])).not.toContain("a sentence at a time");
   });
 
   it("leaves out what does not fit and names it", () => {
