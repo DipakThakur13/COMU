@@ -83,14 +83,15 @@ task can flip between runs; compare totals, and use `--repeat` before reading mu
 | `round10-comu` | COMU | The review asks for proof that can fail, not pointing; a parameter no call passes; tests that passed and fail again named | **12 / 13** | 3.8M |
 | `round11-comu` | COMU | A test that has failed after every change and never passed is questioned | 11 / 13 | 3.6M |
 | `round12-comu` | COMU | Output held to the line formats the request gives; one error behind many failures named | 11 / 13 | 3.0M |
+| `round13-comu` | COMU | Its own failing tests questioned when only the code changes; 1,000 seeded random inputs for "same results"; a cut-off answer resumed | **12 / 13** | 4.2M |
 
 ¹ Two tasks hit the 15-minute limit and record no tokens.
 ² Three tasks hit the 15-minute limit with the work done; they passed and record no tokens.
 ³ Two tasks (`js-lru`, `py-cli-spec`) hit the 15-minute limit with the work done; they passed and record no tokens.
 
 The reference loop scored 10, 7, 11 and 9 on the same tasks: provider throttling and the model's
-own variance move a single run by several tasks. Rounds 8 and 10 are the best runs by either agent, 12 of 13.
-Over each agent's three most recent runs COMU passed 34 of 39 (12, 11 and 11) and the reference 27
+own variance move a single run by several tasks. Rounds 8, 10 and 13 are the best runs by either agent, 12 of 13.
+Over each agent's three most recent runs COMU passed 34 of 39 (11, 11 and 12) and the reference 27
 of 39 (7, 11 and 9). Run back to back, COMU won rounds 3 (11 to 7) and 9 (10 to 9) and lost round 6
 (10 to 11); the reference won the baseline, 10 to 6. In round 9 COMU passed the Python tasks the reference
 dropped (`py-perf`, `py-rename`, `py-unicode`) and the reference passed the JavaScript tasks COMU
@@ -124,6 +125,21 @@ are ones written in the task. `js-cli-flag`'s normal run lost its `deleted ` pre
 listed duplicates by their second appearance instead of their first. Both had compared new with
 old too loosely: on a few inputs the model picked, or not at all. The review now asks for both
 versions of a program run the same way, and for a loop over 1,000 seeded random inputs.
+
+Round 13 passed 12. `py-perf` passed: the model ran the seeded comparison, found `find_duplicates`
+differing on the first input it tried, and fixed it. `js-lru` passed again, in 853 seconds: its
+test file called `assert` at the top level, outside any `test()`, so each of 15 runs stopped at the
+first failure and showed nothing after it; COMU now names such a file and asks for each check in a
+`test()` of its own. `js-cli-flag` failed on the same doubled prefix as round 11, `deleted would
+delete a.log`. The model always ran the normal cleanup before the dry run, so the dry run had
+nothing left to list and the format check never saw a line to name; the review now names a format
+the request gives that no command printed, and asks for the program to be run on input it will act
+on. `py-unicode` passed with its fix in at 75 seconds and its plan finished at 96, then ran until
+737: the model wrote its report at 114 with a plan update beside it, took "The plan is unchanged"
+for the tool failing, and sent the finished plan 20 times, looking at its work between, until its
+tools were withdrawn. An answer that is nothing but a finished plan now ends the turn while the
+review is still to come; after it, the second such answer gets one request without tools, for the
+report. Tokens rose to 4.2M, a million of them `js-lru`'s.
 
 Throttling takes much of the time limit. In rounds 10 and 11, waiting out 429 refusals cost about
 220 seconds a task (430 of `py-cli-spec`'s 669 in round 11). Across rounds 10 to 12, the share of

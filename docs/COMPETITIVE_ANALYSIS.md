@@ -99,10 +99,10 @@ shell, read/write/edit tools, and nothing else. Both agents ran on the same smal
 Nemotron 3.5 Lightning 30B-A3B). OpenCode and Codex themselves could not be installed in the
 research environment, so the loop stands in for them.
 
-| | COMU 0.3.1 | COMU, rounds 10–12 | Reference loop, its last three runs |
+| | COMU 0.3.1 | COMU, rounds 11–13 | Reference loop, its last three runs |
 |---|---|---|---|
-| Tasks passed | 6 of 13 | **12**, 11, 11 (34 of 39) | 7, 11, 9 (27 of 39) |
-| Tokens per run | 3.1M | 3.0M–3.8M | 0.7M–1.7M |
+| Tasks passed | 6 of 13 | 11, 11, **12** (34 of 39) | 7, 11, 9 (27 of 39) |
+| Tokens per run | 3.1M | 3.0M–4.2M | 0.7M–1.7M |
 
 What closed the gap was letting the model drive the loop (decision 0024), with COMU's checks around it:
 
@@ -113,8 +113,9 @@ What closed the gap was letting the model drive the loop (decision 0024), with C
   when the request asks for speed;
 - a note when tests that passed start failing again, with the lines changed since, and one when a
   test has failed after every change and never passed (it may be the test that is wrong);
-- a note when most failing tests stop on one error that is not an assertion, and one when output
-  lines do not fit a line format the request gives;
+- a note when most failing tests stop on one error that is not an assertion, one when a test file
+  stops at its first failed check because its checks are not in `test()` calls, and one when output
+  lines do not fit a line format the request gives (or no command printed that format at all);
 - for "same results" requests, the old and new code compared on 1,000 seeded random inputs, or a
   command-line program's two versions run with the same arguments.
 
