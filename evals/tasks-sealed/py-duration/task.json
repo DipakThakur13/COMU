@@ -1,0 +1,8 @@
+{
+  "id": "py-duration",
+  "title": "Durations parsed and formatted, from a parser that knows only 90s and 5m",
+  "kind": "feature",
+  "language": "python",
+  "prompt": "`parse_duration(text)` in `timeparse/duration.py` turns a duration into seconds, and understands only `90s` and `5m`. Make it follow these rules, and add `format_duration(seconds)` to the same module:\n\n- A duration is one or more parts with no spaces between them, each a number followed by a unit: `d` (days), `h`, `m`, `s` or `ms`, as in `1h30m`, `2d4h`, `750ms`, `1m30s`. The units must come from largest to smallest, each at most once: `30m1h` and `1h1h` are errors. A number may have a decimal point (`1.5h` is 5400 seconds).\n- Spaces at the start and the end are ignored. A `-` at the start makes the whole duration negative (`-1h30m` is -5400).\n- ISO 8601 durations are accepted too, in any letter case: `PT1H30M`, `P2DT4H`, `PT0.5S`. They need at least one part, and a `T` needs at least one part after it (`P`, `PT` and `P1DT` are errors).\n- `parse_duration` returns the number of seconds as a float. Anything it cannot read raises `ValueError` with the message `invalid duration: ` followed by the text as given, in quotes the way Python's `repr` writes it (`invalid duration: '5 minutes'`).\n- `format_duration(seconds)` writes the shortest form in the first notation: 5400 is `1h30m`, 0.75 is `750ms`, 90061.5 is `1d1h1m1s500ms`, -90 is `-1m30s`, and 0 is `0s`. It works to the nearest millisecond, a half millisecond rounding away from zero, and leaves out parts that are 0.\n\n`parse_interval` in `timeparse/schedule.py` must keep working. Add tests in `tests/`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "js-glob",
+  "title": "A glob matcher whose * crosses folders and whose dots match anything",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "`matches(pattern, path)` in `src/glob.js` decides which files our build copies, and it gets them wrong. Reports against it:\n\n1. `*` crosses folders: `src/*.js` matches `src/lib/a.js`. `*` should match any run of characters within one path segment (no `/`), and `?` exactly one such character. `**`, as a whole segment, matches any number of whole segments, none included: `src/**/*.js` matches `src/a.js` and `src/a/b/c.js`.\n2. A `.` in the pattern matches any character: `*.js` matches `a_js`. Every character except the special ones is matched as itself (`.`, `+`, `(`, `$`, `^` and the rest).\n3. Character classes and alternatives do nothing. `[abc]` matches one of those characters, `[a-z]` one in the range, and `[!abc]` one character that is none of them (never `/`). `{js,ts}` matches any one of the comma-separated alternatives.\n4. Names starting with `.` are copied by `*` and `**`. A segment of a path that starts with `.` is matched only by a pattern segment that starts with `.` itself: `.*` matches `.env`, but `*` does not, and neither does `**` nor `?env`.\n5. There is no way to match a `*` in a file name. A backslash makes the next character an ordinary one: `\\*` matches `*`.\n\nA pattern matches the whole path, never just a part of it. Paths use `/`. `filterFiles` in `src/filter.js` must keep its rules: a file is kept when it matches one of the `include` patterns (or there are none) and none of the `exclude` patterns. Add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

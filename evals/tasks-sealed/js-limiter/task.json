@@ -1,0 +1,8 @@
+{
+  "id": "js-limiter",
+  "title": "A token bucket that refills in whole steps and never caps",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "`createLimiter({ capacity, refillPerSecond, now })` in `src/limiter.js` is a token bucket for our outbound API calls. Reports against it:\n\n1. Tokens come back only once a whole second has passed, all at once. They should come back continuously: after 250 ms at 4 tokens a second, one token is back. Fractions of a token add up over time.\n2. After a long quiet spell the bucket holds more than `capacity` tokens, so a burst goes through that should not. It never holds more than `capacity`.\n3. `tryTake(n)` with `n` larger than `capacity`, or not a positive whole number, quietly returns `false`. It should throw a `RangeError`, since it can never succeed.\n4. `msUntil(n)`, how long a caller must wait before `tryTake(n)` would succeed, gives negative numbers. It should be 0 when the tokens are there now, and otherwise the time in whole milliseconds, rounded up, until they will be.\n\nThe bucket starts full. `tryTake(n)` takes `n` tokens and returns `true` when there are at least `n`, and otherwise takes nothing and returns `false`. `now` is a function returning milliseconds (default `Date.now`), so tests can control time. `capacity` and `refillPerSecond` must be positive numbers, or the constructor throws a `RangeError`. `available()` returns the tokens there now, fractions included. Keep `src/client.js` working, and add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

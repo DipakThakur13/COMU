@@ -73,6 +73,21 @@ built or tuned from them. Run them with `--set blind`.
 | `js-template` | bugfix | A placeholder renderer gains dotted paths, empty output for missing values, HTML escaping, `{{{ raw }}}`, filters and `\{{` |
 | `py-todo` | bugfix | A to-do command line: ids never reused, multi-word `add`, errors with exit codes, `list` that never writes |
 
+### Sealed tasks
+
+The blind set shaped the fixes made after `blind1-comu`, so it no longer measures unseen work
+either. `tasks-sealed/` holds six more, written after `blind5-comu`; nothing in COMU was changed
+because of them. Run them with `--set sealed`.
+
+| Task | Kind | What it asks |
+| --- | --- | --- |
+| `py-duration` | feature | Durations like `1h30m`, `750ms` and ISO `PT1H30M`, parsed with stated errors, and formatted back |
+| `js-limiter` | bugfix | A token bucket that refills in whole steps, overflows its capacity and returns negative waits |
+| `ts-diffstat` | bugfix | Per-file counts from a unified diff: content lines that look like headers, renames, deletions, binaries, `summary` (TypeScript) |
+| `js-glob` | bugfix | A glob matcher: `*` within a segment, `**`, literal dots, classes and alternatives, dotfiles, escapes |
+| `py-ini` | feature | An INI reader: comments, continuations, errors with line numbers, `${section:key}` references and cycles |
+| `py-ledger` | debugging | A small bank across four modules: exact amounts, the overdraft edge, closed accounts, all-or-nothing transfers |
+
 ## Running it
 
 ```bash

@@ -1,0 +1,8 @@
+{
+  "id": "ts-diffstat",
+  "title": "Per-file counts from a unified diff, with renames, binaries and tricky hunks",
+  "kind": "bugfix",
+  "language": "typescript",
+  "prompt": "`diffstat(text)` in `src/diffstat.ts` counts the lines a `git diff` adds and removes, file by file, for our review bot. Reports against it:\n\n1. A changed line whose text starts with `--` or `++` (a SQL comment, `++i`) is counted as a header, not as a change. Inside a hunk, every line starting with `-` or `+` is a change. A hunk's header, `@@ -a,b +c,d @@`, says how many old and new lines it holds (a missing count means 1, as in `@@ -3 +3 @@`), and the hunk ends once that many have been read.\n2. A deleted file is reported as `/dev/null`; it should be reported under its old path. Every path is given without the `a/` or `b/` prefix.\n3. A renamed file (`rename from x` and `rename to y` lines) comes out under its old name, or not at all when its content did not change. It should come out under its new path, with `oldPath` set to the old one, and 0 and 0 when nothing else changed.\n4. A binary file (`Binary files a/x and b/x differ`) is missing. It should be there with `binary: true` and 0 and 0.\n5. `\\ No newline at end of file` is counted as a removed line. It is not a change.\n\nFiles come out in the order the diff has them, as `{ path, added, removed }`, plus `oldPath` and `binary` only when they apply. Lines may end in `\\n` or `\\r\\n`.\n\nAlso add `summary(stats)`, the last line of `git diff --stat`: `3 files changed, 10 insertions(+), 2 deletions(-)`, in the singular for 1 (`1 file changed, 1 insertion(+)`). Leave out the insertions or deletions part when it is 0. Add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.ts"
+}

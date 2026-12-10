@@ -1,0 +1,8 @@
+{
+  "id": "py-ledger",
+  "title": "A small bank whose money drifts, leaks in transfers and is listed out of order",
+  "kind": "debugging",
+  "language": "python",
+  "prompt": "The `bank` package keeps accounts for our members' club. Reports against it:\n\n1. Withdrawing a whole balance is refused: with no overdraft, taking 50.00 out of 50.00 raises `InsufficientFunds`. An account may go down to minus its `overdraft` exactly; only going past that raises `InsufficientFunds`, and a refused withdrawal changes nothing.\n2. Balances drift: three deposits of `\"0.10\"` give a balance of 0.30000000000000004. Amounts are given as strings (`\"12.50\"`), ints or `Decimal`s with at most two decimal places, and `balance` is a `Decimal` with two places. Anything else, a float included, and an amount of zero or less, raises `ValueError`.\n3. A closed account still takes deposits. A deposit or a withdrawal on a closed account raises `AccountClosed` and changes nothing.\n4. A transfer to a closed account takes the money out of the first account and loses it. A transfer is all or nothing: when either side refuses, neither account's balance or history changes, and the error is raised.\n5. `statement(account)` lists an account's transactions sorted by amount. It should list them in the order they happened, in the same format.\n\nAdd tests in `tests/`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}
