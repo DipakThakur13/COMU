@@ -36295,6 +36295,79 @@ Find where each such line is built and make it exactly what the request says.`;
       const where = testsAreFixed(request) ? "in a new test file of their own (the request says not to change the existing tests)" : "in the project's tests";
       return `You have changed \`${path5}\` ${changes} times since the last test run, checking it with one-off commands. A one-off command shows a case or two, and nothing compares one version with the next, so a change that fixes one case and breaks another goes unseen. Write the request's cases as tests now, ${where}, one test per case with the exact result the request gives, and run them after every change: COMU compares each test run with the ones before and names any test a change broke. Then change the code one piece at a time, keeping what already passes, instead of rewriting the whole file.`;
     }
+    function requestedNames(request) {
+      const names = /* @__PURE__ */ new Set();
+      const text = request.replace(/```[\s\S]*?```/g, " ");
+      for (const m of text.matchAll(/`([^`\n]+)`/g)) {
+        const name = m[1].trim().match(/^(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)(?:\(.*\))?$/)?.[1];
+        if (name && name.length > 2) names.add(name);
+      }
+      return [...names];
+    }
+    function pythonDefinition(text, name) {
+      const m = new RegExp(`^([ \\t]*)(?:async\\s+)?def\\s+${name}\\s*\\(`, "m").exec(text);
+      if (!m) return void 0;
+      const indent = m[1].length;
+      const lines = text.slice(m.index).split("\n");
+      const kept = [lines[0]];
+      for (const line of lines.slice(1)) {
+        const trimmed = line.trimStart();
+        if (trimmed && line.length - trimmed.length <= indent && !/^[)\]#]/.test(trimmed)) break;
+        kept.push(line);
+      }
+      return kept.join("\n").trimEnd();
+    }
+    function scriptDefinition(text, name) {
+      const esc = name.replace(/\$/g, "\\$");
+      const heads = [
+        new RegExp(`function\\s*\\*?\\s*${esc}\\s*\\(`),
+        new RegExp(`(?<![\\w$.])${esc}\\s*[=:]\\s*(?:async\\s*)?function\\s*\\*?\\s*[\\w$]*\\s*\\(`),
+        new RegExp(`(?<![\\w$.])${esc}\\s*[=:]\\s*(?:async\\s*)?\\(`),
+        new RegExp(`(?<![\\w$.])${esc}\\s*[=:]\\s*(?:async\\s*)?[A-Za-z_$][\\w$]*\\s*=>`),
+        new RegExp(`^[ \\t]*(?:(?:public|private|protected|static|async|override)\\s+)*${esc}\\s*(?:<[^>()]*>)?\\(`, "m")
+      ];
+      for (const head of heads) {
+        const m = head.exec(text);
+        if (!m) continue;
+        let i = m.index + m[0].length;
+        let arrow = m[0].endsWith("=>");
+        if (!arrow) {
+          const params = functionBody(text, i);
+          if (params === void 0) continue;
+          i += params.length + 1;
+          const rest = text.slice(i).match(/^\s*(?::\s*[^={;]+)?\s*(=>)?\s*/);
+          arrow = rest[1] !== void 0;
+          i += rest[0].length;
+        } else {
+          i += text.slice(i).match(/^\s*/)[0].length;
+        }
+        if (text[i] !== "{" && !arrow) continue;
+        const body = functionBody(text, i);
+        if (body === void 0) continue;
+        return text.slice(m.index, i) + body;
+      }
+      return void 0;
+    }
+    function definitionOf(path5, text, name) {
+      if (/\.py$/.test(path5)) return pythonDefinition(text, name);
+      if (/\.[cm]?[jt]sx?$/.test(path5)) return scriptDefinition(text, name);
+      return void 0;
+    }
+    function changedRequestedFunctions(request, path5, before, after) {
+      if (isTestPath(path5)) return [];
+      const changed = [];
+      for (const name of requestedNames(request)) {
+        const now = definitionOf(path5, after, name);
+        if (now === void 0) continue;
+        const was = definitionOf(path5, before, name);
+        if (was !== now) changed.push({ name, added: was === void 0 });
+      }
+      return changed;
+    }
+    function untestedFunctionFinding(path5, name, added, request) {
+      const where = testsAreFixed(request) ? "in a new test file of its own (the request says not to change the existing tests)" : "with the project's tests";
+      return `The request names \`${name}\`, and your change ${added ? "added it to" : "rewrote it in"} \`${path5}\`, but no test calls it: the project's tests do not, and you added none. A print shows what it returns, not whether that is right. Add a test ${where} that calls \`${name}\` on the request's own examples and the edge cases the request names, with each expected value taken from the request's words, not from what the code returns now. Run it; if it fails, fix the code, not the expected value.`;
+    }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
     function compareDiagnostics(before, after) {
@@ -36930,6 +37003,7 @@ ${memoryContext}` : ctx.userPrompt;
                   ...unpassed,
                   ...extraArguments,
                   ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
+                  ...await this.untestedFunctions(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx),
                   ...[unseenFormatsFinding(formats.map((f) => f.text).filter((text) => !formatsPrinted.has(text)))].filter((f) => f !== void 0)
                 ])
               });
@@ -37510,6 +37584,44 @@ ${stallNote(idleCalls)}`;
             }
           } catch {
           }
+        }
+        return findings;
+      }
+      /**
+       * Functions the request names that the change added or rewrote, in a project that has tests,
+       * when no test file mentions them (decision 0025). The test files are found and read as they
+       * are now, the model's own included.
+       */
+      async untestedFunctions(request, files, changeSet, workspaceRoot, toolCtx) {
+        const changed = [];
+        for (const change of changeSet.changes.values()) {
+          if (typeof change.newContent !== "string") continue;
+          const path5 = (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(workspaceRoot, change.path).split("\\").join("/") : change.path;
+          for (const fn of changedRequestedFunctions(request, path5, change.originalContent ?? "", change.newContent)) changed.push({ path: path5, ...fn });
+        }
+        if (changed.length === 0) return [];
+        let tests;
+        try {
+          const found = await this.executor.execute("find_files", { pattern: "**/*.{py,js,mjs,cjs,ts,mts,cts,jsx,tsx}" }, toolCtx);
+          tests = (Array.isArray(found?.files) ? found.files : []).map(String).filter(isTestPath);
+        } catch {
+          return [];
+        }
+        if (tests.length === 0) return [];
+        const texts = files.filter((f) => isTestPath(f.path)).map((f) => f.content);
+        for (const path5 of tests.slice(0, 40)) {
+          try {
+            const read = await this.executor.execute("read_file", { path: path5 }, toolCtx);
+            if (typeof read?.content === "string") texts.push(read.content);
+          } catch {
+          }
+        }
+        const findings = [];
+        for (const fn of changed) {
+          const word = new RegExp(`(?<![\\w$])${fn.name.replace(/\$/g, "\\$")}(?![\\w$])`);
+          if (texts.some((text) => word.test(text))) continue;
+          findings.push(untestedFunctionFinding(fn.path, fn.name, fn.added, request));
+          if (findings.length === 3) break;
         }
         return findings;
       }

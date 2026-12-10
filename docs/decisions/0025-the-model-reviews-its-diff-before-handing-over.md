@@ -96,6 +96,16 @@ files without running anything (`interfaceFindings`):
   its own `sleep`. Run over the 579 changed files of every recorded run, the check named that line
   and nothing else.
 
+- a function the request names in backticks that the change added or rewrote, in a project that has
+  tests, when no test file mentions it, the model's own included (`untestedFunctionFinding`). The
+  finding asks for a test on the request's own examples, with expected values taken from the
+  request's words. A model that checks with prints reads what the code returns and takes it for
+  right. In the same run, `py-dates`' `next_billing_date` gained "if the date is today, take the
+  next one", against its own docstring; the model printed the dates, and the project's two tests
+  never called the function. Over the 162 recorded runs whose diffs still apply, the check named that
+  function and `js-large-file`'s new `invoiceTotal`, which no test calls, and nothing else. A
+  project with no tests is left out: the request says whether it wants some.
+
 The findings about a file's own content (the export, the options object, the list lookup, the extra
 arguments, the stub default) are also said in the result of the write that produced it, each at most twice, since the
 review only comes when the model stops. In round 8, `js-lru` wrote a default-only export and spent its fifteen minutes

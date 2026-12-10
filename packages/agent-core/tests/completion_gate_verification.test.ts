@@ -770,3 +770,53 @@ describe("a model that cannot stop inspecting its finished work", () => {
     expect(result.status).toBe("completed");
   }, 20_000);
 });
+
+describe("a function the request names, changed and called by no test", () => {
+  // The held-out py-dates: next_billing_date gained "if the date is today, take the next one",
+  // checked with prints; the project's two tests never called it, and the model added none.
+  const prompt = "`next_billing_date` must give the same dates as the schedule. Fix it.";
+  const before = "def next_billing_date(start, today):\n    return start\n";
+  const after = "def next_billing_date(start, today):\n    if start == today:\n        return today\n    return start\n";
+  const reviewOf = async (tests: Record<string, string>, extra: ModelResponse[] = []) => {
+    const files = new Map<string, string>([["billing/schedule.py", before], ...Object.entries(tests)]);
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => (files.set(args.path, args.content), { status: "ok" })
+    });
+    registry.register({ name: "read_file", description: "read", capabilities: ["read"], inputSchema: {}, execute: async (args: any) => ({ content: files.get(args.path) ?? "", hash: "h" }) });
+    registry.register({ name: "find_files", description: "find", capabilities: ["read"], inputSchema: {}, execute: async () => ({ files: [...files.keys()], truncated: false }) });
+    const requests: any[] = [];
+    const model = new ScriptedModel([write("w1", "billing/schedule.py", after), ...extra, { text: "Done." }, { text: "Checked." }]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+    await run(model, registry, prompt);
+    return requests.map(r => r.messages.at(-1).content as string).find(c => c.startsWith("Before this is handed over")) ?? "";
+  };
+
+  it("is named in the review when the project's tests never call it", async () => {
+    const review = await reviewOf({ "tests/test_schedule.py": "from billing.schedule import billing_dates\n" });
+    expect(review).toContain("The request names `next_billing_date`, and your change rewrote it in `billing/schedule.py`, but no test calls it");
+  });
+
+  it("is not named when a test calls it, one the model wrote included", async () => {
+    const tested = await reviewOf({ "tests/test_schedule.py": "from billing.schedule import next_billing_date\n" });
+    expect(tested).toContain("Before this is handed over");
+    expect(tested).not.toContain("no test calls it");
+    const own = await reviewOf({ "tests/test_schedule.py": "x = 1\n" }, [write("w2", "tests/test_next.py", "from billing.schedule import next_billing_date\n")]);
+    expect(own).toContain("Before this is handed over");
+    expect(own).not.toContain("no test calls it");
+  });
+
+  it("is not named in a project with no tests", async () => {
+    const review = await reviewOf({});
+    expect(review).toContain("Before this is handed over");
+    expect(review).not.toContain("no test calls it");
+  });
+});

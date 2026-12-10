@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -736,5 +736,49 @@ describe("changes checked only with one-off commands", () => {
     expect(testsAreFixed("Fix it and add tests for each case.")).toBe(false);
     expect(untestedChangesNote("csvlite/parser.py", 5, "Add tests.")).toMatch(/^You have changed `csvlite\/parser\.py` 5 times since the last test run, checking it with one-off commands\..* in the project's tests, one test per case/);
     expect(untestedChangesNote("a.py", 5, "Do not change the tests.")).toContain("in a new test file of their own (the request says not to change the existing tests)");
+  });
+});
+
+describe("functions the request names, changed and never tested", () => {
+  it("takes function names from the request's backticks, not paths, flags or code blocks", () => {
+    const request = "Fix `next_billing_date` and `withRetry(transport, options)`; call `cache.get`. See `src/retry.js`, `--set`, `retry-after`.\n```\nfrom x import hidden_name\n```";
+    expect(requestedNames(request)).toEqual(["next_billing_date", "withRetry", "get"]);
+  });
+
+  it("finds a Python function's definition down to its last indented line", () => {
+    const text = "def a(x):\n    return x\n\n\ndef next_billing_date(start, today):\n    d = start\n\n    while d < today:\n        d = step(d)\n    return d\n\n\ndef b():\n    pass\n";
+    expect(definitionOf("billing/schedule.py", text, "next_billing_date")).toBe("def next_billing_date(start, today):\n    d = start\n\n    while d < today:\n        d = step(d)\n    return d");
+  });
+
+  it.each([
+    ["function declaration", "export function invoiceTotal(lines) {\n  return lines.reduce((s, l) => s + l.total, 0);\n}\nconst other = 1;\n", "function invoiceTotal(lines) {\n  return lines.reduce((s, l) => s + l.total, 0);\n}"],
+    ["arrow with a block", "const invoiceTotal = (lines) => {\n  return 0;\n};\n", "invoiceTotal = (lines) => {\n  return 0;\n}"],
+    ["arrow with an expression", "export const invoiceTotal = lines => lines.length;\n", "invoiceTotal = lines => lines.length"],
+    ["method with a return type", "class S {\n  async invoiceTotal(lines: Line[]): Promise<number> {\n    return 0;\n  }\n}\n", "  async invoiceTotal(lines: Line[]): Promise<number> {\n    return 0;\n  }"]
+  ])("finds a script function's definition: %s", (_shape, text, expected) => {
+    expect(definitionOf("src/legacy.ts", text, "invoiceTotal")).toBe(expected);
+  });
+
+  it("does not take a call for a method", () => {
+    expect(definitionOf("src/a.js", "function main() {\n  invoiceTotal(lines);\n}\n", "invoiceTotal")).toBeUndefined();
+  });
+
+  it("names a function the change rewrote or added, and not one it left alone", () => {
+    const request = "`next_billing_date` must give the same dates as `billing_dates`. Also add `days_left`.";
+    const before = "def billing_dates(s, n):\n    return []\n\ndef next_billing_date(start, today):\n    return start\n";
+    const after = "def billing_dates(s, n):\n    return []\n\ndef next_billing_date(start, today):\n    if start == today:\n        return today\n    return start\n\ndef days_left(d):\n    return 0\n";
+    expect(changedRequestedFunctions(request, "billing/schedule.py", before, after)).toEqual([
+      { name: "next_billing_date", added: false },
+      { name: "days_left", added: true }
+    ]);
+    expect(changedRequestedFunctions(request, "tests/test_schedule.py", before, after)).toEqual([]);
+  });
+
+  it("asks for a test of it with the request's examples, in a new file when the tests are fixed", () => {
+    const finding = untestedFunctionFinding("billing/schedule.py", "next_billing_date", false, "Fix it.");
+    expect(finding).toContain("The request names `next_billing_date`, and your change rewrote it in `billing/schedule.py`, but no test calls it");
+    expect(finding).toContain("with the project's tests");
+    expect(untestedFunctionFinding("src/legacy.js", "invoiceTotal", true, "Do not change the tests.")).toContain("added it to `src/legacy.js`");
+    expect(untestedFunctionFinding("src/legacy.js", "invoiceTotal", true, "Do not change the tests.")).toContain("in a new test file of its own");
   });
 });

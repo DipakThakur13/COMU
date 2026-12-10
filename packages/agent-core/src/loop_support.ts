@@ -1259,3 +1259,95 @@ export function untestedChangesNote(path: string, changes: number, request: stri
     : "in the project's tests";
   return `You have changed \`${path}\` ${changes} times since the last test run, checking it with one-off commands. A one-off command shows a case or two, and nothing compares one version with the next, so a change that fixes one case and breaks another goes unseen. Write the request's cases as tests now, ${where}, one test per case with the exact result the request gives, and run them after every change: COMU compares each test run with the ones before and names any test a change broke. Then change the code one piece at a time, keeping what already passes, instead of rewriting the whole file.`;
 }
+
+/** Functions the request names in backticks: `next_billing_date`, `withRetry(transport, options)`, `cache.get`. */
+export function requestedNames(request: string): string[] {
+  const names = new Set<string>();
+  const text = request.replace(/```[\s\S]*?```/g, " ");
+  for (const m of text.matchAll(/`([^`\n]+)`/g)) {
+    const name = m[1].trim().match(/^(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)(?:\(.*\))?$/)?.[1];
+    if (name && name.length > 2) names.add(name);
+  }
+  return [...names];
+}
+
+/** A Python function's definition, from `def` to the last line indented under it. */
+function pythonDefinition(text: string, name: string): string | undefined {
+  const m = new RegExp(`^([ \\t]*)(?:async\\s+)?def\\s+${name}\\s*\\(`, "m").exec(text);
+  if (!m) return undefined;
+  const indent = m[1].length;
+  const lines = text.slice(m.index).split("\n");
+  const kept = [lines[0]];
+  for (const line of lines.slice(1)) {
+    const trimmed = line.trimStart();
+    if (trimmed && line.length - trimmed.length <= indent && !/^[)\]#]/.test(trimmed)) break;
+    kept.push(line);
+  }
+  return kept.join("\n").trimEnd();
+}
+
+/** A JavaScript or TypeScript function's definition: `function name(…) {…}`, `name = (…) => …`, or a method `name(…) {…}`. */
+function scriptDefinition(text: string, name: string): string | undefined {
+  const esc = name.replace(/\$/g, "\\$");
+  const heads = [
+    new RegExp(`function\\s*\\*?\\s*${esc}\\s*\\(`),
+    new RegExp(`(?<![\\w$.])${esc}\\s*[=:]\\s*(?:async\\s*)?function\\s*\\*?\\s*[\\w$]*\\s*\\(`),
+    new RegExp(`(?<![\\w$.])${esc}\\s*[=:]\\s*(?:async\\s*)?\\(`),
+    new RegExp(`(?<![\\w$.])${esc}\\s*[=:]\\s*(?:async\\s*)?[A-Za-z_$][\\w$]*\\s*=>`),
+    new RegExp(`^[ \\t]*(?:(?:public|private|protected|static|async|override)\\s+)*${esc}\\s*(?:<[^>()]*>)?\\(`, "m")
+  ];
+  for (const head of heads) {
+    const m = head.exec(text);
+    if (!m) continue;
+    let i = m.index + m[0].length;
+    let arrow = m[0].endsWith("=>");
+    if (!arrow) {
+      const params = functionBody(text, i);
+      if (params === undefined) continue;
+      i += params.length + 1;
+      const rest = text.slice(i).match(/^\s*(?::\s*[^={;]+)?\s*(=>)?\s*/)!;
+      arrow = rest[1] !== undefined;
+      i += rest[0].length;
+    } else {
+      i += text.slice(i).match(/^\s*/)![0].length;
+    }
+    if (text[i] !== "{" && !arrow) continue;
+    const body = functionBody(text, i);
+    if (body === undefined) continue;
+    return text.slice(m.index, i) + body;
+  }
+  return undefined;
+}
+
+/** The definition of `name` in a code file, or undefined when the file does not define it. */
+export function definitionOf(path: string, text: string, name: string): string | undefined {
+  if (/\.py$/.test(path)) return pythonDefinition(text, name);
+  if (/\.[cm]?[jt]sx?$/.test(path)) return scriptDefinition(text, name);
+  return undefined;
+}
+
+/** Functions the request names that a change to a code file (not a test) added or rewrote, and whether each is new. */
+export function changedRequestedFunctions(request: string, path: string, before: string, after: string): Array<{ name: string; added: boolean }> {
+  if (isTestPath(path)) return [];
+  const changed: Array<{ name: string; added: boolean }> = [];
+  for (const name of requestedNames(request)) {
+    const now = definitionOf(path, after, name);
+    if (now === undefined) continue;
+    const was = definitionOf(path, before, name);
+    if (was !== now) changed.push({ name, added: was === undefined });
+  }
+  return changed;
+}
+
+/**
+ * Said in the review of a function the request names, which the change added or rewrote, when the
+ * project has tests and none of them calls it. A model that checks with prints reads what the code
+ * returns and takes it for right. In the held-out py-dates, the request said `next_billing_date`
+ * must give the same dates as the schedule; the model added "if the date is today, take the next
+ * one", printed the result, and handed it over. The project's two tests never called the function,
+ * and the model added none.
+ */
+export function untestedFunctionFinding(path: string, name: string, added: boolean, request: string): string {
+  const where = testsAreFixed(request) ? "in a new test file of its own (the request says not to change the existing tests)" : "with the project's tests";
+  return `The request names \`${name}\`, and your change ${added ? "added it to" : "rewrote it in"} \`${path}\`, but no test calls it: the project's tests do not, and you added none. A print shows what it returns, not whether that is right. Add a test ${where} that calls \`${name}\` on the request's own examples and the edge cases the request names, with each expected value taken from the request's words, not from what the code returns now. Run it; if it fails, fix the code, not the expected value.`;
+}
