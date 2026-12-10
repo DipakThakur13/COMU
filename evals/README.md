@@ -392,6 +392,7 @@ minutes a task. After a second replay, the tester is off by default (decision 00
 | `blind1-comu` | COMU | COMU as fresh2 left it (the entry-point check added), on six tasks nothing was tuned on | 0 / 6 | 46 / 64 | 6.6M |
 | `blind1-reference` | reference | The bar, straight after | 1 / 6 | 40 / 64 | 14.5M |
 | `blind2-comu` | COMU | The loop fixes and the review's sentence list, built from `blind1-comu` | 0 / 6 | 50 / 64 | 3.9M |
+| `blind3-comu` | COMU | Review list items kept whole, two-sided hints, the retry budget | 0 / 6 | 46 / 64 | 4.9M |
 
 The reference passed one task, `js-template`, and 40 hidden tests on 14.5M tokens. COMU passed none,
 and 46 hidden tests on 6.6M. The reference's `js-merge` ended at its third step on an empty answer:
@@ -443,4 +444,22 @@ they were built from.
   whole and says a reported problem is to be checked gone, not built.
 - `ts-router` (9 of 10) ran out of time. 820 of its 900 seconds were spent waiting for the model,
   155 of them on one answer that reasoned to the 16,384-token cap.
+
+`blind3-comu` scored 46, four under `blind2-comu`. Three tasks ran out of time, with no fault in the
+loop to show for it:
+
+- Output came at 81 to 92 tokens a second, and the model reasoned at length on every call. In
+  `ts-router` 868 of the 900 seconds were spent receiving 74,000 output tokens over 32 calls; one of
+  those answers reasoned to the 16,384-token limit.
+- `py-cron` also lost six minutes to three one-off checks of its own code that ran to the 120-second
+  command limit. Each was answered "run it again with a larger timeout"; the message now says such a
+  check is most likely stuck.
+- `py-todo` (9 of 11) again wrote `list` to create the missing file, commented "Create the file when
+  it doesn't exist", from the report's "`list` … creates it when there is none". The review's note
+  comes too late for that reading, so the working instructions now say it before any code is
+  written.
+
+Across the three blind runs, COMU's hidden-test count stayed between 46 and 50 of 64, against the
+reference's one run at 40. One run per build cannot separate a change worth one or two tasks from
+the noise.
 
