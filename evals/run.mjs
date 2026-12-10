@@ -15,16 +15,18 @@ import { AGENTS } from "./agents.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
-const TASKS_DIR = join(HERE, "tasks");
+/** Task sets: `core` is the 13 tasks COMU has been tuned against; `holdout` is kept out of that tuning. */
+const SETS = { core: join(HERE, "tasks"), holdout: join(HERE, "tasks-holdout") };
 
 function parseArgs(argv) {
-  const out = { agent: "comu", model: process.env.EVAL_MODEL, tasks: undefined, timeout: 900, concurrency: 3, label: undefined, selfCheck: false, repeat: 1, providerRetries: 2, coolDown: 90 };
+  const out = { agent: "comu", model: process.env.EVAL_MODEL, set: "core", tasks: undefined, timeout: 900, concurrency: 3, label: undefined, selfCheck: false, repeat: 1, providerRetries: 2, coolDown: 90 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
     if (a === "--agent") out.agent = next();
     else if (a === "--model" || a === "-m") out.model = next();
     else if (a === "--tasks") out.tasks = next().split(",").filter(Boolean);
+    else if (a === "--set") out.set = next();
     else if (a === "--timeout") out.timeout = Number(next());
     else if (a === "--concurrency" || a === "-j") out.concurrency = Number(next());
     else if (a === "--label") out.label = next();
@@ -37,9 +39,16 @@ function parseArgs(argv) {
   return out;
 }
 
-export function loadTasks(only) {
-  const ids = readdirSync(TASKS_DIR).filter(id => existsSync(join(TASKS_DIR, id, "task.json"))).sort();
-  const tasks = ids.map(id => JSON.parse(readFileSync(join(TASKS_DIR, id, "task.json"), "utf8")));
+export function loadTasks(only, set = "core") {
+  if (set !== "all" && !SETS[set]) throw new Error(`no such task set ${set}; one of ${[...Object.keys(SETS), "all"].join(", ")}`);
+  const dirs = set === "all" ? Object.values(SETS) : [SETS[set]];
+  const tasks = [];
+  for (const dir of dirs) {
+    for (const id of readdirSync(dir).filter(id => existsSync(join(dir, id, "task.json"))).sort()) {
+      tasks.push({ ...JSON.parse(readFileSync(join(dir, id, "task.json"), "utf8")), dir: join(dir, id) });
+    }
+  }
+  const ids = tasks.map(t => t.id);
   if (!only) return tasks;
   const missing = only.filter(id => !ids.includes(id));
   if (missing.length) throw new Error(`no such task: ${missing.join(", ")}`);
@@ -50,7 +59,7 @@ export function loadTasks(only) {
 export function prepareWorkspace(task, root) {
   const ws = join(root, task.id);
   rmSync(ws, { recursive: true, force: true });
-  cpSync(join(TASKS_DIR, task.id, "repo"), ws, { recursive: true });
+  cpSync(join(task.dir, "repo"), ws, { recursive: true });
   const git = args => spawnSync("git", args, { cwd: ws, encoding: "utf8" });
   git(["init", "-q", "-b", "main"]);
   git(["-c", "user.email=eval@comu.local", "-c", "user.name=eval", "add", "-A"]);
@@ -62,7 +71,7 @@ export function prepareWorkspace(task, root) {
 export function grade(task, ws) {
   const hidden = join(ws, "eval_hidden");
   rmSync(hidden, { recursive: true, force: true });
-  cpSync(join(TASKS_DIR, task.id, "hidden"), hidden, { recursive: true });
+  cpSync(join(task.dir, "hidden"), hidden, { recursive: true });
   const r = spawnSync("bash", ["-c", task.check], { cwd: ws, encoding: "utf8", timeout: 180_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
   return { pass: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-4000) };
 }
@@ -74,7 +83,7 @@ function selfCheck(tasks) {
     const ws = prepareWorkspace(task, root);
     const before = grade(task, ws);
     rmSync(join(ws, "eval_hidden"), { recursive: true, force: true });
-    cpSync(join(TASKS_DIR, task.id, "solution"), ws, { recursive: true });
+    cpSync(join(task.dir, "solution"), ws, { recursive: true });
     const after = grade(task, ws);
     const good = !before.pass && after.pass;
     ok &&= good;
@@ -127,7 +136,7 @@ async function pool(items, limit, fn) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const tasks = loadTasks(opts.tasks);
+  const tasks = loadTasks(opts.tasks, opts.set);
   if (opts.selfCheck) return selfCheck(tasks);
 
   const agent = AGENTS[opts.agent];
@@ -160,8 +169,8 @@ async function main() {
       timeoutMs: opts.timeout * 1000,
       logFile: join(outDir, "logs", `${name}.log`)
     });
-    const diff = spawnSync("git", ["diff", "--stat", "HEAD"], { cwd: ws, encoding: "utf8" }).stdout;
     spawnSync("git", ["add", "-A"], { cwd: ws });
+    const diff = spawnSync("git", ["diff", "--cached", "--stat", "HEAD"], { cwd: ws, encoding: "utf8" }).stdout;
     const fullDiff = spawnSync("git", ["diff", "--cached", "HEAD"], { cwd: ws, encoding: "utf8" }).stdout;
     writeFileSync(join(outDir, "logs", `${name}.diff`), fullDiff);
     const g = grade(task, ws);
@@ -198,10 +207,10 @@ async function main() {
   });
 
   const passed = results.filter(r => r.pass).length;
-  const summary = { agent: opts.agent, model: opts.model, label, date: new Date().toISOString(), passed, total: results.length, results };
+  const summary = { agent: opts.agent, model: opts.model, set: opts.set, label, date: new Date().toISOString(), passed, total: results.length, results };
   writeFileSync(join(outDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
   const md = [
-    `# ${opts.agent} on ${opts.model}`,
+    `# ${opts.agent} on ${opts.model}${opts.set === "core" ? "" : ` (${opts.set} tasks)`}`,
     "",
     `${passed} of ${results.length} tasks passed (${Math.round((100 * passed) / results.length)}%). ${summary.date.slice(0, 10)}.`,
     "",

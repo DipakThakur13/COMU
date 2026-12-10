@@ -1,0 +1,8 @@
+{
+  "id": "js-orders",
+  "title": "A wrong order total, from the receipt back to the cause",
+  "kind": "debugging",
+  "language": "javascript",
+  "prompt": "A customer ordered three mugs ($12.00 each) with the coupon MUG10 (10% off mugs), shipped to New York (8% sales tax, $5.99 shipping). `node src/cli.js examples/three-mugs.json` prints:\n\n```\n3 x Mug  $36.00\nSubtotal: $36.00\nDiscount: -$1.20\nTax: $2.88\nShipping: $5.99\nTotal: $43.67\n```\n\nThe discount should be $3.60, and tax is due on what the customer pays for the goods after discounts, not before ($2.59 here). Shipping is not taxed and is still free from $50 of goods before discounts. The total should be $40.98. Find the causes and fix them so every order is right, not only this one. Add tests that would have caught them.",
+  "check": "node --test eval_hidden/*.test.js"
+}

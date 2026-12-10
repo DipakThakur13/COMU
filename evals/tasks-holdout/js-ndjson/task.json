@@ -1,0 +1,8 @@
+{
+  "id": "js-ndjson",
+  "title": "A streaming NDJSON parser that survives real chunking",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "`NdjsonParser` in `src/ndjson.js` reads newline-delimited JSON from a socket, but the socket cuts its chunks anywhere: in the middle of a line, and in the middle of a multi-byte UTF-8 character. Records come out broken, or the parser throws. Make it work on any chunking:\n\n- Each complete line's record is passed to `onRecord`, in order, as soon as its `\\n` arrives. A `\\r` just before the `\\n` is not part of the line.\n- An unfinished line is kept until the rest of it arrives. `end()` parses a last line that has no `\\n`.\n- Characters split across chunks are decoded correctly.\n- Blank lines (empty or only whitespace) are skipped.\n- A line that is not valid JSON is passed to `onError` (the constructor's second argument) as an `Error` whose message includes `line N`, where N counts every line from 1, blank ones included. Parsing then goes on with the next line. Without an `onError`, `write` or `end` throws that error instead.\n\nKeep the constructor `new NdjsonParser(onRecord, onError)` and `src/feed.js` working. Add tests to `test/ndjson.test.js`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

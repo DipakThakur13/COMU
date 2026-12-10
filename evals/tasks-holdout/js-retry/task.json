@@ -1,0 +1,8 @@
+{
+  "id": "js-retry",
+  "title": "Retries with backoff for an API client",
+  "kind": "feature",
+  "language": "javascript",
+  "prompt": "Calls to the billing API fail now and then, and nothing retries them. Add `src/retry.js` exporting `withRetry(transport, options)`. It returns a new transport of the same shape (see the top of `src/client.js`): `async (req) => ({ status, headers, body })`, with header names in lower case.\n\n- Options: `retries` (default 3: how many times to try again after the first try), `baseDelayMs` (default 100), `sleep` (default: a `setTimeout`-based function `ms => Promise`), `random` (default `Math.random`).\n- Try again when the transport throws, or when the status is 429 or 500 or above. Any other status is returned at once.\n- Before retry number n (n = 1 for the first retry), wait `baseDelayMs * 2 ** (n - 1) + Math.floor(random() * baseDelayMs)` milliseconds, with one call to `sleep`.\n- When a 429 or 503 response has a `retry-after` header that is a whole number of seconds, wait that many seconds instead (in milliseconds).\n- When the retries run out, return the last response, or throw the last error if the last try threw. Never sleep after the last try.\n- A request with `method` `POST` is tried only once, unless it has an `idempotency-key` header.\n\nThen change `createClient` in `src/client.js` to `createClient(transport, retryOptions)` and send its requests through `withRetry(transport, retryOptions)`, so `getInvoice` and `createInvoice` retry. Add tests in `test/`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

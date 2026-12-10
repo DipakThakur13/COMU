@@ -1,0 +1,8 @@
+{
+  "id": "py-dates",
+  "title": "A crash on month ends, and a billing day that drifts",
+  "kind": "bugfix",
+  "language": "python",
+  "prompt": "The billing job crashes for customers who signed up on the 29th, 30th or 31st of a month:\n\n```\n$ python3 -m jobs.run_billing\nTraceback (most recent call last):\n  File \"jobs/run_billing.py\", line 14, in <module>\n    for d in billing_dates(signup, 12):\n  File \"billing/schedule.py\", line 16, in billing_dates\n    dates.append(add_months(dates[-1], 1))\n  File \"billing/schedule.py\", line 9, in add_months\n    return date(year, month, d.day)\nValueError: day is out of range for month\n```\n\nWhen a month is too short for the day, the billing date is that month's last day, and the months after it go back to the signup day: someone who signed up on January 31 is billed on February 28 (29 in a leap year), then March 31, April 30, May 31, and not March 28. `next_billing_date` must give the same dates. Fix it.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

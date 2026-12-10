@@ -1,0 +1,8 @@
+{
+  "id": "py-csv",
+  "title": "Make a hand-written CSV parser follow RFC 4180",
+  "kind": "feature",
+  "language": "python",
+  "prompt": "`parse` in `csvlite/parser.py` splits on every comma and every newline, so real exports come out wrong. Make it follow RFC 4180:\n\n- A field may be wrapped in double quotes. Inside quotes, commas and line breaks are part of the field, and `\"\"` stands for one `\"`.\n- Lines end with `\\n` or `\\r\\n`. A line ending at the very end of the input does not add an empty row.\n- Empty fields are kept: `a,,b` is three fields, and a line holding only `,` is two empty fields.\n- Blank lines (nothing between two line endings) are skipped, as now. Spaces around fields are kept.\n- A quoted field that is never closed raises `CSVError`, a new subclass of `ValueError` defined in `csvlite/parser.py`. Its message must say on which line the quoted field started, as `line N` (lines counted from 1, line breaks inside earlier quoted fields included).\n\nKeep not using the `csv` module (the import tool will need the line numbers). Add tests for these cases to `tests/test_parser.py`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}

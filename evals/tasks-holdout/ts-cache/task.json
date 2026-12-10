@@ -1,0 +1,8 @@
+{
+  "id": "ts-cache",
+  "title": "Stale caches in a user service (TypeScript)",
+  "kind": "bugfix",
+  "language": "typescript",
+  "prompt": "Bug reports against the users API (`src/`):\n\n- After a user is renamed, `GET /users/:id` and `GET /users` keep showing the old name until the server restarts.\n- New users do not appear in `GET /users`. Deleted users still do, and `GET /users/:id` still returns them.\n- Since the admin page (`src/admin.ts`) started listing users by name, `GET /users` comes back sorted by name for everyone. It should keep the store's order (creation order).\n\nThe store is slow, so keep `UserService` caching its reads (repeated reads with no change in between must not go back to the store), but make the caches right. No code outside the service may be able to change what the service has cached by changing an object or array it was given. Add tests in `test/` for each report. Run the tests with `npm test`.",
+  "check": "node --test eval_hidden/*.test.ts"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "js-emitter",
+  "title": "Four bugs in an event emitter, reported by users",
+  "kind": "bugfix",
+  "language": "javascript",
+  "prompt": "Users have reported problems with `Emitter` in `src/emitter.js`:\n\n1. When a listener removes itself during an `emit` (with `off`, or because it was added with `once`), the listener after it is not called.\n2. `off(name, fn)` does not remove a listener that was added with `once(name, fn)`.\n3. A listener added while an event is being emitted is called during that same emit. It should only run from the next emit on.\n4. Emitting `\"error\"` when there is no `\"error\"` listener does nothing, so errors are lost. It should throw the first argument if it is an `Error`, and otherwise throw an `Error` with the message `Unhandled error event`.\n\n`emit` must still return `true` when at least one listener was called and `false` otherwise. Fix these without changing the public API, and add a test for each to `test/emitter.test.js`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

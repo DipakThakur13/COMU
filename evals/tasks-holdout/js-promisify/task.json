@@ -1,0 +1,8 @@
+{
+  "id": "js-promisify",
+  "title": "Promises for a callback API, without breaking its callers",
+  "kind": "refactor",
+  "language": "javascript",
+  "prompt": "`lib/store.js` only takes Node-style callbacks. Make it work with promises too, without breaking code that passes a callback:\n\n- `load(path)`, `save(path, data)` and `update(path, fn)` called without a callback return a Promise of what the callback would get (`save` resolves to `undefined`).\n- Called with a callback, each works as now: the callback is called exactly once, with `null` as its first argument on success, and the function returns `undefined`.\n- `update`'s `fn` may now be async (return a Promise). If `fn` throws or rejects, the error goes to the callback or rejects the Promise, and the file is left as it was.\n- A missing file gives an error whose `code` is `\"ENOENT\"`, and bad JSON a `SyntaxError`, either way.\n\nThen rewrite `bin/todo.js` to use the promise forms with async/await; what it prints and its exit codes must stay the same. Add tests to `test/store.test.js`.",
+  "check": "node --test eval_hidden/*.test.js"
+}

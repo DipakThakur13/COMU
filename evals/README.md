@@ -21,6 +21,25 @@ change.
 | `js-cli-flag` | feature | A `--dry-run` flag through argument parsing, logic, help text and README |
 | `js-lru` | greenfield | An LRU cache with expiry from a spec, with an injectable clock |
 
+### Held-out tasks
+
+COMU's checks were built by reading its failures on the thirteen tasks above, so a high score there
+can mean the checks fit those tasks rather than coding in general. `tasks-holdout/` holds nine more,
+written after round 15 and never used to tune COMU. Run them with `--set holdout` (`--set all` runs
+both sets).
+
+| Task | Kind | What it asks |
+| --- | --- | --- |
+| `js-emitter` | bugfix | Four user reports against an event emitter: removal during `emit`, `off` for `once`, late listeners, unhandled `error` |
+| `py-csv` | feature | Make a hand-written CSV parser follow RFC 4180, with the line an unclosed quote started on |
+| `js-retry` | feature | Retries with exponential backoff, jitter and `retry-after` for an API client; POSTs only with an idempotency key |
+| `py-dates` | bugfix | A crash on month ends, from a traceback, and the billing day that a simple fix lets drift |
+| `ts-cache` | bugfix | Stale caches in a user service: renames, creates, deletes, and a caller sorting the cached list (TypeScript) |
+| `js-promisify` | refactor | Promises for a callback API without breaking its callers; the CLI moved to async/await |
+| `py-config` | feature | Layered settings: defaults, JSON file, `APP_` variables and `--set`, deep-merged, with type coercion |
+| `js-orders` | debugging | A wrong order total across eleven modules: a percent coupon on one unit only, and tax before the discount |
+| `js-ndjson` | bugfix | A streaming NDJSON parser fed chunks cut mid-line and mid-character, with line numbers for bad lines |
+
 ## Running it
 
 ```bash
@@ -31,7 +50,7 @@ node evals/run.mjs --agent reference --model nvidia/nemotron-3.5-lightning-30b-a
 node evals/run.mjs --self-check           # every grader fails the untouched repo and passes the reference
 ```
 
-Options: `--tasks a,b` for a subset, `-j 3` tasks at once, `--repeat 3` to measure variance,
+Options: `--set holdout` (or `all`) for the held-out tasks, `--tasks a,b` for a subset, `-j 3` tasks at once, `--repeat 3` to measure variance,
 `--timeout 900` seconds per task, `--label name` for the results folder. A run the provider ended
 (rate limit or outage) without the work passing is run again from scratch after `--cool-down 90`
 seconds, up to `--provider-retries 2` times, for every agent alike; the row records `attempts`.

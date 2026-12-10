@@ -1,0 +1,7 @@
+{
+  "name": "todo-store",
+  "version": "1.0.0",
+  "type": "module",
+  "bin": { "todo": "bin/todo.js" },
+  "scripts": { "test": "node --test test/*.test.js" }
+}

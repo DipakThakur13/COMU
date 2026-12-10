@@ -1,0 +1,8 @@
+{
+  "id": "py-config",
+  "title": "Layered settings: defaults, file, environment, command line",
+  "kind": "feature",
+  "language": "python",
+  "prompt": "Settings for the app (`app/config.py`) should come from four places, each later one winning over the ones before: the defaults, a JSON file, environment variables, and `--set` options. Change `load_config` to `load_config(path=None, env=None, args=None)`:\n\n- Dictionaries merge key by key, at every depth. Any other value, lists included, replaces the earlier one. A file with `{\"server\": {\"port\": 9000}}` changes the port and keeps the host.\n- `env` is a mapping of environment variables (default `os.environ`). Only names starting with `APP_` count; the rest of the name, in lower case, is the key path, with `__` between levels: `APP_SERVER__PORT=9000` sets `server.port`.\n- `args` is a list of command-line arguments such as `[\"--set\", \"server.port=9000\", \"--set\", \"db.pool=10\"]` (default: none). Dots separate levels, and the value is everything after the first `=`. A `--set` whose argument has no `=` raises `ValueError`.\n- Values from `env` and `--set` are strings: `true` and `false` (in any case) become booleans, whole numbers become `int`, other numbers `float`, and anything else stays a string. Values from the JSON file are used as they are.\n- A key path that does not exist yet is created.\n- `load_config` must never change `DEFAULTS`, and nothing it returns may share lists or dictionaries with `DEFAULTS` or with what another call returned.\n\nAlso make `app/server.py` pass its `--set` options through. Add tests to `tests/test_config.py`.",
+  "check": "python3 -m unittest eval_hidden.test_hidden -v"
+}
