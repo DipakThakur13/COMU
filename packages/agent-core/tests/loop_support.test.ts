@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings, requestRequirements, lostCallSuspected, announcesAction } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings, requestRequirements, lostCallSuspected, announcesAction, sidedRequirements } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -169,6 +169,21 @@ describe("the review message", () => {
     expect(text).toContain("R4. Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`. A credit prints with a minus sign.");
     expect(text).toMatch(/list each R number with the test that checks it/);
     expect(text).toMatch(/describes what goes wrong now, not something to build/);
+  });
+
+  it("names the pieces with a condition or a must-not, so both sides get a test", () => {
+    const pieces = [
+      "Emitting `\"error\"` when there is no `\"error\"` listener does nothing. It should throw the first argument.",
+      "`list` rewrites the file. `list` must never write anything.",
+      "Add tests in `test/`.",
+      "The result shares no plain object or array with the layers."
+    ];
+    expect(sidedRequirements(pieces)).toEqual({ conditions: [0], negations: [0, 1, 3] });
+    // Words inside code spans are names, not conditions.
+    expect(sidedRequirements(["Rename `only_if` to `when_not`."])).toEqual({ conditions: [], negations: [] });
+    const text = reviewMessage(pieces.map(p => `- ${p}`).join("\n"), []);
+    expect(text).toContain("R1 holds only under a condition (when, unless, only, if): test both sides");
+    expect(text).toContain("R1, R2 and R4 say something must not happen");
   });
 
   it("lists nothing for a request of one sentence", () => {
