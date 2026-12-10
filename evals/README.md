@@ -296,3 +296,40 @@ model's new tests run on a copy of the project with its changes to the code take
 that pass there too (`js-ndjson`). From this run on the held-out set has shaped COMU, so the
 [fresh tasks](#fresh-tasks) take over as the measure.
 
+### Fresh results
+
+| Run | Agent | What it measured | Passed | Hidden tests | Tokens |
+| --- | --- | --- | --- | --- | --- |
+| `fresh1-comu` | COMU | Round 16's checks, the exact-text and old-code checks, on tasks none was built from | 1 / 6 | 41 / 59 | 2.4M |
+| `fresh1-reference` | reference | The bar, straight after | 2 / 6 | 47 / 59 | 8.9M |
+
+The reference won the first fresh run. Both passed `py-wrap`; the reference also passed `py-plan`, in
+under a minute. Leave out `js-semver`, where COMU did nothing at all, and the two passed the same 40
+of 50 hidden tests, COMU on a quarter of the tokens: the reference spent 2.7M on `js-queue` and 5.5M,
+over 815 seconds, on `js-semver`.
+
+COMU's five failures:
+
+- `js-semver`: after reading three files the model reasoned for 16,384 tokens, the output limit, and
+  the answer came back empty. COMU asks again after an answer cut off at the limit (decision 0024),
+  but the NVIDIA provider never read the API's `finish_reason`, so the cut was never flagged and the
+  task ended with nothing changed. The provider now reads it, and an empty answer is asked again
+  whatever the flag says.
+- `py-logsum`: it printed `skipped: 0` where the request says to leave the line out when nothing was
+  skipped, and that one line failed 7 of the 10 hidden tests. Time zones, tie order and `--top`
+  were right.
+- `js-queue`: a task that throws at once rejected its `add`, but the slot it held was never freed.
+  The model's test checked the rejection; the same sentence of the request says "and the queue
+  should go on".
+- `py-plan`: with `docs` and `lib` both free to go next, it put `lib` first, where the request asks
+  for the alphabetically first; the request's one example is too small to show the difference.
+- `ts-money`: a zero subtotal printed as `-0.00`, where the request says "zero is never `-0.00`".
+
+Four of the five are a sentence of the request that no test of the model's checked, the shape every
+held-out failure had too. Decision 0028 answers it with tests written from the request alone.
+
+The reference's four: `js-queue` (3 of 7 hidden tests failed: freed slots, the throwing task, and
+`onIdle`), `js-semver` (invalid versions did not throw; a prerelease satisfied a range it should not),
+`py-logsum` (a bad `--since` and the old output), and `ts-money`, which stopped after eight calls with
+the thousands separators and `-0.00` still wrong.
+
