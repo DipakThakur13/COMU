@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings, requestRequirements } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, planFinished, forbiddenEffects, callArguments, addedCalls, declaredParameters, extraArgumentFinding, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding, topLevelAssertionFile, topLevelAssertionNote, isEntryPoint, unrunEntryPoints, namesWithDefaults, stubDefaultFindings, testsAreFixed, untestedChangesNote, requestedNames, definitionOf, changedRequestedFunctions, untestedFunctionFinding, lenientParseFindings, requestedTexts, untestedTextFindings, reportsBugs, addedTests, passesOnOldCodeFinding, lostEntryPointFindings, requestRequirements, lostCallSuspected, announcesAction } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -920,5 +920,25 @@ describe("a program's entry point that an edit took away", () => {
     expect(lostEntryPointFindings("logsum/__main__.py", "", "def main():\n    pass\n")).toEqual([]);
     expect(lostEntryPointFindings("tests/test_cli.py", before, "import unittest\n")).toEqual([]);
     expect(lostEntryPointFindings("src/util.js", "export function a() {}\nsetup();\n", "export function a() {}\n")).toEqual([]);
+  });
+});
+
+describe("answers that did nothing", () => {
+  it("suspects a lost call when an empty answer spent far more tokens than it shows", () => {
+    expect(lostCallSuspected({ text: "", thinking: "Let me add the tests.", usage: { completionTokens: 1066 } })).toBe(true);
+    expect(lostCallSuspected({ text: "", thinking: "x".repeat(4000), usage: { completionTokens: 1066 } })).toBe(false);
+    expect(lostCallSuspected({ text: "", thinking: "short", usage: { completionTokens: 250 } })).toBe(false);
+    expect(lostCallSuspected({ text: "Done.", usage: { completionTokens: 5000 } })).toBe(false);
+    expect(lostCallSuspected({ text: "", toolCalls: [{}], usage: { completionTokens: 5000 } })).toBe(false);
+  });
+
+  it("knows an answer that only announces its next step from a report", () => {
+    expect(announcesAction("Now let me add comprehensive tests to `tests/test_split.py`:")).toBe(true);
+    expect(announcesAction("The parser works.\n\nLet me run the tests again.")).toBe(true);
+    expect(announcesAction("I'll update the README next.")).toBe(true);
+    expect(announcesAction("Changed `src/a.js` to skip blank lines; the tests pass.")).toBe(false);
+    expect(announcesAction("Fixed it. Let me know if you want the old behaviour back.")).toBe(false);
+    expect(announcesAction("## Summary\nFixed the parser.")).toBe(false);
+    expect(announcesAction(`Let me explain. ${"x".repeat(700)}`)).toBe(false);
   });
 });

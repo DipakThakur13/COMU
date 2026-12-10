@@ -4,7 +4,7 @@ import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
-import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW, EMPTY_ANSWER_NOTE } from "../src/loop_support.js";
+import { PLAN_DONE_NOTE, PLAN_REPORT_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW, EMPTY_ANSWER_NOTE, ANNOUNCED_NOTE } from "../src/loop_support.js";
 
 class MockModel implements ModelProvider {
   id = "mock";
@@ -418,6 +418,26 @@ describe("an answer cut off at the output limit", () => {
     expect(once.res.finalText).toBe("It reads the config.");
     const many = await ask([empty, empty, empty, empty, { text: "never asked for" }]);
     expect(many.lastMessages.filter(m => m?.content === EMPTY_ANSWER_NOTE)).toHaveLength(MAX_TRUNCATED_IN_A_ROW);
+  });
+
+  it("says a call was most likely lost when an empty answer spent far more tokens than it shows", async () => {
+    // The blind py-args: about 1,000 output tokens a time, a few lines of reasoning, no call.
+    const lost = { text: "", thinking: "Let me add the tests.", usage: { promptTokens: 9000, completionTokens: 1066, totalTokens: 10066 } };
+    const { res, lastMessages } = await ask([lost, { text: "It reads the config." }]);
+    expect(lastMessages[1].content).toContain("Your last answer used 1066 output tokens, but none of it arrived");
+    expect(lastMessages[1].content).toContain("write it in parts");
+    expect(res.finalText).toBe("It reads the config.");
+  });
+
+  it("asks for the step an answer only announced, twice at most", async () => {
+    // The blind py-args ended on "Now let me add comprehensive tests to `tests/test_split.py`:".
+    const announce = { text: "Now let me add comprehensive tests to `tests/test_split.py`:" };
+    const once = await ask([announce, { text: "It reads the config, and its tests pass." }]);
+    expect(once.lastMessages[1]).toEqual({ role: "user", content: ANNOUNCED_NOTE });
+    expect(once.res.finalText).toBe("It reads the config, and its tests pass.");
+    const many = await ask([announce, announce, announce, { text: "never asked for" }]);
+    expect(many.lastMessages.filter(m => m?.content === ANNOUNCED_NOTE)).toHaveLength(2);
+    expect(many.res.finalText).toBe(announce.text);
   });
 });
 

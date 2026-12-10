@@ -66,6 +66,10 @@ import {
   untestedFunctionFinding,
   lenientParseFindings,
   lostEntryPointFindings,
+  lostCallSuspected,
+  lostCallNote,
+  announcesAction,
+  ANNOUNCED_NOTE,
   requestedTexts,
   untestedTextFindings,
   reportsBugs,
@@ -579,6 +583,8 @@ export class AgentOrchestrator {
     /** Model answers in a row that only updated the plan. */
     let planOnlyStreak = 0;
     let truncatedInARow = 0;
+    // Answers that announced a step without taking it (see announcesAction).
+    let announcedNotes = 0;
 
     // Where things are in the repository, ranked for this request, when the host asks for a map. A
     // task that only talks is not given one.
@@ -814,10 +820,20 @@ export class AgentOrchestrator {
       // An empty answer the provider did not mark is treated the same: saying nothing is not "done".
       if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
         truncatedInARow++;
-        messages.push({ role: "user", content: response.truncated ? TRUNCATED_NOTE : EMPTY_ANSWER_NOTE });
+        messages.push({
+          role: "user",
+          content: response.truncated ? TRUNCATED_NOTE : lostCallSuspected(response) ? lostCallNote(response.usage!.completionTokens) : EMPTY_ANSWER_NOTE
+        });
         continue;
       }
       truncatedInARow = 0;
+
+      // An answer that only announces its next step is not a report: ask for the step, twice at most.
+      if (!response.toolCalls?.length && toolsEnabled && announcedNotes < 2 && announcesAction(response.text)) {
+        announcedNotes++;
+        messages.push({ role: "user", content: ANNOUNCED_NOTE });
+        continue;
+      }
 
       /*
        * The model stopped calling tools: it says it is done. A task that changed files is checked

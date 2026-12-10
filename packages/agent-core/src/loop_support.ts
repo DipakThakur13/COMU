@@ -362,6 +362,42 @@ export const MAX_TRUNCATED_IN_A_ROW = 3;
 export const EMPTY_ANSWER_NOTE =
   "Your last answer was empty: no words and no tool call, so nothing was done. If you were still working it out, take the step you had settled on now, with a tool call, and keep your reasoning short. If the work is done, write your final report.";
 
+/**
+ * An empty answer that spent far more output tokens than it shows: the model wrote something that
+ * reached neither as words nor as a tool call the provider could read, most often one call too long
+ * or malformed to parse. In the blind py-args the model said four times that it would add its tests,
+ * each answer spending about 1,000 output tokens with 100 to 800 characters of reasoning to show
+ * for it and no call; the task then ended without the tests. Seven runs of fresh1, fresh2 and blind1
+ * had answers like these.
+ */
+export function lostCallSuspected(response: { text?: string; thinking?: string; toolCalls?: unknown[]; usage?: { completionTokens?: number } }): boolean {
+  if (response.toolCalls?.length || response.text?.trim()) return false;
+  const spent = response.usage?.completionTokens ?? 0;
+  const shown = ((response.thinking ?? "").length + (response.text ?? "").length) / 4;
+  return spent > 300 && spent > 2 * shown + 200;
+}
+
+export function lostCallNote(completionTokens: number): string {
+  return `Your last answer used ${completionTokens} output tokens, but none of it arrived as words or as a tool call COMU could read: most likely a call too long or malformed to parse, such as a whole file in one write. Nothing was done. If you were writing a file, write it in parts: a first, short version in one call, then the rest with edit_file, a part per call. Keep each call's arguments short.`;
+}
+
+/**
+ * A short answer with no tool call that only says what it will do next ("Now let me add the tests
+ * to `tests/test_split.py`:"). Taken as the final report, it ended the blind py-args before the
+ * tests it announced were written.
+ */
+export function announcesAction(text: string | undefined): boolean {
+  const t = (text ?? "").trim();
+  if (!t || t.length > 600) return false;
+  const last = t.split(/\n\s*\n/).at(-1)!.trim();
+  if (/\blet me know\b/i.test(last)) return false;
+  if (/:$/.test(last) && !/^#/.test(last)) return true;
+  return /^(?:(?:now|next|first|then|ok(?:ay)?|alright|great|good)[,!.]?\s+)?(?:let me|let's|i(?:'ll| will| am going to|'m going to| need to| should)|we need to)\b/i.test(last);
+}
+
+export const ANNOUNCED_NOTE =
+  "You said what you would do next but made no tool call, so nothing was done. Make that call now. If the work is already done, write your final report instead.";
+
 export const PLAN_WITHDRAWN_NOTE =
   "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
 
