@@ -102,6 +102,24 @@ describe("NvidiaProvider Integration Tests (M03-M08, M15-M30)", () => {
     expect(reqBody2.reasoning_budget).toBe(16384);
   });
 
+  it("turns thinking off for one request when asked, and leaves the profile as it was", async () => {
+    const fetchMock = mockFetchResponse({ choices: [{ message: { content: "ok" } }] });
+    const provider = new NvidiaProvider("test-key");
+    await provider.generate({ prompt: "hi", model: "nvidia/nemotron-3.5-lightning-30b-a3b", thinking: false });
+    const off = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(off.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(off.reasoning_budget).toBeUndefined();
+
+    await provider.generate({ prompt: "hi", model: "nvidia/nemotron-3.5-lightning-30b-a3b" });
+    const on = JSON.parse(fetchMock.mock.calls[1][1].body as string);
+    expect(on.chat_template_kwargs).toEqual({ enable_thinking: true });
+    expect(on.reasoning_budget).toBe(16384);
+
+    // A model whose template has no such switch is sent as it always is.
+    await provider.generate({ prompt: "hi", model: "deepseek-ai/deepseek-v4-pro-0813", thinking: false });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body as string).chat_template_kwargs).toEqual({ thinking: false });
+  });
+
   it("M17: Nemotron Lightning streams correctly (uses stream: true)", async () => {
     const fetchMock = mockFetchResponse({ choices: [{ message: { content: "ok" } }] });
     const provider = new NvidiaProvider("test-key");

@@ -42,6 +42,12 @@ export interface ModelRequest {
   maxTokens?: number;
   tools?: ToolDefinition[];
   model?: string;
+  /**
+   * false asks a reasoning model to answer without thinking first, where the provider can switch
+   * it off; providers that cannot ignore it. For a request whose answer needs no working out, where
+   * a small model's reasoning runs to the output limit and leaves no answer.
+   */
+  thinking?: boolean;
 }
 
 export interface ModelResponse {

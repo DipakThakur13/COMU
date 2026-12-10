@@ -306,6 +306,13 @@ export class NvidiaProvider implements ModelProvider {
       }
     }
 
+    // Thinking off for this request: the switch is the chat template's, and a budget for thinking
+    // that will not happen is dropped with it.
+    if (request.thinking === false && body.chat_template_kwargs && "enable_thinking" in body.chat_template_kwargs) {
+      body.chat_template_kwargs = { ...body.chat_template_kwargs, enable_thinking: false };
+      delete body.reasoning_budget;
+    }
+
     if (tools) {
       body.tools = tools;
       body.tool_choice = "auto";
