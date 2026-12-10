@@ -1422,6 +1422,20 @@ export function untestedTextFindings(request: string, files: ReadonlyArray<{ pat
   return findings;
 }
 
+/**
+ * A test command with the pipes that cut its output short (`| tail -5`, `| head -40`) taken off its
+ * end, for a run COMU reads itself: the test names it needs are in the lines those pipes drop. The
+ * first fresh run's py-logsum ended its testing with `pytest -v 2>&1 | tail -5`.
+ */
+export function fullOutputCommand(command: string): string {
+  let out = command;
+  for (;;) {
+    const next = out.replace(/\s*\|\s*(tail|head)(\s+(-n\s*|-c\s*|--lines=)?[+-]?\d+)?\s*$/, "");
+    if (next === out) return out;
+    out = next;
+  }
+}
+
 /** Whether the request reports something broken, so that a test written for it should fail on the code as it was. */
 export function reportsBugs(request: string): boolean {
   return /\b(bugs?|crash(es|ed|ing)?|broken|reported|regressions?|does not work|doesn't work|(is|are|comes?) (out )?wrong)\b/i.test(request);

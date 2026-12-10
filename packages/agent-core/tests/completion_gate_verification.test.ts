@@ -1035,6 +1035,7 @@ describe("acceptance tests written from the request alone", () => {
     const { review, ran, root, asked, events, leftInWorkspace } = await run();
     expect(asked).toHaveLength(1);
     expect(asked[0].tools).toEqual([]);
+    expect(asked[0].maxTokens).toBe(10_000);
     expect(asked[0].prompt).toContain("the queue should go on");
     expect(asked[0].prompt).toContain("`test/queue.test.js`:");
     expect(ran).toHaveLength(2);
@@ -1056,7 +1057,9 @@ describe("acceptance tests written from the request alone", () => {
     expect(off.ran).toHaveLength(1);
     expect(off.review).toContain("Before this is handed over");
     const noFile = await run({ answer: "I cannot write tests for this." });
-    expect(noFile.asked).toHaveLength(1);
+    // Asked once more, with what went wrong, and then left alone.
+    expect(noFile.asked).toHaveLength(2);
+    expect(noFile.asked[1].messages.at(-1).content).toContain("Your answer had no test file in it");
     expect(noFile.ran).toHaveLength(1);
     expect(noFile.review).toContain("Before this is handed over");
     expect(noFile.review).not.toContain("passed; these failed");

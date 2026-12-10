@@ -125,6 +125,19 @@ COMU spent two to five times the reference's tokens while the provider throttled
 throttling in round 15 the reference spent 5.9M to COMU's 3.5M, on long loops in two tasks. A single
 run moves by two or three tasks either way. Per-run tables are in `evals/README.md`.
 
+The 13 core tasks are the ones COMU's checks were built from, so the 37 of 39 says more about those
+tasks than about coding in general. Two later sets test that:
+
+| | COMU | Reference loop |
+|---|---|---|
+| 9 held-out tasks, written after round 15 (`holdout1`) | 4 of 9, 4.3M tokens | 3 of 9, 3.6M |
+| 6 fresh tasks, none used to build a check (`fresh1`) | 1 of 6 (41 of 59 hidden tests), 2.4M | 2 of 6 (47 of 59), 8.9M |
+
+On tasks it was not tuned on, COMU is level with the bar, not ahead of it. Leave out the one fresh
+task where a provider bug stopped COMU before it changed anything (since fixed), and the two passed
+the same 40 of 50 hidden tests, COMU on 2.4M tokens to the reference's 3.4M. Almost every miss, on either
+side, is one sentence of the request that none of the model's own tests checked.
+
 ## Where COMU trails, and the roadmap
 
 Done in this round, in order:

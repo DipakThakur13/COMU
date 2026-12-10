@@ -305,8 +305,8 @@ that pass there too (`js-ndjson`). From this run on the held-out set has shaped 
 
 The reference won the first fresh run. Both passed `py-wrap`; the reference also passed `py-plan`, in
 under a minute. Leave out `js-semver`, where COMU did nothing at all, and the two passed the same 40
-of 50 hidden tests, COMU on a quarter of the tokens: the reference spent 2.7M on `js-queue` and 5.5M,
-over 815 seconds, on `js-semver`.
+of 50 hidden tests, COMU on 2.4M tokens to the reference's 3.4M. Over all six the reference spent
+nearly four times COMU's tokens: 2.7M on `js-queue` and 5.5M, over 815 seconds, on `js-semver`.
 
 COMU's five failures:
 

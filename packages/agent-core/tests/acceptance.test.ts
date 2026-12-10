@@ -10,7 +10,7 @@ import {
   failureExcerpt,
   testSource
 } from "../src/acceptance.js";
-import { testOutcome } from "../src/loop_support.js";
+import { fullOutputCommand, testOutcome } from "../src/loop_support.js";
 
 describe("where the acceptance file goes and how it runs", () => {
   it("sits beside the test file it imitates, named so the same discovery finds it", () => {
@@ -39,6 +39,11 @@ describe("where the acceptance file goes and how it runs", () => {
       "python3 -m pytest tests/test_comu_acceptance.py -v"
     );
     expect(acceptanceCommand('node --test --test-name-pattern="a b" test/q.test.js', "test/q.test.js", "test/q.n.test.js")).toBe("node --test test/q.n.test.js");
+    // The first fresh run's py-logsum: the last test command kept five lines, none naming a test.
+    expect(acceptanceCommand("cd /w && python3 -m pytest tests/test_a.py -v 2>&1 | tail -5", "tests/test_a.py", "tests/test_comu_acceptance.py")).toBe(
+      "cd /w && python3 -m pytest tests/test_comu_acceptance.py -v 2>&1"
+    );
+    expect(acceptanceCommand("npm test 2>&1 | head -n 40 | tail -20", "test/q.test.js", "test/q.n.test.js")).toBe("npm test 2>&1");
   });
 
   it("leaves a command that names no test file as it is: its discovery finds the new file", () => {
@@ -63,7 +68,8 @@ describe("the request for the acceptance file", () => {
     expect(prompt).toContain("`src/queue.js`:\n```\nexport function createQueue() {}");
     expect(prompt).toContain("`test/queue.test.js`:\n```\nimport test");
     expect(prompt).toContain("saved as `test/queue.comu-acceptance.test.js`");
-    expect(ACCEPTANCE_SYSTEM_PROMPT).toContain("never from the code");
+    expect(prompt).toContain("An outline of the code they changed");
+    expect(ACCEPTANCE_SYSTEM_PROMPT).toContain("Take every expected value from the request");
   });
 
   it("cuts a long file and names the files past the budget without their text", () => {
@@ -84,6 +90,17 @@ describe("the request for the acceptance file", () => {
     expect(acceptanceFileFrom("```python\nimport unittest\n```")).toBe("import unittest\n");
     expect(acceptanceFileFrom("No code here.")).toBeUndefined();
     expect(acceptanceFileFrom("```\n\n```")).toBeUndefined();
+  });
+
+  it("reads a file whose first line is glued to the fence, or that comes without one", () => {
+    expect(acceptanceFileFrom('Cases:\n1. a\n\n```import { test } from "node:test";\ntest("a", () => {});\n```')).toBe('import { test } from "node:test";\ntest("a", () => {});\n');
+    expect(acceptanceFileFrom('import { test } from "node:test";\nimport assert from "node:assert/strict";\n\ntest("a", () => {});\n')).toBe(
+      'import { test } from "node:test";\nimport assert from "node:assert/strict";\n\ntest("a", () => {});\n'
+    );
+    expect(acceptanceFileFrom("Plan:\n- one case\n\nimport unittest\nfrom tool import run\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n")).toBe(
+      "import unittest\nfrom tool import run\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n"
+    );
+    expect(acceptanceFileFrom("I would import the module and test it.")).toBeUndefined();
   });
 });
 
@@ -176,3 +193,13 @@ describe("reading the acceptance run", () => {
     expect(finding).toContain("1 of 2 passed");
   });
 });
+
+describe("a test command with its output cut short", () => {
+  it("loses the tail and head pipes at its end, and keeps the rest", () => {
+    expect(fullOutputCommand("node --test 2>&1 | tail -20")).toBe("node --test 2>&1");
+    expect(fullOutputCommand("pytest -q | tail -n 5 | head -3")).toBe("pytest -q");
+    expect(fullOutputCommand("pytest -q | grep FAIL")).toBe("pytest -q | grep FAIL");
+    expect(fullOutputCommand("npm test")).toBe("npm test");
+  });
+});
+

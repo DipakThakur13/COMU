@@ -1,4 +1,4 @@
-import { addedTests, testKey, type TestOutcome } from "./loop_support.js";
+import { addedTests, fullOutputCommand, testKey, type TestOutcome } from "./loop_support.js";
 
 /**
  * Acceptance tests written from the request alone (decision 0028).
@@ -23,11 +23,12 @@ const MAX_SOURCE_LINES = 40;
 
 export const ACCEPTANCE_SYSTEM_PROMPT = [
   "You check other people's work by writing tests for it.",
-  "You get the request a developer was given, the code they wrote for it, and one of the project's test files. Write one new test file that checks what the request asks for.",
-  "- Take every expected value from the request, never from the code: the code may be wrong, and these tests are there to find out.",
+  "You get the request a developer was given, an outline of the code they changed (what it defines, not how), and one of the project's test files. Write one new test file that checks what the request asks for.",
+  "Keep your thinking short: list the cases the request names, then write the file. Running your tests shows whether the code is right; you do not need to work that out.",
+  "- Take every expected value from the request. Where the request reports a problem (\"X happens\", \"it crashes when Y\"), it describes what goes wrong now: test that it no longer happens, and that what the request says should happen does.",
   "- Write a test for each thing the request says must happen, and for each case it spells out: an input, an error, an edge, an example it gives. When a sentence asks for two things at once, check both.",
   "- Test only what the request says. Where it leaves something open, leave it out.",
-  "- Use the test file's language, test framework, imports and helpers, so that the same command runs your file. Read the code only for names, signatures and how to call it.",
+  "- Use the test file's language, test framework and helpers, so that the same command runs your file. Start with its import lines, and call the code the way that file does.",
   "- Give each test a name that says what it checks. Keep each test short and independent of the others.",
   "Answer with the whole test file in one fenced code block and nothing else."
 ].join("\n");
@@ -46,16 +47,31 @@ function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}\n… (${text.length - max} more characters not shown)`;
 }
 
+/**
+ * What a code file defines, without its bodies: function, class and method heads, exports and
+ * module-level names. Given the whole code, the tester spent its tokens working out whether the code
+ * was right (and once tested the bug a report described); the outline gives it names and signatures
+ * only, and the model's test file shows how they are called.
+ */
+export function codeOutline(path: string, content: string): string {
+  const python = path.endsWith(".py");
+  const keep = python
+    ? /^\s*(async\s+)?def\s|^\s*class\s|^[A-Z_][A-Z0-9_]*\s*=|^if __name__|^\s*\w+\.add_argument\(/
+    : /^\s*(export\s+)?(default\s+)?(async\s+)?(function\*?|class)\s|^\s*export\s|^\s*(module\.)?exports\b|^\s*(static\s+)?(async\s+)?(get\s+|set\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*(:\s*[^={;]+)?\{\s*$|^\s*(const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|^\s*return\s*\{|^\s*(get\s+)?[A-Za-z_$][\w$]*(\([^)]*\))?\s*[,:]?\s*$/;
+  const lines = content.split("\n").filter(line => keep.test(line) && !/^\s*(if|for|while|switch|catch|return\s+[^{])\b/.test(line));
+  return lines.map(line => line.replace(/\s*\{\s*$/, "").replace(/\s+$/, "")).join("\n");
+}
+
 /** The request for the acceptance test file. */
 export function acceptancePrompt(inputs: AcceptanceInputs): string {
-  const parts: string[] = ["The request the developer was given:", "", inputs.request.trim(), "", "The code they changed, as it is now:"];
+  const parts: string[] = ["The request the developer was given:", "", inputs.request.trim(), "", "An outline of the code they changed (definitions only):"];
   let budget = MAX_CODE_CHARS;
   for (const file of inputs.code) {
     if (budget <= 0) {
       parts.push("", `\`${file.path}\` (not shown)`);
       continue;
     }
-    const shown = clip(file.content, Math.min(MAX_CODE_FILE_CHARS, budget));
+    const shown = clip(codeOutline(file.path, file.content), Math.min(MAX_CODE_FILE_CHARS, budget));
     budget -= shown.length;
     parts.push("", `\`${file.path}\`:`, "```", shown, "```");
   }
@@ -71,10 +87,55 @@ export function acceptancePrompt(inputs: AcceptanceInputs): string {
   return parts.join("\n");
 }
 
-/** The test file in the answer: its first fenced code block, or undefined when it has none. */
+/** The most an answer may hold: a runaway of reasoning costs this much time and no more. */
+export const ACCEPTANCE_MAX_TOKENS = 10_000;
+
+/** Said when the first answer has no file in it (in the replay, two of three: reasoning ran to the limit). */
+export const ACCEPTANCE_RETRY_NOTE =
+  "Your answer had no test file in it: it was cut off while you were still thinking, and that reasoning is gone. Write the test file now. Plan it first in a few short lines, one for each case the request names, then write the file in one fenced code block.";
+
+export interface AcceptanceAnswer {
+  text?: string;
+  truncated?: boolean;
+}
+
+/**
+ * Asks for the acceptance file, and asks once more when the answer has none: a small model often
+ * reasons up to the output limit on the first try.
+ */
+export async function writeAcceptanceFile(
+  ask: (messages: Array<{ role: "user" | "assistant"; content: string }>) => Promise<AcceptanceAnswer>,
+  prompt: string
+): Promise<string | undefined> {
+  const messages: Array<{ role: "user" | "assistant"; content: string }> = [{ role: "user", content: prompt }];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const answer = await ask(messages);
+    const file = acceptanceFileFrom(answer.text ?? "");
+    if (file) return file;
+    messages.push({ role: "assistant", content: answer.text ?? "" }, { role: "user", content: ACCEPTANCE_RETRY_NOTE });
+  }
+  return undefined;
+}
+
+/** What may follow a fence's opening backticks: a language name such as `js`, `python3` or `c++`. */
+const LANGUAGE_TAG = /^[\w+#.-]*$/;
+
+/**
+ * The test file in the answer: its first fenced code block, or undefined when it has none. A small
+ * model sometimes glues the file's first line to the fence (`` ```import { test } … ``), and
+ * sometimes answers with the file alone, unfenced: both are read as the file. A misreading costs
+ * nothing: a file that does not run is the file's own failure, and yields no finding.
+ */
 export function acceptanceFileFrom(answer: string): string | undefined {
-  const m = answer.match(/```[^\n`]*\n([\s\S]*?)\n```/);
-  const file = m?.[1];
+  let file: string | undefined;
+  const fenced = answer.match(/```([^\n`]*)\n([\s\S]*?)\n```/);
+  if (fenced) {
+    const info = fenced[1]!.trim();
+    file = LANGUAGE_TAG.test(info) ? fenced[2] : `${info}\n${fenced[2]}`;
+  } else if (/^\s*(?:(?:test|it|describe)\s*\(|def test_|class \w+\(.*TestCase\))/m.test(answer)) {
+    const start = answer.search(/^(?:import\s|from\s+\S+\s+import\s|(?:const|let|var)\s.*=\s*require\(|["']use strict["'])/m);
+    if (start >= 0) file = answer.slice(start);
+  }
   return file && file.trim().length > 0 ? `${file.replace(/\s+$/, "")}\n` : undefined;
 }
 
@@ -102,8 +163,8 @@ function escapeRegExp(text: string): string {
  * `pytest`, `node --test`) finds the new file the way it finds the others, and runs as it is.
  */
 export function acceptanceCommand(command: string, testPath: string, newPath: string): string {
-  // A filter on test names would leave the new file's tests out.
-  const unfiltered = command.replace(/\s--test-name-pattern(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/g, "").replace(/\s-k\s+(?:"[^"]*"|'[^']*'|\S+)/g, "");
+  // A filter on test names would leave the new file's tests out, and a cut-off output their results.
+  const unfiltered = fullOutputCommand(command).replace(/\s--test-name-pattern(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/g, "").replace(/\s-k\s+(?:"[^"]*"|'[^']*'|\S+)/g, "");
   // The file by path, with any `::test` after it dropped.
   const pathAt = new RegExp(`(^|[\\s'"=/])${escapeRegExp(testPath)}(?:::\\S*)?(?=$|[\\s'";|&)])`);
   if (pathAt.test(unfiltered)) return unfiltered.replace(pathAt, (_all, before: string) => `${before}${newPath}`);
@@ -113,12 +174,12 @@ export function acceptanceCommand(command: string, testPath: string, newPath: st
     const moduleAt = new RegExp(`(^|\\s)${escapeRegExp(module)}(?:\\.[\\w.]+)?(?=$|[\\s;|&])`);
     if (moduleAt.test(unfiltered)) return unfiltered.replace(moduleAt, (_all, before: string) => `${before}${newPath.slice(0, -3).split("/").join(".")}`);
   }
-  return command;
+  return unfiltered;
 }
 
 /** Whether the command names a test file (by path or Python module), so the acceptance file can take its place. */
 export function commandNamesTest(command: string, testPath: string): boolean {
-  return acceptanceCommand(command, testPath, "\u0000") !== command;
+  return acceptanceCommand(command, testPath, "\u0000").includes("\u0000");
 }
 
 /** The source of one test in a test file, found by its name, at most MAX_SOURCE_LINES lines. */

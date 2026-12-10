@@ -31,6 +31,7 @@ import {
   TRUNCATED_NOTE,
   MAX_TRUNCATED_IN_A_ROW,
   EMPTY_ANSWER_NOTE,
+  fullOutputCommand,
   REPEAT_NOTE,
   STALL_NOTE_AT,
   STALL_WITHDRAWN_NOTE,
@@ -83,7 +84,7 @@ import { compareDiagnostics, describeDiagnostics, orderForReading, MAX_LISTED_DI
 import { existsSync, promises as fsp } from "node:fs";
 import { resolve as resolvePath, relative as relativePath, isAbsolute, join as joinPath, dirname } from "node:path";
 import { createScratchCopy, type ScratchCopy } from "./scratch_copy.js";
-import { ACCEPTANCE_SYSTEM_PROMPT, acceptanceCommand, acceptanceFileFrom, acceptanceFinding, acceptancePath, acceptancePrompt, commandNamesTest } from "./acceptance.js";
+import { ACCEPTANCE_MAX_TOKENS, ACCEPTANCE_SYSTEM_PROMPT, acceptanceCommand, acceptanceFinding, acceptancePath, acceptancePrompt, commandNamesTest, writeAcceptanceFile } from "./acceptance.js";
 import {
   TaskPlan,
   VerificationResult,
@@ -1698,7 +1699,7 @@ export class AgentOrchestrator {
     const testFiles = changes.filter(c => isTestPath(c.path) && typeof c.after === "string").map(c => ({ before: c.before ?? "", after: c.after as string }));
     const added = addedTests(run.outcome.passed, testFiles);
     const code = changes.filter(c => !isTestPath(c.path));
-    if (added.length === 0 || code.length === 0 || !mayRun(run.command)) return [];
+    if (added.length === 0 || code.length === 0 || !mayRun(fullOutputCommand(run.command))) return [];
     let copy: ScratchCopy | undefined;
     try {
       copy = await createScratchCopy(workspaceRoot);
@@ -1715,7 +1716,7 @@ export class AgentOrchestrator {
           await fsp.writeFile(target, c.before);
         }
       }
-      const command = run.command.split(workspaceRoot).join(copy.root);
+      const command = fullOutputCommand(run.command).split(workspaceRoot).join(copy.root);
       const res = (await this.executor.execute("execute_command", { command }, { ...toolCtx, workspace: { ...toolCtx.workspace, rootPath: copy.root } })) as any;
       const outcome = testOutcome(`${res?.stdout ?? ""}\n${res?.stderr ?? ""}`);
       if (!outcome) return [];
@@ -1775,8 +1776,10 @@ export class AgentOrchestrator {
         testFile: { path: style.path, content: style.after },
         newPath
       });
-      const answer = await manager.execute(ctx.taskId, ctx.taskId, { prompt, systemPrompt: ACCEPTANCE_SYSTEM_PROMPT, messages: [], tools: [] }, ctx.abortSignal);
-      file = acceptanceFileFrom(answer.text ?? "");
+      file = await writeAcceptanceFile(
+        messages => manager.execute(ctx.taskId, ctx.taskId, { prompt, systemPrompt: ACCEPTANCE_SYSTEM_PROMPT, messages, tools: [], maxTokens: ACCEPTANCE_MAX_TOKENS }, ctx.abortSignal),
+        prompt
+      );
     } catch {
       return [];
     }
