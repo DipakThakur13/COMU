@@ -36383,6 +36383,55 @@ Find where each such line is built and make it exactly what the request says.`;
       }
       return [];
     }
+    function requestedTexts(request) {
+      const texts = /* @__PURE__ */ new Set();
+      const prose = request.replace(/```[\s\S]*?```/g, " ");
+      for (const m of prose.matchAll(/`([^`\n]+)`/g)) {
+        const t = m[1];
+        if (!/ /.test(t) || t.trim().length < 6 || /[<>=(){};[\]]/.test(t) || /^--?[a-z]/.test(t) || COMMAND_START.test(t) || /^(cd|git|ls|cat) /.test(t) || /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \//.test(t)) continue;
+        texts.add(t);
+      }
+      return [...texts];
+    }
+    function untestedTextFindings(request, files, testTexts) {
+      const findings = [];
+      for (const text of requestedTexts(request)) {
+        if (testTexts.some((t) => t.includes(text))) continue;
+        const file = files.find(
+          (f) => !isTestPath(f.path) && f.content.split("\n").some((line) => {
+            const at = line.indexOf(text);
+            return at > 0 && /["'`]/.test(line.slice(0, at));
+          })
+        );
+        if (!file) continue;
+        findings.push(
+          `The request gives the exact text \`${text}\`, and \`${file.path}\` writes it, but no test checks for it. A test that checks only that something is thrown, or only part of the output, passes whatever the text is and whichever case produces it. Add a test for each case the request says produces it, and for each case it says produces something else, checking the exact text.`
+        );
+        if (findings.length === 3) break;
+      }
+      return findings;
+    }
+    function reportsBugs(request) {
+      return /\b(bugs?|crash(es|ed|ing)?|broken|reported|regressions?|does not work|doesn't work|(is|are|comes?) (out )?wrong)\b/i.test(request);
+    }
+    function testKey(name) {
+      const unittest = name.match(/^(\w+) \([\w.]+\)$/);
+      if (unittest) return unittest[1];
+      const pytest = name.match(/::(\w+)(?:\[.*\])?$/);
+      if (pytest) return pytest[1];
+      return name.replace(/^.* > /, "").trim();
+    }
+    function addedTests(names, testFiles) {
+      return names.filter((name) => {
+        const key = testKey(name);
+        return key.length > 2 && testFiles.some((f) => f.after.includes(key) && !f.before.includes(key));
+      });
+    }
+    function passesOnOldCodeFinding(command, tests) {
+      const shown = tests.slice(0, 8).map((t) => `\`${t}\``).join(", ");
+      const more = tests.length > 8 ? ` and ${tests.length - 8} more` : "";
+      return `COMU ran \`${command}\` on a copy of the project with your changes to the code taken out and your tests kept. These tests you added passed there too: ${shown}${more}. A test that passes on the code as it was does not show a reported problem fixed. For each, find the problem in the request it is meant to show and make the test set it up exactly as the request describes (the input, the order, how and in what pieces it arrives); check that it fails on the old code and passes on yours. A test of behaviour that was already right can stay, but each reported problem needs one that fails on the old code.`;
+    }
     var MAX_LISTED_DIAGNOSTICS = 15;
     var keyOf = (d) => [d.severity, d.source ?? "", d.code ?? "", d.message.trim()].join("\0");
     function compareDiagnostics(before, after) {
@@ -36751,6 +36800,7 @@ ${memoryContext}` : ctx.userPrompt;
         const formatNoted = /* @__PURE__ */ new Map();
         const commandsRun = [];
         const workspacePath = (path5) => (0, import_node_path5.isAbsolute)(path5) ? (0, import_node_path5.relative)(ctx.workspaceRoot, path5).split("\\").join("/") : path5;
+        let lastTestRun;
         let idleCalls = 0;
         let changeMark = "";
         let stallNoted = false;
@@ -37019,7 +37069,16 @@ ${memoryContext}` : ctx.userPrompt;
                   ...unpassed,
                   ...extraArguments,
                   ...unrunEntryPoints(ctx.userPrompt, files, commandsRun),
-                  ...await this.untestedFunctions(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx),
+                  ...await this.untestedRequirements(ctx.userPrompt, files, changeSet, ctx.workspaceRoot, runtimeToolCtx),
+                  ...await this.testsPassingOnOldCode(ctx.userPrompt, ctx.workspaceRoot, changeSet, lastTestRun, workspacePath, (command) => {
+                    try {
+                      const tool = this.registry.get("execute_command");
+                      if (!approvalGate.requiresApproval(tool, { command })) return true;
+                      return approvalGate.findGrant(approvalGate.buildPayload(tool, { command }, { exists: false, content: void 0 })) !== void 0;
+                    } catch {
+                      return false;
+                    }
+                  }, runtimeToolCtx),
                   ...[unseenFormatsFinding(formats.map((f) => f.text).filter((text) => !formatsPrinted.has(text)))].filter((f) => f !== void 0)
                 ])
               });
@@ -37380,6 +37439,9 @@ ${result.stderr ?? ""}`;
                     if (outcome && command) {
                       changesSinceTests.clear();
                       oneOffSinceTests = 0;
+                      if (typeof tc.arguments?.command === "string") {
+                        lastTestRun = { command: tc.arguments.command, outcome, contents: commandsRun[commandsRun.length - 1]?.contents ?? /* @__PURE__ */ new Map() };
+                      }
                       const files = new Map(Array.from(changeSet.changes.values()).map((change) => [change.path, change.newContent]));
                       const run = testRuns.record(command, outcome, files);
                       const notes = [];
@@ -37604,18 +37666,19 @@ ${stallNote(idleCalls)}`;
         return findings;
       }
       /**
-       * Functions the request names that the change added or rewrote, in a project that has tests,
-       * when no test file mentions them (decision 0025). The test files are found and read as they
-       * are now, the model's own included.
+       * Functions the request names that the change added or rewrote, and exact text the request gives
+       * that the changed code writes, in a project that has tests, when no test file mentions them
+       * (decision 0025). The test files are found and read as they are now, the model's own included.
        */
-      async untestedFunctions(request, files, changeSet, workspaceRoot, toolCtx) {
+      async untestedRequirements(request, files, changeSet, workspaceRoot, toolCtx) {
         const changed = [];
         for (const change of changeSet.changes.values()) {
           if (typeof change.newContent !== "string") continue;
           const path5 = (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(workspaceRoot, change.path).split("\\").join("/") : change.path;
           for (const fn of changedRequestedFunctions(request, path5, change.originalContent ?? "", change.newContent)) changed.push({ path: path5, ...fn });
         }
-        if (changed.length === 0) return [];
+        const texts = requestedTexts(request);
+        if (changed.length === 0 && texts.length === 0) return [];
         let tests;
         try {
           const found = await this.executor.execute("find_files", { pattern: "**/*.{py,js,mjs,cjs,ts,mts,cts,jsx,tsx}" }, toolCtx);
@@ -37624,22 +37687,71 @@ ${stallNote(idleCalls)}`;
           return [];
         }
         if (tests.length === 0) return [];
-        const texts = files.filter((f) => isTestPath(f.path)).map((f) => f.content);
+        const testTexts = files.filter((f) => isTestPath(f.path)).map((f) => f.content);
         for (const path5 of tests.slice(0, 40)) {
           try {
             const read = await this.executor.execute("read_file", { path: path5 }, toolCtx);
-            if (typeof read?.content === "string") texts.push(read.content);
+            if (typeof read?.content === "string") testTexts.push(read.content);
           } catch {
           }
         }
         const findings = [];
         for (const fn of changed) {
           const word = new RegExp(`(?<![\\w$])${fn.name.replace(/\$/g, "\\$")}(?![\\w$])`);
-          if (texts.some((text) => word.test(text))) continue;
+          if (testTexts.some((text) => word.test(text))) continue;
           findings.push(untestedFunctionFinding(fn.path, fn.name, fn.added, request));
           if (findings.length === 3) break;
         }
+        if (texts.length > 0) findings.push(...untestedTextFindings(request, files, testTexts));
         return findings;
+      }
+      /**
+       * Tests the model added for a reported problem that pass on the code as it was (decision 0025).
+       * The last test command, if it ran on the code as it is now, is run again in a scratch copy of the
+       * workspace with each changed code file put back as it was and the test files kept; any test it
+       * added that passes there too is named. Only a command COMU may run without asking is run, and
+       * only for a request that reports something broken.
+       */
+      async testsPassingOnOldCode(request, workspaceRoot, changeSet, run, workspacePath, mayRun, toolCtx) {
+        if (!run || !reportsBugs(request)) return [];
+        const changes = Array.from(changeSet.changes.values()).map((change) => ({
+          path: workspacePath(change.path),
+          before: change.originalContent,
+          after: change.newContent,
+          created: change.operation === "CREATE"
+        }));
+        if (changes.some((c) => run.contents.get(c.path) !== c.after)) return [];
+        const testFiles = changes.filter((c) => isTestPath(c.path) && typeof c.after === "string").map((c) => ({ before: c.before ?? "", after: c.after }));
+        const added = addedTests(run.outcome.passed, testFiles);
+        const code = changes.filter((c) => !isTestPath(c.path));
+        if (added.length === 0 || code.length === 0 || !mayRun(run.command)) return [];
+        let copy;
+        try {
+          copy = await createScratchCopy(workspaceRoot);
+          for (const dir of ["node_modules", ".venv", "venv"]) {
+            if ((0, import_node_fs5.existsSync)((0, import_node_path5.join)(workspaceRoot, dir))) await import_node_fs5.promises.symlink((0, import_node_path5.join)(workspaceRoot, dir), (0, import_node_path5.join)(copy.root, dir), "dir");
+          }
+          for (const c of code) {
+            const target = (0, import_node_path5.join)(copy.root, c.path);
+            if (c.created || typeof c.before !== "string") {
+              await import_node_fs5.promises.rm(target, { force: true });
+            } else {
+              await import_node_fs5.promises.mkdir((0, import_node_path5.dirname)(target), { recursive: true });
+              await import_node_fs5.promises.writeFile(target, c.before);
+            }
+          }
+          const command = run.command.split(workspaceRoot).join(copy.root);
+          const res = await this.executor.execute("execute_command", { command }, { ...toolCtx, workspace: { ...toolCtx.workspace, rootPath: copy.root } });
+          const outcome = testOutcome(`${res?.stdout ?? ""}
+${res?.stderr ?? ""}`);
+          if (!outcome) return [];
+          const still = added.filter((name) => outcome.passed.includes(name));
+          return still.length > 0 ? [passesOnOldCodeFinding(run.command, still)] : [];
+        } catch {
+          return [];
+        } finally {
+          await copy?.remove().catch(() => void 0);
+        }
       }
       async unpassedParameters(changeSet, workspaceRoot, toolCtx) {
         const findings = [];
