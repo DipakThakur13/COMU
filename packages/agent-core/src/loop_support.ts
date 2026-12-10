@@ -817,6 +817,11 @@ export interface LineFormat {
   /** The fixed start or end, of two words or more, that marks a line as meant to be in this format. */
   prefix?: string;
   suffix?: string;
+  /**
+   * The fixed starts of every line the request writes out with a placeholder, this one's included
+   * (`deleted` of `deleted <path>`): this format's start after one of them is a line built twice.
+   */
+  starts: string[];
 }
 
 const PLACEHOLDER = /<[A-Za-z_][\w -]*>/g;
@@ -826,17 +831,19 @@ const COMMAND_START = /^(\$ |node |python3? |npm |npx |pnpm |yarn |deno |bun |go
 /** The output line formats a request gives in backticks, with <placeholders> in them. */
 export function lineFormats(request: string): LineFormat[] {
   const formats: LineFormat[] = [];
+  const starts: string[] = [];
   for (const m of request.matchAll(/`([^`\n]+)`/g)) {
     const text = m[1].trim();
     if (!new RegExp(PLACEHOLDER.source).test(text) || COMMAND_START.test(text) || / --?[a-z]/i.test(text)) continue;
     const parts = text.split(PLACEHOLDER);
+    if (parts[0].trim() && !starts.includes(parts[0].trim())) starts.push(parts[0].trim());
     const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
     const prefix = words(parts[0]) >= 2 ? parts[0].trimEnd() : undefined;
     const suffix = words(parts[parts.length - 1]) >= 2 ? parts[parts.length - 1].trimStart() : undefined;
     if (!prefix && !suffix) continue;
     const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const pattern = new RegExp(`^${parts.map(escape).join("\\S+")}$`);
-    if (!formats.some(f => f.text === text)) formats.push({ text, pattern, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}) });
+    if (!formats.some(f => f.text === text)) formats.push({ text, pattern, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}), starts });
   }
   return formats;
 }
@@ -847,7 +854,7 @@ export function formatMismatches(formats: readonly LineFormat[], output: string)
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.trimEnd();
     for (const f of formats) {
-      const meant = (f.prefix && line.startsWith(f.prefix)) || (f.suffix && line.endsWith(f.suffix));
+      const meant = (f.prefix && (line.startsWith(f.prefix) || prefixedTwice(line, f.prefix, f.starts))) || (f.suffix && line.endsWith(f.suffix));
       if (meant && !f.pattern.test(line) && !formats.some(other => other.pattern.test(line))) {
         if (!found.some(x => x.line === line)) found.push({ format: f.text, line });
         break;
@@ -855,6 +862,34 @@ export function formatMismatches(formats: readonly LineFormat[], output: string)
     }
   }
   return found;
+}
+
+/**
+ * The format's start right after the start of another line the request gives: `deleted would
+ * delete a.log`, where a new line was passed to code that already prints `deleted ` before it
+ * (round 13's js-cli-flag). Not prose or help text that happens to contain the words.
+ */
+function prefixedTwice(line: string, prefix: string, starts: readonly string[]): boolean {
+  const at = line.indexOf(` ${prefix} `);
+  return at > 0 && starts.includes(line.slice(0, at).trim());
+}
+
+/** The formats some line of the output fits exactly. */
+export function formatsSeen(formats: readonly LineFormat[], output: string): string[] {
+  const lines = output.split(/\r?\n/).map(l => l.trimEnd());
+  return formats.filter(f => lines.some(line => f.pattern.test(line))).map(f => f.text);
+}
+
+/**
+ * For the review: line formats the request gives that no command in the task has printed. In round
+ * 13, js-cli-flag ran its normal cleanup before each dry run, so the dry run found nothing to delete,
+ * printed only `0 files would be deleted`, and its `would delete <path>` lines, built wrong, were
+ * never seen.
+ */
+export function unseenFormatsFinding(unseen: readonly string[]): string | undefined {
+  if (unseen.length === 0) return undefined;
+  const list = unseen.map(f => `\`${f}\``).join(", ");
+  return `The request says the output has lines like ${list}, and no command you ran in this task printed ${unseen.length === 1 ? "such a line" : "lines like these"}. Run the program on input it will act on (set that input up again first if an earlier run used it up), and check each line it prints against the request, character for character.`;
 }
 
 /**

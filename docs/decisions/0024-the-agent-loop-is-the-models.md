@@ -98,7 +98,12 @@ around it rather than in front of it:
   it is named in the command's result, each line at most twice. Command lines (`node bin/x.js <dir>`)
   and fragments with less fixed text are not formats. `js-cli-flag` printed
   `would delete would delete old.txt` in four of eleven rounds; in round 11 the model saw it four
-  times and reported the flag as working.
+  times and reported the flag as working. A format's fixed words right after the start of another
+  line the request gives (`deleted would delete a.log`, where the request also has
+  `deleted <path>`) are named the same way. A format no command in the task has printed is named
+  in the review. In round 13 every dry run came after a normal run had deleted the files, so it
+  printed only `0 files would be deleted`, and its `deleted would delete a.log` lines were never
+  seen.
 - **Results are text**: numbered lines from `read_file`, `path:line: text` matches, a command's
   exit code and the end of its output, an edit's changed lines. `edit_file` accepts `oldText`
   pasted with the line numbers still on.

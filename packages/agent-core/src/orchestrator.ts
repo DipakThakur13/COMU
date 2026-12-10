@@ -53,6 +53,8 @@ import {
   lineFormats,
   formatMismatches,
   formatMismatchNote,
+  formatsSeen,
+  unseenFormatsFinding,
   samePlan,
   stallNote
 } from "./loop_support.js";
@@ -503,6 +505,8 @@ export class AgentOrchestrator {
     let sharedErrorNotes = 0;
     // The output line formats the request gives, and how often each misfit line has been named.
     const formats = lineFormats(ctx.userPrompt);
+    // The formats some command's output has fitted: one never printed is named in the review.
+    const formatsPrinted = new Set<string>();
     const formatNoted = new Map<string, number>();
     // Calls since the last change to a file (see STALL_NOTE_AT), and the change they are counted from.
     let idleCalls = 0;
@@ -837,7 +841,13 @@ export class AgentOrchestrator {
           const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
           messages.push({
             role: "user",
-            content: reviewMessage(ctx.userPrompt, diffs, [...interfaceFindings(ctx.userPrompt, files), ...speedFindings(ctx.userPrompt, files), ...leftovers, ...unpassed])
+            content: reviewMessage(ctx.userPrompt, diffs, [
+              ...interfaceFindings(ctx.userPrompt, files),
+              ...speedFindings(ctx.userPrompt, files),
+              ...leftovers,
+              ...unpassed,
+              ...[unseenFormatsFinding(formats.map(f => f.text).filter(text => !formatsPrinted.has(text)))].filter((f): f is string => f !== undefined)
+            ])
           });
           // The review may need to run something; a model that had its tools withdrawn gets a few
           // calls back for it, not a fresh budget.
@@ -1302,6 +1312,7 @@ export class AgentOrchestrator {
               }
               // Lines printed in a format the request gives, but not exactly: each said at most twice.
               if (formats.length > 0) {
+                for (const seen of formatsSeen(formats, output)) formatsPrinted.add(seen);
                 const fresh = formatMismatches(formats, output).filter(m => (formatNoted.get(m.line) ?? 0) < 2);
                 for (const m of fresh) formatNoted.set(m.line, (formatNoted.get(m.line) ?? 0) + 1);
                 if (fresh.length > 0) toolResultStr = `${toolResultStr}\n\n${formatMismatchNote(fresh)}`;

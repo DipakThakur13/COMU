@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath, formatsSeen, unseenFormatsFinding } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -495,6 +495,24 @@ describe("output in a format the request gives", () => {
     expect(formatMismatchNote(formatMismatches(lineFormats(request), "would delete would delete old.txt"))).toContain(
       "- `would delete would delete old.txt` does not fit `would delete <path>`"
     );
+  });
+
+  it("names a format's start after the start of another line the request gives, and not prose or help text", () => {
+    // Round 13: the dry-run path passed `would delete <path>` to code that prints `deleted ` first.
+    expect(lineFormats(request)[0].starts).toEqual(["would delete", "deleted"]);
+    const out = "deleted would delete a.log\n  --dry-run  prints 'would delete <path>' for each file\nusage: would delete files\nnothing would delete them";
+    expect(formatMismatches(lineFormats(request), out)).toEqual([{ format: "would delete <path>", line: "deleted would delete a.log" }]);
+  });
+
+  it("knows which formats some output has printed, and names the ones none has in the review", () => {
+    const formats = lineFormats(request);
+    // Round 13: each dry run came after a normal run that had deleted the files it would have listed.
+    expect(formatsSeen(formats, "deleted a.log\n1 files deleted\n0 files would be deleted")).toEqual(["<N> files would be deleted"]);
+    expect(formatsSeen(formats, "would delete a.log\n1 files would be deleted")).toEqual(["would delete <path>", "<N> files would be deleted"]);
+    expect(unseenFormatsFinding([])).toBeUndefined();
+    const finding = unseenFormatsFinding(["would delete <path>"])!;
+    expect(finding).toContain("The request says the output has lines like `would delete <path>`, and no command you ran in this task printed such a line.");
+    expect(finding).toMatch(/set that input up again first if an earlier run used it up/);
   });
 });
 

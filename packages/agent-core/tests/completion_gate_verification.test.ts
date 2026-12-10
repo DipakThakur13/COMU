@@ -517,6 +517,37 @@ describe("output that does not fit the format the request gives", () => {
     const noted = results.filter(c => c.includes("- `would delete would delete old.txt` does not fit `would delete <path>`"));
     expect(noted).toHaveLength(2);
   });
+
+  it("is named in the review when no command printed it at all", async () => {
+    // Round 13's js-cli-flag: each dry run came after a normal run had deleted the files, so it
+    // printed only `0 files would be deleted`, and the broken `would delete <path>` lines never showed.
+    const { registry } = workspace({ initial: "", passesWhen: () => true });
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async () => ({ exitCode: 0, stdout: "0 files would be deleted", stderr: "" })
+    });
+    const requests: any[] = [];
+    const model = new ScriptedModel([
+      write("w1", "bin/cleanup.js", "x\n"),
+      { text: "", toolCalls: [{ id: "c1", name: "execute_command", arguments: { command: "node bin/cleanup.js dir --days 1 --dry-run" } }] },
+      { text: "Done." },
+      { text: "Done." }
+    ]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    await run(model, registry, "Add a `--dry-run` option. With it, it prints `would delete <path>` for each file (like the normal `deleted <path>` lines), then `<N> files would be deleted`.");
+
+    const review = requests.at(-1).messages.find((m: any) => m.role === "user" && String(m.content).includes("no command you ran in this task printed"));
+    expect(review?.content).toContain("The request says the output has lines like `would delete <path>`, and no command you ran in this task printed such a line.");
+    expect(review?.content).not.toContain("`<N> files would be deleted`, and no command");
+  });
 });
 
 describe("a model that cannot stop inspecting its finished work", () => {
