@@ -242,6 +242,7 @@ done. Each run's table is in `results/<label>/summary.md`.
 | `holdout1-comu` | COMU | COMU as round 15 left it, on tasks it was never tuned on | 4 / 9 | 4.3M |
 | `holdout1-reference` | reference | The bar, straight after | 3 / 9 | 3.6M |
 | `holdout2-comu` | COMU | Round 16: the checks built from `holdout1-comu`'s failures | 4 / 9 | 3.6M |
+| `holdout3-comu` | COMU | The blind set's loop fixes, the review's request list, the retry budget | 6 / 9 | 4.0M |
 
 Both agents found the held-out tasks much harder than the core set: COMU passed 4 of 9 straight after
 13 of 13, the reference 3 of 9 after 9 of 13. COMU's checks were built from its failures on the
@@ -313,6 +314,16 @@ that the code writes but no test checks (`js-emitter`), and, for a request repor
 model's new tests run on a copy of the project with its changes to the code taken out, naming those
 that pass there too (`js-ndjson`). From this run on the held-out set has shaped COMU, so the
 [fresh tasks](#fresh-tasks) take over as the measure.
+
+`holdout3-comu` passed six, the most on this set: `js-ndjson`, `js-orders`, `js-promisify`,
+`js-retry`, `py-config` and `py-dates`. Counted by hidden tests, it passed 81 of 86, against
+`holdout2-comu`'s 75 and `holdout1-reference`'s 51. Its three failures were each a sentence half
+met:
+
+- `js-emitter` threw on every `"error"` event, where the request says to throw when there is no
+  listener;
+- `py-csv` lost the `\r` of a CRLF inside a quoted field;
+- `ts-cache` returned the cached list itself, so a caller sorting it changed the cache.
 
 ### Fresh results
 
