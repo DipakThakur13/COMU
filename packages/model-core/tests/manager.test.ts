@@ -134,6 +134,49 @@ describe("ModelRequestManager", () => {
     expect(timedOutEvents.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("retries a stream cut off after a long answer: time spent receiving is not spent waiting", async () => {
+    // The blind py-args, round 2: a two-minute answer cut off ("terminated") had used up the whole
+    // retry budget, so it was never tried again and the task failed.
+    let calls = 0;
+    const provider = createMockProvider(async (_req, ctx) => {
+      calls += 1;
+      if (calls === 1) {
+        for (let i = 0; i < 6; i++) {
+          ctx?.onDelta?.({ kind: "reasoning", text: "thinking " });
+          await new Promise(resolve => setTimeout(resolve, 40));
+        }
+        throw new Error("terminated");
+      }
+      return { text: "done", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } };
+    });
+    const manager = new ModelRequestManager(provider, onEvent, {
+      modelRequestTimeoutMs: 1000,
+      maxAttempts: 3,
+      retryBaseDelayMs: 1,
+      maxRetryTimeMs: 150
+    });
+    const res = await manager.execute("task-1", "run-1", DEFAULT_REQUEST);
+    expect(res.text).toBe("done");
+    expect(calls).toBe(2);
+  });
+
+  it("still gives up when the time spent waiting passes the budget", async () => {
+    let calls = 0;
+    const provider = createMockProvider(async () => {
+      calls += 1;
+      await new Promise(resolve => setTimeout(resolve, 200));
+      throw new Error("terminated");
+    });
+    const manager = new ModelRequestManager(provider, onEvent, {
+      modelRequestTimeoutMs: 1000,
+      maxAttempts: 3,
+      retryBaseDelayMs: 1,
+      maxRetryTimeMs: 150
+    });
+    await expect(manager.execute("task-1", "run-1", DEFAULT_REQUEST)).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
+
   it("retries a timeout once, and then stops", async () => {
     /*
      * The window measures silence, so a timeout means the provider sent nothing for the whole of it:

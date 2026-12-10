@@ -170,6 +170,8 @@ export class ModelRequestManager {
   ): Promise<ModelResponse> {
     const requestId = `req-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
     const startTime = Date.now();
+    // Time spent receiving answers, across attempts: not counted against the retry budget.
+    let receivingMs = 0;
     const deltaCounters = new Map<string, number>();
     const emitDelta = this.makeDeltaEmitter(taskId, runId, requestId, deltaCounters);
     let attempt = 1;
@@ -203,6 +205,8 @@ export class ModelRequestManager {
       } as ModelRequestStartedEvent);
 
       const attemptStartTime = Date.now();
+      // When this attempt last received something: time spent receiving an answer is not waiting.
+      let lastReceivedAt: number | undefined;
       const controller = new AbortController();
       let timer: NodeJS.Timeout | undefined;
 
@@ -239,6 +243,7 @@ export class ModelRequestManager {
         maxAttempts: this.config.maxAttempts,
         startedAt: attemptStartTime,
         onDelta: delta => {
+          lastReceivedAt = Date.now();
           armTimeout();
           emitDelta(delta);
         }
@@ -283,7 +288,14 @@ export class ModelRequestManager {
       } catch (error: any) {
         const isTimeout = error instanceof ProviderTimeoutError;
         const isAbort = error.name === "AbortError" || parentSignal?.aborted;
-        const elapsedTotal = Date.now() - startTime;
+        /*
+         * The retry budget counts waiting, not answering. A stream cut off ("terminated") after two
+         * minutes of a healthy answer used to have spent the whole 60-second budget, so it was never
+         * tried again and the task failed (the blind py-args, round 2). The time an attempt spent
+         * receiving is taken off, as the timeout already measures silence and not length.
+         */
+        if (lastReceivedAt !== undefined) receivingMs += lastReceivedAt - attemptStartTime;
+        const elapsedTotal = Date.now() - startTime - receivingMs;
         
         let sanitizedMessage = this.sanitizeError(error);
 
