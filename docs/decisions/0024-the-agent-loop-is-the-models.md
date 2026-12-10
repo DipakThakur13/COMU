@@ -49,6 +49,14 @@ around it rather than in front of it:
   check's output, is handed back to the model to fix, up to `maxRepairAttempts` rounds (3), within
   the task's time budget. Then the completion gate judges what it sees. Checks that cannot run make
   the task *completed, not verified*, with the reason, never *failed*.
+- **An answer cut off at the output limit is not the model stopping.** When the provider reports
+  that it stopped the answer at its length limit (`finish_reason: "length"`, Ollama's
+  `done_reason`), and the answer has no call and no words for the person, only reasoning, the model
+  is told the reasoning is gone and asked to take the step it had settled on, with short reasoning.
+  This happens at most three times in a row. In rounds 11 and 12, `js-lru` reasoned for two minutes
+  about whether its test or its code was wrong, reached 16,384 tokens, and was taken as done: the
+  checks ran and a repair round went on work not yet made. A cut-off answer with words in it is a
+  long report and still ends the task.
 - **A model going round in circles is stopped.** Three identical calls in a row get a note. Once
   something has changed, twelve calls that change nothing get a note saying so, and at twenty-four
   the tools are withdrawn so the model writes its report (a check handed back as failing restores

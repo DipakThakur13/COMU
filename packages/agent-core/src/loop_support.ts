@@ -257,6 +257,16 @@ export function samePlan(a: TaskPlan, b: TaskPlan): boolean {
  */
 export const PLAN_DONE_NOTE = "Every step in the plan is done. If the work is finished, reply now with your final report and no tool call; if something is left, do it with the other tools.";
 
+/**
+ * Said when an answer was cut off at the output limit before it made a call. Taken as the model
+ * stopping, it ran the checks and spent a repair round on work not yet made: in round 12, js-lru
+ * reasoned for two minutes and 52,000 characters about whether its test or its code was wrong,
+ * reached the limit, and lost all of it. Given at most MAX_TRUNCATED_IN_A_ROW times in a row.
+ */
+export const TRUNCATED_NOTE =
+  "Your last answer was cut off at the output limit while you were still thinking, before you called a tool: nothing was done, and that reasoning is gone. Do not work it all out again from the start. Take the step you had settled on now, with a tool call, and keep your reasoning short; if you are torn between two readings, check one with a quick command instead of reasoning through both.";
+export const MAX_TRUNCATED_IN_A_ROW = 3;
+
 export const PLAN_WITHDRAWN_NOTE =
   "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
 

@@ -390,6 +390,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
           text: extracted.text,
           thinking: extracted.thinking,
           toolCalls,
+          ...(data.choices[0].finish_reason === "length" ? { truncated: true } : {}),
           usage: {
             promptTokens: data.usage?.prompt_tokens ?? 0,
             completionTokens: data.usage?.completion_tokens ?? 0,
@@ -418,6 +419,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
 
     let fullText = "";
     let fullReasoning = "";
+    let finishReason: string | undefined;
     const toolCallsMap = new Map<number, any>();
     let promptTokens = 0;
     let completionTokens = 0;
@@ -454,6 +456,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
               totalTokens = data.usage.total_tokens ?? totalTokens;
             }
 
+            if (data.choices?.[0]?.finish_reason) finishReason = data.choices[0].finish_reason;
             if (!data.choices || !data.choices[0] || !data.choices[0].delta) continue;
 
             const delta = data.choices[0].delta;
@@ -520,6 +523,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       text: extracted.text,
       thinking: extracted.thinking,
       toolCalls,
+      ...(finishReason === "length" ? { truncated: true } : {}),
       usage: { promptTokens, completionTokens, totalTokens }
     };
   }

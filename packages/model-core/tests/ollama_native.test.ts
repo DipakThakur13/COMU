@@ -105,6 +105,15 @@ describe("OllamaProvider over /api/chat", () => {
     expect(deltas).toEqual(["reasoning:look first", "text:Reading"]);
   });
 
+  it("says when the answer stopped at the output limit", async () => {
+    daemon({ capabilities: ["completion", "thinking"], model_info: {} }, () =>
+      ndjson([{ message: { role: "assistant", thinking: "still weighing it" }, done: false }, { message: { content: "" }, done: true, done_reason: "length" }])
+    );
+    expect((await new OllamaProvider(undefined, "ollama:qwen3").generate({ prompt: "x" })).truncated).toBe(true);
+    daemon({ capabilities: ["completion"], model_info: {} }, () => ndjson([{ message: { content: "hi" }, done: true, done_reason: "stop" }]));
+    expect((await new OllamaProvider(undefined, "ollama:gemma2").generate({ prompt: "x" })).truncated).toBeUndefined();
+  });
+
   it("refuses an agent request to a model without tool support, in words a person can act on", async () => {
     const bodies = daemon({ capabilities: ["completion"], model_info: {} }, () => ndjson([]));
     const provider = new OllamaProvider(undefined, "ollama:gemma2");

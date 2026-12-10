@@ -23,6 +23,8 @@ import { formatToolResult, MAX_COMMAND_OUTPUT } from "./tool_output.js";
 import {
   PLAN_WITHDRAWN_NOTE,
   PLAN_DONE_NOTE,
+  TRUNCATED_NOTE,
+  MAX_TRUNCATED_IN_A_ROW,
   REPEAT_NOTE,
   STALL_NOTE_AT,
   STALL_WITHDRAWN_NOTE,
@@ -515,6 +517,7 @@ export class AgentOrchestrator {
     const recentCalls: string[] = [];
     /** Model answers in a row that only updated the plan. */
     let planOnlyStreak = 0;
+    let truncatedInARow = 0;
 
     // Where things are in the repository, ranked for this request, when the host asks for a map. A
     // task that only talks is not given one.
@@ -726,6 +729,15 @@ export class AgentOrchestrator {
         content: response.text,
         toolCalls: response.toolCalls
       });
+
+      // Cut off at the output limit while still thinking, before any call or any word to the person:
+      // the provider stopped it, not the model. (A long final report that is cut off still ends.)
+      if (response.truncated && !response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
+        truncatedInARow++;
+        messages.push({ role: "user", content: TRUNCATED_NOTE });
+        continue;
+      }
+      truncatedInARow = 0;
 
       /*
        * The model stopped calling tools: it says it is done. A task that changed files is checked

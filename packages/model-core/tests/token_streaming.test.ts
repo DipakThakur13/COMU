@@ -52,6 +52,25 @@ describe("Provider token streaming", () => {
     }
   });
 
+  it("says when the provider cut the answer off at the output limit", async () => {
+    // Round 12's js-lru: 52,000 characters of reasoning, cut off at 16,384 tokens, no call.
+    const run = async (finish: string) => {
+      globalThis.fetch = vi.fn(async () => new Response(sseStream([
+        deltaFrame(undefined, "still weighing the test against the code"),
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: finish }] })}\n\n`,
+        "data: [DONE]\n\n"
+      ]), { status: 200 })) as any;
+      try {
+        const provider = new OpenAICompatibleProvider("k", "http://127.0.0.1:1/v1", "m", OLLAMA_CAPABILITY_PROFILE);
+        return await provider.generate({ prompt: "hi" } as ModelRequest, {} as ModelRequestContext);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    };
+    expect((await run("length")).truncated).toBe(true);
+    expect((await run("stop")).truncated).toBeUndefined();
+  });
+
   it("a throwing delta consumer never breaks generation", async () => {
     globalThis.fetch = vi.fn(async () => new Response(sseStream([
       deltaFrame("safe"),

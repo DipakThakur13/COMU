@@ -48,6 +48,8 @@ export interface ModelResponse {
   text: string;
   thinking?: string;
   toolCalls?: ToolCall[];
+  /** The provider stopped it at the output limit (finish_reason "length"), not the model. */
+  truncated?: boolean;
   usage?: {
     promptTokens: number;
     completionTokens: number;

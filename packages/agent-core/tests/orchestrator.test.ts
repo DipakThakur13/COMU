@@ -4,7 +4,7 @@ import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
 import { ToolExecutor, ToolRegistry } from "@comu/tool-core";
 import { ComuDiffEngine } from "@comu/diff-engine";
-import { PLAN_DONE_NOTE } from "../src/loop_support.js";
+import { PLAN_DONE_NOTE, TRUNCATED_NOTE, MAX_TRUNCATED_IN_A_ROW } from "../src/loop_support.js";
 
 class MockModel implements ModelProvider {
   id = "mock";
@@ -362,6 +362,51 @@ describe("Agent Orchestrator M6", () => {
     expect(content).toBe("v3");
     const failedEdit = events.find(e => e.type === "tool.completed" && e.tool === "edit_file");
     expect(failedEdit.result.error).toMatch(/oldText not found/);
+  });
+});
+
+describe("an answer cut off at the output limit", () => {
+  const ask = async (responses: any[]) => {
+    const model = new MockModel();
+    const lastMessages: any[] = [];
+    const generate = model.generate.bind(model);
+    model.generate = async (req: any) => {
+      lastMessages.push(req.messages?.at(-1));
+      return generate(req);
+    };
+    model.responses = responses;
+    const registry = new ToolRegistry();
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const res = await orchestrator.run({
+      taskId: "t-cut",
+      workspaceRoot: "/fake",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Explain the module",
+      mode: "ASK",
+      limits: { maxSteps: 10, maxToolCalls: 10, maxExecutionTimeMs: 5000 },
+      onEvent: () => {}
+    });
+    return { res, lastMessages };
+  };
+  const cut = { text: "", thinking: "still weighing the test against the code", truncated: true };
+
+  it("is not taken as the model stopping: it is asked to act on what it had settled", async () => {
+    // Round 12's js-lru: two minutes of reasoning cut off with no call was taken as done; the
+    // checks ran and a repair round was spent on work not yet made.
+    const { res, lastMessages } = await ask([cut, { text: "It reads the config." }]);
+    expect(res.status).toBe("completed");
+    expect(lastMessages[1]).toEqual({ role: "user", content: TRUNCATED_NOTE });
+    expect(res.finalText).toBe("It reads the config.");
+  });
+
+  it("ends as usual after three in a row, and a cut-off report with words in it ends at once", async () => {
+    const many = await ask([cut, cut, cut, cut, { text: "never asked for" }]);
+    expect(many.lastMessages.filter(m => m?.content === TRUNCATED_NOTE)).toHaveLength(MAX_TRUNCATED_IN_A_ROW);
+    expect(many.lastMessages).toHaveLength(MAX_TRUNCATED_IN_A_ROW + 1);
+    const report = await ask([{ text: "A long report that ran o", truncated: true }, { text: "never asked for" }]);
+    expect(report.lastMessages).toHaveLength(1);
+    expect(report.res.finalText).toBe("A long report that ran o");
   });
 });
 

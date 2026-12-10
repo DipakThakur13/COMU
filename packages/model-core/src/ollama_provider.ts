@@ -354,6 +354,7 @@ export class OllamaProvider extends OpenAICompatibleProvider {
       text: extracted.text,
       thinking: extracted.thinking,
       toolCalls,
+      ...(final?.done_reason === "length" ? { truncated: true } : {}),
       usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }
     };
   }
