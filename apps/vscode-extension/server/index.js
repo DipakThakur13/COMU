@@ -23553,7 +23553,10 @@ var require_dist3 = __commonJS({
         try {
           tool = this.registry.get(toolCall.name);
         } catch (e) {
-          return { type: "error", error: `UNKNOWN_TOOL: ${toolCall.name}` };
+          return {
+            type: "error",
+            error: `UNKNOWN_TOOL: ${toolCall.name}. There is no tool by that name; use only the tools you were given. If the work is done, reply with your final report as plain text, with no tool call.`
+          };
         }
         const contractValidation = validateContract(tool.name, tool.capabilities);
         if (!contractValidation.valid) {
@@ -35547,6 +35550,43 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     }
     var MAX_REVIEW_DIFF = 16e3;
     var MAX_REVIEW_REQUEST = 4e3;
+    var MAX_REQUIREMENTS = 30;
+    var MAX_REQUIREMENT_CHARS = 400;
+    var ABBREVIATIONS = /\b(e\.g|i\.e|etc|vs|cf|approx|incl|no)\.(?=\s)/gi;
+    function requestRequirements(request) {
+      const withoutCode = request.replace(/\s*```[\s\S]*?```/g, " [the example shown in the request]\n\n");
+      const units = [];
+      let current = [];
+      const flush = () => {
+        if (current.length > 0) units.push(current.join(" "));
+        current = [];
+      };
+      for (const raw of withoutCode.split("\n")) {
+        const line = raw.trim();
+        if (!line) {
+          flush();
+          continue;
+        }
+        const item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+        if (item) {
+          flush();
+          current.push(item[1]);
+        } else {
+          current.push(line);
+        }
+      }
+      flush();
+      const sentences = [];
+      for (const unit of units) {
+        const guarded = unit.replace(ABBREVIATIONS, "$1\0");
+        for (const piece of guarded.split(/(?<=[.!?])\s+(?=[A-Z`"'(\[])/)) {
+          const sentence = piece.replace(/\u0000/g, ".").trim();
+          if (sentence.split(/\s+/).length < 3) continue;
+          sentences.push(sentence.length > MAX_REQUIREMENT_CHARS ? `${sentence.slice(0, MAX_REQUIREMENT_CHARS)}\u2026` : sentence);
+        }
+      }
+      return sentences.slice(0, MAX_REQUIREMENTS);
+    }
     function reviewMessage(request, diffs, findings = []) {
       const ask = request.length > MAX_REVIEW_REQUEST ? `${request.slice(0, MAX_REVIEW_REQUEST)}\u2026` : request;
       let shown = "";
@@ -35575,6 +35615,16 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       if (cut.length > 0) lines.push("", `Not shown, to keep this short; read them yourself: ${cut.join(", ")}.`);
       if (findings.length > 0) {
         lines.push("", "COMU checked the change against the request and found:", ...findings.map((f) => `- ${f}`), "Fix these first.");
+      }
+      const requirements = requestRequirements(request);
+      if (requirements.length >= 2) {
+        lines.push(
+          "",
+          "The request, a sentence at a time:",
+          ...requirements.map((r, i) => `R${i + 1}. ${r}`),
+          "",
+          `For each sentence that asks for something, find the test that checks it: one whose expected value comes from that sentence, and that would fail if the code did not do it. Where a sentence asks for several things, each needs checking. Where no test checks it, write one now, with the request's own expected value, and run it. A sentence that only describes the situation needs none. In your final report, list each R number with the test that checks it, or "describes only".`
+        );
       }
       lines.push(
         "",
@@ -35629,10 +35679,10 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       return n;
     }
     var REPEAT_NOTE = "Note: this is the third time in a row you made exactly this call. Repeating it will not change the result: read the error or output above, and try a different approach.";
-    var FINISH_NAMES = /* @__PURE__ */ new Set(["finish", "final_report", "final_answer", "done", "complete", "complete_task", "task_complete", "attempt_completion", "submit", "end_task"]);
+    var FINISH_NAME = /^(?:final|finali[sz]e|finish|done|complete|completed|submit|end|end_task|stop|attempt_completion|(?:final|finish|complete|submit|end|task)_(?:report|answer|response|task|complete|completed|done|result))$/;
     function finishCall(calls, isTool) {
       if (!calls || calls.length === 0) return void 0;
-      if (!calls.every((c) => FINISH_NAMES.has(String(c.name).toLowerCase()) && !isTool(c.name))) return void 0;
+      if (!calls.every((c) => FINISH_NAME.test(String(c.name).toLowerCase()) && !isTool(c.name))) return void 0;
       const args = calls[0].arguments ?? {};
       const said = [args.result, args.message, args.summary, args.answer, args.text, args.final_answer].find((v) => typeof v === "string" && v.trim());
       return typeof said === "string" ? said : " ";
@@ -35649,6 +35699,24 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     var TRUNCATED_NOTE = "Your last answer was cut off at the output limit while you were still thinking, before you called a tool: nothing was done, and that reasoning is gone. Do not work it all out again from the start. Take the step you had settled on now, with a tool call, and keep your reasoning short; if you are torn between two readings, check one with a quick command instead of reasoning through both.";
     var MAX_TRUNCATED_IN_A_ROW = 3;
     var EMPTY_ANSWER_NOTE = "Your last answer was empty: no words and no tool call, so nothing was done. If you were still working it out, take the step you had settled on now, with a tool call, and keep your reasoning short. If the work is done, write your final report.";
+    function lostCallSuspected(response) {
+      if (response.toolCalls?.length || response.text?.trim()) return false;
+      const spent = response.usage?.completionTokens ?? 0;
+      const shown = ((response.thinking ?? "").length + (response.text ?? "").length) / 4;
+      return spent > 300 && spent > 2 * shown + 200;
+    }
+    function lostCallNote(completionTokens) {
+      return `Your last answer used ${completionTokens} output tokens, but none of it arrived as words or as a tool call COMU could read: most likely a call too long or malformed to parse, such as a whole file in one write. Nothing was done. If you were writing a file, write it in parts: a first, short version in one call, then the rest with edit_file, a part per call. Keep each call's arguments short.`;
+    }
+    function announcesAction(text) {
+      const t = (text ?? "").trim();
+      if (!t || t.length > 600) return false;
+      const last = t.split(/\n\s*\n/).at(-1).trim();
+      if (/\blet me know\b/i.test(last)) return false;
+      if (/:$/.test(last) && !/^#/.test(last)) return true;
+      return /^(?:(?:now|next|first|then|ok(?:ay)?|alright|great|good)[,!.]?\s+)?(?:let me|let's|i(?:'ll| will| am going to|'m going to| need to| should)|we need to)\b/i.test(last);
+    }
+    var ANNOUNCED_NOTE = "You said what you would do next but made no tool call, so nothing was done. Make that call now. If the work is already done, write your final report instead.";
     var PLAN_WITHDRAWN_NOTE = "You have only updated the plan for three answers in a row: the plan is set, and update_plan is no longer available in this task. Do the work now with the other tools.";
     function asksForSameResults(request) {
       return /\b(without changing (its |their |the )?(results?|behaviou?r|output)|same (results?|output|behaviou?r)|(results?|behaviou?r|output) (must |should )?(stay|stays|remain|remains|be|is|are) (unchanged|the same|identical)|behaviou?r-preserving|refactor(ing)? (it |this )?without|(keep|leave) \S+( \S+)? (working|behaving) (as|the way) (it|they) (does|do) now)\b/i.test(request);
@@ -37034,6 +37102,7 @@ ${memoryContext}` : ctx.userPrompt;
         const recentCalls = [];
         let planOnlyStreak = 0;
         let truncatedInARow = 0;
+        let announcedNotes = 0;
         const repoMap = toolsEnabled ? await mapForTask(ctx, this.model.getCapabilities?.().maxContextTokens) : void 0;
         const systemPrompt = [
           buildTaskSystemPrompt({
@@ -37204,10 +37273,18 @@ ${memoryContext}` : ctx.userPrompt;
           });
           if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
             truncatedInARow++;
-            messages.push({ role: "user", content: response.truncated ? TRUNCATED_NOTE : EMPTY_ANSWER_NOTE });
+            messages.push({
+              role: "user",
+              content: response.truncated ? TRUNCATED_NOTE : lostCallSuspected(response) ? lostCallNote(response.usage.completionTokens) : EMPTY_ANSWER_NOTE
+            });
             continue;
           }
           truncatedInARow = 0;
+          if (!response.toolCalls?.length && toolsEnabled && announcedNotes < 2 && announcesAction(response.text)) {
+            announcedNotes++;
+            messages.push({ role: "user", content: ANNOUNCED_NOTE });
+            continue;
+          }
           if (!response.toolCalls || response.toolCalls.length === 0) {
             const mustCheck = toolsEnabled && contract.expectedMutation && contract.verificationRequired;
             if (mustCheck && !currentVerification()) {
@@ -37653,6 +37730,7 @@ ${diagnosticsNote}`;
 
 ${noticedNote}`;
                   if (tc.name === "execute_command" && result && typeof result === "object") {
+                    await this.syncCommandChanges(changeSet, toolCtx);
                     const output = `${result.stdout ?? ""}
 ${result.stderr ?? ""}`;
                     if (commandsRun.length < 400) {
@@ -37979,6 +38057,25 @@ ${res?.stderr ?? ""}`);
           return [];
         } finally {
           await copy?.remove().catch(() => void 0);
+        }
+      }
+      /**
+       * Files COMU is tracking that a command the model ran has changed (`sed -i`, `echo >> file`), taken
+       * into the change set as the task's own changes. Without this the completion gate saw a file that
+       * no longer matched COMU's record and failed the task as changed from outside: in 10 benchmark
+       * runs, 8 of them on work that passed every hidden test (the blind ts-router added a trailing
+       * newline with `echo "" >> src/router.ts`). A change made by anyone else between commands is still
+       * caught at the gate.
+       */
+      async syncCommandChanges(changeSet, toolCtx) {
+        for (const record of Array.from(changeSet.changes.values())) {
+          if (!record.newHash) continue;
+          try {
+            const read = await this.executor.execute("read_file", { path: record.path }, toolCtx);
+            if (typeof read?.content !== "string" || !read.hash || read.truncated || read.hash === record.newHash) continue;
+            this.diffEngine.recordChange(changeSet, record.path, record.operation, read.content, record.originalContent, record.originalHash, read.hash);
+          } catch {
+          }
         }
       }
       /**

@@ -371,3 +371,40 @@ Decision 0028's tester ran in three tasks and named nothing. Four of its five an
 10,000-token limit while still reasoning, so it wrote one file in three tasks. It cost about three
 minutes a task. After a second replay, the tester is off by default (decision 0028).
 
+### Blind results
+
+| Run | Agent | What it measured | Passed | Hidden tests | Tokens |
+| --- | --- | --- | --- | --- | --- |
+| `blind1-comu` | COMU | COMU as fresh2 left it (the entry-point check added), on six tasks nothing was tuned on | 0 / 6 | 46 / 64 | 6.6M |
+
+`blind1-comu` passed no task, though every task passed most of its hidden tests: 46 of 64 overall,
+and four tasks lost only one to four. Its failures had two shapes:
+
+- **The loop ended the work badly (four tasks).**
+  - `py-args` and `py-cron` ended on an answer that only announced the next step ("Now let me add
+    comprehensive tests to…:"). COMU took it as the final report. In `py-args` four empty answers
+    came first, each spending about 1,000 output tokens with almost nothing to show: most likely a
+    tool call the provider could not parse.
+  - `js-template` was done and its tests passed, but the model called a tool named `final` eleven
+    times, writing and deleting a FINAL_REPORT.md between calls, until the 100-call limit.
+  - `ts-router` (9 of 10) added a newline to two files with `echo "" >> …`. COMU's completion gate
+    then failed the task as changed from outside; 10 runs across the benchmark's history had ended
+    that way, 8 of them on work that passed every hidden test.
+- **A sentence of the request that no test checked.** For example:
+  - `js-merge`: arrays shared with the layers;
+  - `py-cron`: month names in any case, and an error for an expression that never runs;
+  - `py-todo`: `list` creating the file, `-1` as a bad id, and a failed `add` creating the file;
+  - `ts-router`: `HEAD` falling back to `GET`.
+
+Each loop failure now has a fix:
+
+- an answer that only announces a step is asked for the step;
+- an empty answer that spent far more tokens than it shows is told a call was likely lost, and to
+  write in parts;
+- `final` and other finish-like names end the task;
+- files a command changed join the change set.
+
+For the second shape, the review now lists the request a sentence at a time and asks for the test
+behind each. These fixes came from reading `blind1-comu`, so later blind runs measure them on tasks
+they were built from.
+
