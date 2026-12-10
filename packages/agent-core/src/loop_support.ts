@@ -293,8 +293,13 @@ export function repeatCount(recent: readonly string[]): number {
 export const REPEAT_NOTE =
   "Note: this is the third time in a row you made exactly this call. Repeating it will not change the result: read the error or output above, and try a different approach.";
 
-/** Tool names models trained on other harnesses use to say they are done. None is a COMU tool. */
-const FINISH_NAMES = new Set(["finish", "final_report", "final_answer", "done", "complete", "complete_task", "task_complete", "attempt_completion", "submit", "end_task"]);
+/**
+ * Tool names models trained on other harnesses use to say they are done. None is a COMU tool. A
+ * pattern, not a list: in the blind js-template the model, its work done and its tests passing,
+ * called `final` eleven times, each answered "UNKNOWN_TOOL", and wrote and deleted a FINAL_REPORT.md
+ * between them until the call limit.
+ */
+const FINISH_NAME = /^(?:final|finali[sz]e|finish|done|complete|completed|submit|end|end_task|stop|attempt_completion|(?:final|finish|complete|submit|end|task)_(?:report|answer|response|task|complete|completed|done|result))$/;
 
 /**
  * When every call in a response is one of those (and not a tool this registry has), the model is
@@ -302,7 +307,7 @@ const FINISH_NAMES = new Set(["finish", "final_report", "final_answer", "done", 
  */
 export function finishCall(calls: Array<{ name: string; arguments?: any }> | undefined, isTool: (name: string) => boolean): string | undefined {
   if (!calls || calls.length === 0) return undefined;
-  if (!calls.every(c => FINISH_NAMES.has(String(c.name).toLowerCase()) && !isTool(c.name))) return undefined;
+  if (!calls.every(c => FINISH_NAME.test(String(c.name).toLowerCase()) && !isTool(c.name))) return undefined;
   const args = calls[0].arguments ?? {};
   const said = [args.result, args.message, args.summary, args.answer, args.text, args.final_answer].find(v => typeof v === "string" && v.trim());
   return typeof said === "string" ? said : " ";

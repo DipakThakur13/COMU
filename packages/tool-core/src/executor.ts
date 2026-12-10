@@ -40,7 +40,11 @@ export class ToolExecutor {
     try {
       tool = this.registry.get(toolCall.name);
     } catch (e) {
-      return { type: "error", error: `UNKNOWN_TOOL: ${toolCall.name}` };
+      // A small model calls a tool another harness gave it (`final`, `report`) when it means to stop.
+      return {
+        type: "error",
+        error: `UNKNOWN_TOOL: ${toolCall.name}. There is no tool by that name; use only the tools you were given. If the work is done, reply with your final report as plain text, with no tool call.`
+      };
     }
 
     // Contract validation provided by caller (AgentOrchestrator)

@@ -110,6 +110,15 @@ describe("a model saying it is done the way another harness taught it", () => {
   it("takes finish, attempt_completion and submit as done, with what was said in the call", () => {
     expect(finishCall([{ name: "attempt_completion", arguments: { result: "Fixed the bug." } }], none)).toBe("Fixed the bug.");
     expect(finishCall([{ name: "finish", arguments: {} }], none)).toBe(" ");
+    for (const name of ["final", "Final", "finalize", "final_report", "final_answer", "complete_task", "task_complete", "task_done", "submit_result", "end_task", "done"]) {
+      expect(finishCall([{ name, arguments: {} }], none)).toBe(" ");
+    }
+  });
+
+  it("does not take a tool merely named like work as done", () => {
+    for (const name of ["finalize_order", "complete_path", "submit_form", "ending", "stop_server", "report"]) {
+      expect(finishCall([{ name, arguments: {} }], none)).toBeUndefined();
+    }
   });
 
   it("leaves real tool calls alone, and a registered tool of that name", () => {
