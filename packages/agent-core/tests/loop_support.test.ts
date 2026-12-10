@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote } from "../src/loop_support.js";
+import { CORE_TOOLS, REPEAT_NOTE, callKey, checksFailedMessage, finishCall, offeredToolNames, planFromModel, repeatCount, reviewMessage, interfaceFindings, asksForSameResults, asksForSpeed, speedFindings, renamedNames, renameLeftoverFinding, addedParameters, callPasses, unpassedParameterFinding, testOutcome, regressedTests, regressionNote, TestRunHistory, stuckTestsNote, STUCK_TEST_RUNS, lineFormats, formatMismatches, formatMismatchNote, sharedError, sharedErrorNote, isTestPath } from "../src/loop_support.js";
 import type { VerificationResult } from "@comu/protocol";
 
 describe("the tools a task is offered", () => {
@@ -431,6 +431,39 @@ describe("the runs of a test command in a task", () => {
     const broken = new TestRunHistory();
     const all = [1, 2, 3, 4, 5].map(i => broken.record("npm test", run([], ["a", "b"]), files(`v${i}`)));
     expect(all.at(-1)!.stuck).toEqual([]);
+  });
+
+  it("names the files the latest changes went to while a test is stuck, and those they left the same", () => {
+    // Round 12's js-lru: the test file was edited early on, then src/lru.js was rewritten seven
+    // times against it. Only the latest changes count, or the early edits would hide that.
+    const h = new TestRunHistory();
+    const snap = (code: string, test: string) => new Map([["src/lru.js", code], ["test/lru.test.js", test]]);
+    h.record("node --test", run(["a"], ["b"]), snap("c1", "t1"));
+    h.record("node --test", run(["a"], ["b"]), snap("c1", "t2"));
+    h.record("node --test", run(["a"], ["b"]), snap("c2", "t2"));
+    const first = h.record("node --test", run(["a"], ["b"]), snap("c3", "t2"));
+    expect(first.stuck).toEqual(["b"]);
+    expect(first.recentlyChanged).toEqual(["src/lru.js", "test/lru.test.js"]);
+    const next = h.record("node --test", run(["a"], ["b"]), snap("c4", "t2"));
+    expect(next.stuckRuns).toBe(5);
+    expect(next.recentlyChanged).toEqual(["src/lru.js"]);
+    expect(next.recentlyUnchanged).toEqual(["test/lru.test.js"]);
+    // A rerun with nothing changed does not move the window.
+    expect(h.record("node --test", run(["a"], ["b"]), snap("c4", "t2")).recentlyChanged).toEqual(["src/lru.js"]);
+  });
+
+  it("points at test files written in the task when only the code changed", () => {
+    const plain = stuckTestsNote("node --test", ["b"], 4);
+    expect(stuckTestsNote("node --test", ["b"], 4, { changed: ["src/lru.js"], ownTests: [] })).toBe(plain);
+    const note = stuckTestsNote("node --test", ["b"], 4, { changed: ["src/lru.js"], ownTests: ["test/lru.test.js"] });
+    expect(note.startsWith(plain)).toBe(true);
+    expect(note).toContain("Your last 3 changes went to `src/lru.js` and not to `test/lru.test.js`. That test file was written in this task, so it is as likely to be wrong as the code.");
+    expect(note).toMatch(/Read the failing test there now/);
+  });
+
+  it("tells test files by their paths", () => {
+    for (const p of ["test/lru.test.js", "tests/test_api.py", "src/__tests__/a.ts", "a.spec.ts", "pkg/x_test.go", "test_cli.py", "lib/b.test.mjs"]) expect(isTestPath(p)).toBe(true);
+    for (const p of ["src/lru.js", "testing.py", "src/contest.js", "latest/a.js"]) expect(isTestPath(p)).toBe(false);
   });
 
   it("asks for the stuck test to be checked by hand against the request", () => {

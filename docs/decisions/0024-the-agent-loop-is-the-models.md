@@ -67,6 +67,12 @@ around it rather than in front of it:
   failing, the suite is broken as a whole (a syntax error, a failed import). node's `describe()`
   rows are left out: they only repeat their tests. When a test run's output is longer than the
   model is shown, the result also lists the failing tests COMU read from all of it.
+  When the last three changes all went to the code, and a test file written in the same task stayed
+  the same, the note names both and says that test file is as likely to be wrong as the code: what
+  it sets up, calls and expects. In round 12, `js-lru` rewrote `src/lru.js` seven times against
+  seven failing tests of its own; the hidden tests passed, so the code was right. Its tests expected
+  keys in the wrong order and moved a clock the cache never read. A test file that was there before
+  the task is not named this way.
 - **One error behind many failures is named.** When most failing tests, three or more, stop on
   the same error that is not an assertion (`assert is not a function`, `name 'now' is not
   defined`), the result says one cause breaks them all, often how the test file imports and calls

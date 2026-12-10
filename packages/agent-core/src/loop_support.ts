@@ -683,6 +683,9 @@ export interface TestRunRecord {
   stuck: string[];
   /** How many such runs the stuck tests have failed in, at least. */
   stuckRuns: number;
+  /** With `stuck`: the files the last STUCK_TEST_RUNS - 1 changes went to, and those they left the same. */
+  recentlyChanged?: string[];
+  recentlyUnchanged?: string[];
 }
 
 /** How many tests passed: named, or worked out from the total when only failures are named. */
@@ -710,13 +713,21 @@ function atLeastAsGood(a: TestOutcome, b: TestOutcome): boolean {
 export class TestRunHistory {
   private readonly byCommand = new Map<
     string,
-    { best?: { outcome: TestOutcome; files: Map<string, string> }; failingRuns: Map<string, number>; everPassed: Set<string>; lastFiles?: Map<string, string> }
+    {
+      best?: { outcome: TestOutcome; files: Map<string, string> };
+      failingRuns: Map<string, number>;
+      everPassed: Set<string>;
+      lastFiles?: Map<string, string>;
+      /** Runs with a change since the one before, and the last such run each file changed in. */
+      changedRuns: number;
+      lastChangedIn: Map<string, number>;
+    }
   >();
 
   record(command: string, outcome: TestOutcome, files: Map<string, string>): TestRunRecord {
     let h = this.byCommand.get(command);
     if (!h) {
-      h = { failingRuns: new Map(), everPassed: new Set() };
+      h = { failingRuns: new Map(), everPassed: new Set(), changedRuns: 0, lastChangedIn: new Map() };
       this.byCommand.set(command, h);
     }
     const best = h.best;
@@ -724,6 +735,10 @@ export class TestRunHistory {
 
     // A run counts towards "stuck" only if something changed since the last one: rerunning is not trying.
     const changed = !h.lastFiles || h.lastFiles.size !== files.size || [...files].some(([path, content]) => h!.lastFiles!.get(path) !== content);
+    if (changed) {
+      h.changedRuns++;
+      for (const [path, content] of files) if (h.lastFiles?.get(path) !== content) h.lastChangedIn.set(path, h.changedRuns);
+    }
     const failing = new Set(outcome.failed);
     for (const name of [...h.failingRuns.keys()]) if (!failing.has(name)) h.failingRuns.delete(name);
     for (const name of outcome.passed) h.everPassed.add(name);
@@ -736,9 +751,20 @@ export class TestRunHistory {
     const stuck = outcome.passed.length < outcome.failed.length ? [] : outcome.failed.filter(name => (h!.failingRuns.get(name) ?? 0) >= STUCK_TEST_RUNS && !h!.everPassed.has(name));
     const stuckRuns = stuck.length > 0 ? Math.min(...stuck.map(name => h!.failingRuns.get(name) ?? 0)) : 0;
 
+    // Which files the latest changes went to: the last STUCK_TEST_RUNS - 1 runs with a change.
+    let recent: { recentlyChanged: string[]; recentlyUnchanged: string[] } | undefined;
+    if (stuck.length > 0) {
+      const since = h.changedRuns - (STUCK_TEST_RUNS - 1);
+      const paths = [...files.keys()];
+      recent = {
+        recentlyChanged: paths.filter(path => (h!.lastChangedIn.get(path) ?? 0) > since),
+        recentlyUnchanged: paths.filter(path => (h!.lastChangedIn.get(path) ?? 0) <= since),
+      };
+    }
+
     if (!best || atLeastAsGood(outcome, best.outcome)) h.best = { outcome, files };
     h.lastFiles = files;
-    return { regressed, ...(regressed.length > 0 && best ? { bestFiles: best.files } : {}), stuck, stuckRuns };
+    return { regressed, ...(regressed.length > 0 && best ? { bestFiles: best.files } : {}), stuck, stuckRuns, ...recent };
   }
 }
 
@@ -749,9 +775,20 @@ export class TestRunHistory {
  * eviction from a cache that was not yet full and failed every time, and fixing the code for it
  * broke the tests that were right.
  */
-export function stuckTestsNote(command: string, stuck: readonly string[], runs: number): string {
+export function stuckTestsNote(command: string, stuck: readonly string[], runs: number, files?: { changed: readonly string[]; ownTests: readonly string[] }): string {
   const names = stuck.slice(0, 8).map(n => `- ${n}`).join("\n") + (stuck.length > 8 ? `\n- and ${stuck.length - 8} more` : "");
-  return `${stuck.length === 1 ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:\n${names}\nBefore you change the code for ${stuck.length === 1 ? "it" : "them"} again, check ${stuck.length === 1 ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
+  const one = stuck.length === 1;
+  const note = `${one ? "This test has" : "These tests have"} failed in each of your last ${runs} runs of \`${command}\`, with the code changed between them, and never passed:\n${names}\nBefore you change the code for ${one ? "it" : "them"} again, check ${one ? "it" : "each"} against the request by hand: follow the test's own steps and work out what the request says the result should be. A test that expects something the request does not say is wrong: fix the test, not the code. If the test is right, follow the path it takes through the code, line by line, to the line that gives the wrong result.`;
+  // The changes all went to the code, and the tests are ones written in this task: nothing has checked them.
+  if (!files || files.changed.length === 0 || files.ownTests.length === 0) return note;
+  const list = (paths: readonly string[]) => paths.map(p => `\`${p}\``).join(", ");
+  return `${note}\nYour last ${STUCK_TEST_RUNS - 1} changes went to ${list(files.changed)} and not to ${list(files.ownTests)}. ${files.ownTests.length === 1 ? "That test file was" : "Those test files were"} written in this task, so ${files.ownTests.length === 1 ? "it is" : "they are"} as likely to be wrong as the code. Read the failing ${one ? "test" : "tests"} there now: what ${one ? "it sets" : "they set"} up, what ${one ? "it calls" : "they call"}, and what ${one ? "it expects" : "they expect"}, and fix any step the request does not support (an order, a value, a clock or helper the code under test never sees).`;
+}
+
+/** Paths that hold tests by the usual conventions: test/, tests/, __tests__/, *.test.*, *.spec.*, test_*.py, *_test.*. */
+export function isTestPath(path: string): boolean {
+  const p = path.split("\\").join("/");
+  return /(^|\/)(tests?|__tests__|spec)\//.test(p) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)test_[^/]*\.py$/.test(p) || /_test\.(py|go|rb)$/.test(p);
 }
 
 /** A line the request says output should look like: `would delete <path>`, `<N> files deleted`. */

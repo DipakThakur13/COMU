@@ -421,6 +421,76 @@ describe("a test that no change makes pass", () => {
   });
 });
 
+describe("a test written in the task that the code is rewritten against", () => {
+  it("is pointed at once the latest changes all went to the code", async () => {
+    // Round 12's js-lru: seven rewrites of src/lru.js; the tests that failed were wrong, and never changed.
+    const files = new Map<string, string>();
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        files.set(args.path, args.content);
+        return { status: "ok" };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        const content = files.get(args.path);
+        if (content === undefined) throw new Error("ENOENT");
+        return { content, hash: `h-${content.length}` };
+      }
+    });
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async () => ({ exitCode: 1, stdout: "ok 1 - stores\nnot ok 2 - orders keys\n# tests 2", stderr: "" })
+    });
+    const runTests = (id: string): ModelResponse => ({ text: "", toolCalls: [{ id, name: "execute_command", arguments: { command: "node --test" } }] });
+    const requests: any[] = [];
+    const model = new ScriptedModel([
+      write("w1", "src/lru.js", "v1\n"), write("t1", "test/lru.test.js", "t1\n"), runTests("r1"),
+      write("t2", "test/lru.test.js", "t2\n"), runTests("r2"),
+      write("w2", "src/lru.js", "v2\n"), runTests("r3"),
+      write("w3", "src/lru.js", "v3\n"), runTests("r4"),
+      write("w4", "src/lru.js", "v4\n"), runTests("r5"),
+      { text: "Done." }
+    ]);
+    const generate = model.generate.bind(model);
+    model.generate = async req => {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      return generate(req);
+    };
+
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    await orchestrator.run({
+      taskId: "t-own-tests",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Implement `src/lru.js` and write tests for it.",
+      limits: { maxSteps: 20, maxToolCalls: 20, maxExecutionTimeMs: 10000 },
+      onEvent: () => {}
+    });
+
+    const results = requests.at(-1).messages.filter((m: any) => m.role === "tool").map((m: any) => m.content as string);
+    const stuck = results.filter(c => c.includes("never passed"));
+    // Stuck from the fourth run on; the test file was still among the latest changes then.
+    expect(stuck.length).toBeGreaterThanOrEqual(1);
+    expect(results.at(-1)).toContain("Your last 3 changes went to `src/lru.js` and not to `test/lru.test.js`. That test file was written in this task");
+    expect(results.filter(c => c.includes("Your last 3 changes"))).toHaveLength(1);
+  });
+});
+
 describe("output that does not fit the format the request gives", () => {
   it("is named in the command's result, each line at most twice", async () => {
     // Round 11's js-cli-flag: `would delete would delete old.txt`, seen four times, reported as working.

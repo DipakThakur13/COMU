@@ -43,6 +43,7 @@ import {
   testOutcome,
   regressionNote,
   stuckTestsNote,
+  isTestPath,
   sharedError,
   sharedErrorNote,
   TestRunHistory,
@@ -1277,7 +1278,11 @@ export class AgentOrchestrator {
                   notes.push(sharedErrorNote(shared, outcome.failed.length));
                 } else if (run.stuck.length > 0 && stuckNotes < MAX_TEST_NOTES) {
                   stuckNotes++;
-                  notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns));
+                  const shown = (path: string) => (isAbsolute(path) ? relativePath(ctx.workspaceRoot, path).split("\\").join("/") : path);
+                  const changed = (run.recentlyChanged ?? []).map(shown);
+                  // Named only when every change went to code and a test file written in this task stayed the same.
+                  const ownTests = changed.some(isTestPath) ? [] : (run.recentlyUnchanged ?? []).filter(path => changeSet.changes.get(path)?.operation === "CREATE").map(shown).filter(isTestPath);
+                  notes.push(stuckTestsNote(command, run.stuck, run.stuckRuns, { changed, ownTests }));
                 }
                 if (notes.length > 0) toolResultStr = `${toolResultStr}\n\n${notes.join("\n\n")}`;
               }
