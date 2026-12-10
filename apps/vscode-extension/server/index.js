@@ -30744,6 +30744,7 @@ var require_dist14 = __commonJS({
       async execute(taskId, runId, request, parentSignal) {
         const requestId = `req-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
         const startTime = Date.now();
+        let receivingMs = 0;
         const deltaCounters = /* @__PURE__ */ new Map();
         const emitDelta = this.makeDeltaEmitter(taskId, runId, requestId, deltaCounters);
         let attempt = 1;
@@ -30772,6 +30773,7 @@ var require_dist14 = __commonJS({
             attempt
           });
           const attemptStartTime = Date.now();
+          let lastReceivedAt;
           const controller = new AbortController();
           let timer;
           const onParentAbort = () => controller.abort();
@@ -30800,6 +30802,7 @@ var require_dist14 = __commonJS({
             maxAttempts: this.config.maxAttempts,
             startedAt: attemptStartTime,
             onDelta: (delta) => {
+              lastReceivedAt = Date.now();
               armTimeout();
               emitDelta(delta);
             }
@@ -30836,7 +30839,8 @@ var require_dist14 = __commonJS({
           } catch (error) {
             const isTimeout = error instanceof import_shared.ProviderTimeoutError;
             const isAbort = error.name === "AbortError" || parentSignal?.aborted;
-            const elapsedTotal = Date.now() - startTime;
+            if (lastReceivedAt !== void 0) receivingMs += lastReceivedAt - attemptStartTime;
+            const elapsedTotal = Date.now() - startTime - receivingMs;
             let sanitizedMessage = this.sanitizeError(error);
             if (isAbort) {
               this.emitCancelled(taskId, runId, requestId, attempt);
@@ -35551,15 +35555,17 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
     var MAX_REVIEW_DIFF = 16e3;
     var MAX_REVIEW_REQUEST = 4e3;
     var MAX_REQUIREMENTS = 30;
-    var MAX_REQUIREMENT_CHARS = 400;
+    var MAX_REQUIREMENT_CHARS = 600;
     var ABBREVIATIONS = /\b(e\.g|i\.e|etc|vs|cf|approx|incl|no)\.(?=\s)/gi;
     function requestRequirements(request) {
       const withoutCode = request.replace(/\s*```[\s\S]*?```/g, " [the example shown in the request]\n\n");
       const units = [];
       let current = [];
+      let item = false;
       const flush = () => {
-        if (current.length > 0) units.push(current.join(" "));
+        if (current.length > 0) units.push({ text: current.join(" "), item });
         current = [];
+        item = false;
       };
       for (const raw of withoutCode.split("\n")) {
         const line = raw.trim();
@@ -35567,25 +35573,31 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
           flush();
           continue;
         }
-        const item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
-        if (item) {
+        const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+        if (bullet) {
           flush();
-          current.push(item[1]);
+          item = true;
+          current.push(bullet[1]);
         } else {
           current.push(line);
         }
       }
       flush();
-      const sentences = [];
+      const clip3 = (text) => text.length > MAX_REQUIREMENT_CHARS ? `${text.slice(0, MAX_REQUIREMENT_CHARS)}\u2026` : text;
+      const out = [];
       for (const unit of units) {
-        const guarded = unit.replace(ABBREVIATIONS, "$1\0");
+        if (unit.item) {
+          if (unit.text.split(/\s+/).length >= 3) out.push(clip3(unit.text));
+          continue;
+        }
+        const guarded = unit.text.replace(ABBREVIATIONS, "$1\0");
         for (const piece of guarded.split(/(?<=[.!?])\s+(?=[A-Z`"'(\[])/)) {
           const sentence = piece.replace(/\u0000/g, ".").trim();
           if (sentence.split(/\s+/).length < 3) continue;
-          sentences.push(sentence.length > MAX_REQUIREMENT_CHARS ? `${sentence.slice(0, MAX_REQUIREMENT_CHARS)}\u2026` : sentence);
+          out.push(clip3(sentence));
         }
       }
-      return sentences.slice(0, MAX_REQUIREMENTS);
+      return out.slice(0, MAX_REQUIREMENTS);
     }
     function reviewMessage(request, diffs, findings = []) {
       const ask = request.length > MAX_REVIEW_REQUEST ? `${request.slice(0, MAX_REVIEW_REQUEST)}\u2026` : request;
@@ -35620,10 +35632,10 @@ ${out.slice(-MAX_COMMAND_OUTPUT)}` : out;
       if (requirements.length >= 2) {
         lines.push(
           "",
-          "The request, a sentence at a time:",
+          "The request, a piece at a time:",
           ...requirements.map((r, i) => `R${i + 1}. ${r}`),
           "",
-          `For each sentence that asks for something, find the test that checks it: one whose expected value comes from that sentence, and that would fail if the code did not do it. Where a sentence asks for several things, each needs checking. Where no test checks it, write one now, with the request's own expected value, and run it. A sentence that only describes the situation needs none. In your final report, list each R number with the test that checks it, or "describes only".`
+          'For each piece that asks for something, find the test that checks it: one whose expected value comes from the request\'s words, and that would fail if the code did not do it. Where a piece asks for several things, each needs its check. Where the request reports a problem ("X happens", "it crashes when Y", "`list` rewrites the file"), that describes what goes wrong now, not something to build: check that it no longer happens, and that what the request says should happen instead does. Where no test checks a piece, write one now, with the request\'s own expected value, and run it. A piece that only describes the situation needs none. In your final report, list each R number with the test that checks it, or "describes only".'
         );
       }
       lines.push(
