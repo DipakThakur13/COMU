@@ -201,3 +201,54 @@ first requests refused grew with the requests sent in the minute before: 28% aft
 alone, or a finished plan sent again. COMU now asks for plan
 updates and independent reads to go with other calls, and for the final report once the plan is
 done. Each run's table is in `results/<label>/summary.md`.
+
+### Held-out results
+
+| Run | Agent | What it measured | Passed | Tokens |
+| --- | --- | --- | --- | --- |
+| `holdout1-comu` | COMU | COMU as round 15 left it, on tasks it was never tuned on | 4 / 9 | 4.3M |
+| `holdout1-reference` | reference | The bar, straight after | 3 / 9 | 3.6M |
+
+Both agents found the held-out tasks much harder than the core set: COMU passed 4 of 9 straight after
+13 of 13, the reference 3 of 9 after 9 of 13. COMU's checks were built from its failures on the
+thirteen core tasks, so its 13 says more about those tasks than about coding in general; this is the
+number to watch.
+
+COMU passed `js-emitter`, `js-ndjson`, `js-orders` and `js-promisify`; the reference passed `js-orders`,
+`py-config` and `py-dates`. COMU's five failures:
+
+- `py-config`: `app/server.py` handed `load_config` its `--set` values without the `--set`s, so every
+  option was ignored. The model's tests called `load_config` directly; the server never ran.
+- `js-retry`: the default `sleep` was `(ms) => Promise.resolve()`, so no retry waited, and every test
+  passed its own `sleep`. A `retry-after` of "1.5" went through `parseInt` as one second. The reference
+  failed the same default `sleep`, did not retry a POST with an idempotency key, and its client
+  waited 50 ms where the options it was given asked for 100.
+- `py-csv`: the model rewrote the parser about forty times in twelve minutes, checking each version
+  with `python3 -c` prints and writing none of the tests the request asked for, and reached the
+  15-minute limit. Its last version never finished on a blank line, so the hidden tests hung on it.
+- `py-dates`: the crash was fixed, but `next_billing_date` gained "if the date is today, take the
+  next one", against its own docstring. The model checked it with prints; the project's two tests
+  never call it.
+- `ts-cache`: the list `listUsers` returned was a copy, and tested as one, but `getUser` still
+  returned the cached object itself. The reference failed the same test, and let the admin page's
+  sort reorder the cached list.
+
+On `js-emitter`, `js-ndjson` and `js-promisify` the reference read two to five files, and the model
+then answered with no text and no tool call. The reference loop ends when the model calls no tool,
+so it stopped with nothing changed, about a minute into each. Its `js-retry` and `py-csv` ran 520 and
+441 seconds and took 3.3M of its 3.6M tokens.
+
+COMU now names each of its five failures as it happens (decision 0025, and 0024 for the
+one-off checks): a program the request names that no command has run since it changed; a default
+the request describes, written as a function that ignores its arguments; a file changed five times since
+the last test run, checked only with one-off commands; a function the request names, changed, that no test
+calls; and `parseInt` where the request wants a whole number. The review's first check now also
+says that a requirement naming several things ("an object or an array") must hold for each. The
+three that read the code (the stub default, the untested function, `parseInt`) were run over the
+final code of the recorded runs before they went in; besides the failures they were written for,
+they named only `js-large-file`'s new `invoiceTotal`, which no test calls.
+
+The first held-out run also found a grader too strict: `ts-cache`'s test 6 required the store to be
+read exactly once after a change, where a service that refreshes its cache on the change itself
+reads it no times. It now allows at most once. COMU's result on that task did not change: it failed
+test 5. Python's bytecode caches (`__pycache__`) are now left out of the recorded diffs and file counts.
