@@ -121,23 +121,26 @@ const MAX_REVIEW_REQUEST = 4_000;
 
 /** The most requirements the review lists, and the most of one it shows. */
 const MAX_REQUIREMENTS = 30;
-const MAX_REQUIREMENT_CHARS = 400;
+const MAX_REQUIREMENT_CHARS = 600;
 
 /** Abbreviations whose full stop does not end a sentence. */
 const ABBREVIATIONS = /\b(e\.g|i\.e|etc|vs|cf|approx|incl|no)\.(?=\s)/gi;
 
 /**
- * The request a sentence at a time: each list item's sentences and each paragraph's, in order. A
+ * The request a piece at a time: each list item whole, and each paragraph's sentences, in order. A
  * fenced code block becomes a mark on the sentence before it (the review shows the request whole). A sentence ends at
  * `.`, `!` or `?` followed by a space and a capital letter, a backtick, a quote or a bracket.
  */
 export function requestRequirements(request: string): string[] {
   const withoutCode = request.replace(/\s*```[\s\S]*?```/g, " [the example shown in the request]\n\n");
-  const units: string[] = [];
+  // Units in order: each list item (with its continuation lines) and each paragraph.
+  const units: Array<{ text: string; item: boolean }> = [];
   let current: string[] = [];
+  let item = false;
   const flush = () => {
-    if (current.length > 0) units.push(current.join(" "));
+    if (current.length > 0) units.push({ text: current.join(" "), item });
     current = [];
+    item = false;
   };
   for (const raw of withoutCode.split("\n")) {
     const line = raw.trim();
@@ -145,25 +148,33 @@ export function requestRequirements(request: string): string[] {
       flush();
       continue;
     }
-    const item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
-    if (item) {
+    const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (bullet) {
       flush();
-      current.push(item[1]!);
+      item = true;
+      current.push(bullet[1]!);
     } else {
       current.push(line);
     }
   }
   flush();
-  const sentences: string[] = [];
+  const clip = (text: string) => (text.length > MAX_REQUIREMENT_CHARS ? `${text.slice(0, MAX_REQUIREMENT_CHARS)}…` : text);
+  const out: string[] = [];
   for (const unit of units) {
-    const guarded = unit.replace(ABBREVIATIONS, "$1\u0000");
+    // A list item stays whole: its sentences read together ("`list` rewrites the file … `list` must
+    // never write anything" is a bug and its fix; apart, the first reads as something to build).
+    if (unit.item) {
+      if (unit.text.split(/\s+/).length >= 3) out.push(clip(unit.text));
+      continue;
+    }
+    const guarded = unit.text.replace(ABBREVIATIONS, "$1\u0000");
     for (const piece of guarded.split(/(?<=[.!?])\s+(?=[A-Z`"'(\[])/)) {
       const sentence = piece.replace(/\u0000/g, ".").trim();
       if (sentence.split(/\s+/).length < 3) continue;
-      sentences.push(sentence.length > MAX_REQUIREMENT_CHARS ? `${sentence.slice(0, MAX_REQUIREMENT_CHARS)}…` : sentence);
+      out.push(clip(sentence));
     }
   }
-  return sentences.slice(0, MAX_REQUIREMENTS);
+  return out.slice(0, MAX_REQUIREMENTS);
 }
 
 /**
@@ -211,10 +222,10 @@ export function reviewMessage(
   if (requirements.length >= 2) {
     lines.push(
       "",
-      "The request, a sentence at a time:",
+      "The request, a piece at a time:",
       ...requirements.map((r, i) => `R${i + 1}. ${r}`),
       "",
-      "For each sentence that asks for something, find the test that checks it: one whose expected value comes from that sentence, and that would fail if the code did not do it. Where a sentence asks for several things, each needs checking. Where no test checks it, write one now, with the request's own expected value, and run it. A sentence that only describes the situation needs none. In your final report, list each R number with the test that checks it, or \"describes only\"."
+      "For each piece that asks for something, find the test that checks it: one whose expected value comes from the request's words, and that would fail if the code did not do it. Where a piece asks for several things, each needs its check. Where the request reports a problem (\"X happens\", \"it crashes when Y\", \"`list` rewrites the file\"), that describes what goes wrong now, not something to build: check that it no longer happens, and that what the request says should happen instead does. Where no test checks a piece, write one now, with the request's own expected value, and run it. A piece that only describes the situation needs none. In your final report, list each R number with the test that checks it, or \"describes only\"."
     );
   }
   lines.push(

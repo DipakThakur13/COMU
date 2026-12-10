@@ -141,7 +141,7 @@ describe("the review message", () => {
     expect(text).toMatch(/reply with your final report .* and no tool calls/);
   });
 
-  it("lists the request a sentence at a time and asks for the test that checks each", () => {
+  it("lists the request a piece at a time, list items whole, and asks for the test that checks each", () => {
     const request = [
       "Invoices are wrong by a cent, e.g. on large amounts. One came out as:",
       "",
@@ -160,20 +160,19 @@ describe("the review message", () => {
     expect(requestRequirements(request)).toEqual([
       "Invoices are wrong by a cent, e.g. on large amounts.",
       "One came out as: [the example shown in the request]",
-      "Tax is the subtotal times the rate, rounded once.",
-      "It is not worked out line by line.",
-      "Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`.",
-      "A credit prints with a minus sign.",
+      "Tax is the subtotal times the rate, rounded once. It is not worked out line by line.",
+      "Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`. A credit prints with a minus sign.",
       "Add tests in `test/`."
     ]);
     const text = reviewMessage(request, []);
-    expect(text).toContain("The request, a sentence at a time:\nR1. Invoices are wrong by a cent, e.g. on large amounts.\nR2. One came out as:");
-    expect(text).toContain("R5. Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`.");
+    expect(text).toContain("The request, a piece at a time:\nR1. Invoices are wrong by a cent, e.g. on large amounts.\nR2. One came out as:");
+    expect(text).toContain("R4. Amounts print with two decimals (`1,234.50`), and zero is never `-0.00`. A credit prints with a minus sign.");
     expect(text).toMatch(/list each R number with the test that checks it/);
+    expect(text).toMatch(/describes what goes wrong now, not something to build/);
   });
 
   it("lists nothing for a request of one sentence", () => {
-    expect(reviewMessage("Add a --dry-run flag to the CLI.", [])).not.toContain("a sentence at a time");
+    expect(reviewMessage("Add a --dry-run flag to the CLI.", [])).not.toContain("a piece at a time");
   });
 
   it("leaves out what does not fit and names it", () => {
