@@ -320,6 +320,7 @@ that pass there too (`js-ndjson`). From this run on the held-out set has shaped 
 | --- | --- | --- | --- | --- | --- |
 | `fresh1-comu` | COMU | Round 16's checks, the exact-text and old-code checks, on tasks none was built from | 1 / 6 | 41 / 59 | 2.4M |
 | `fresh1-reference` | reference | The bar, straight after | 2 / 6 | 47 / 59 | 8.9M |
+| `fresh2-comu` | COMU | The empty-answer and `finish_reason` fixes, and decision 0028's tester; no longer unseen | 2 / 6 | 43 / 59 | 10.5M |
 
 The reference won the first fresh run. Both passed `py-wrap`; the reference also passed `py-plan`, in
 under a minute. Leave out `js-semver`, where COMU did nothing at all, and the two passed the same 40
@@ -352,4 +353,21 @@ The reference's four: `js-queue` (3 of 7 hidden tests failed: freed slots, the t
 `onIdle`), `js-semver` (invalid versions did not throw; a prerelease satisfied a range it should not),
 `py-logsum` (a bad `--since` and the old output), and `ts-money`, which stopped after eight calls with
 the thousands separators and `-0.00` still wrong.
+
+`fresh2-comu` passed `py-plan` and `py-wrap`, and 43 hidden tests to `fresh1-comu`'s 41. `js-semver`
+now finished: 6 of 9 hidden tests where the first run changed nothing. Its cost was 10.5M tokens,
+four times the first run's: three tasks ran to the 100-call limit.
+
+- `py-logsum` (1 of 10): an edit to `logsum/__main__.py` replaced its last lines, the
+  `if __name__ == "__main__"` block among them, so `python -m logsum` printed nothing. The model
+  spent its last sixty calls looking for why. COMU now names a lost entry point as the file is
+  written.
+- `js-queue` (5 of 7): fifty-three `node -e` scripts probing the queue between rewrites, then the
+  call limit. A task that throws at once and `onIdle` after failures were still wrong.
+- `js-semver` (6 of 9, 4.1M tokens): invalid versions did not throw, and two range rules were wrong.
+- `ts-money` (6 of 8): the half-cent rounding and `-0.00`.
+
+Decision 0028's tester ran in three tasks and named nothing. Four of its five answers reached the
+10,000-token limit while still reasoning, so it wrote one file in three tasks. It cost about three
+minutes a task.
 
