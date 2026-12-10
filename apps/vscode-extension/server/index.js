@@ -35850,6 +35850,80 @@ Rename each of these too, including names that only contain it (a test called te
   ${shown.join("\n  ")}
 Pass ${unpassed.length > 1 ? "them" : "it"} where the behaviour should change (the command-line entry point, the caller the request is about), then run that path and check the effect.`;
     }
+    function callArguments(text, from) {
+      return scanCall(text, from)?.args;
+    }
+    function scanCall(text, from) {
+      const args = [];
+      let depth = 0;
+      let start = from;
+      for (let i = from; i < text.length && i < from + 4e3; i++) {
+        const c = text[i];
+        if (c === '"' || c === "'" || c === "`") {
+          for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++;
+          continue;
+        }
+        if (c === "/" && text[i + 1] === "/") {
+          while (i < text.length && text[i] !== "\n") i++;
+          continue;
+        }
+        if ("([{".includes(c)) depth++;
+        else if (")]}".includes(c)) {
+          if (depth === 0) {
+            if (c !== ")") return void 0;
+            const last = text.slice(start, i).trim();
+            if (last) args.push(last);
+            return { args, end: i + 1 };
+          }
+          depth--;
+        } else if (c === "," && depth === 0) {
+          args.push(text.slice(start, i).trim());
+          start = i + 1;
+        }
+      }
+      return void 0;
+    }
+    var NOT_CALLS = /* @__PURE__ */ new Set(["if", "for", "while", "switch", "catch", "return", "function", "typeof", "require", "import", "super", "await", "yield", "new", "delete", "void", "in", "of"]);
+    function addedCalls(path5, before, after) {
+      if (!/\.(m|c)?(j|t)sx?$/.test(path5)) return [];
+      const old = new Set(before.split(/\r?\n/).map((l) => l.trim()));
+      const lines = after.split(/\r?\n/);
+      const out = [];
+      let offset = 0;
+      for (const [i, line] of lines.entries()) {
+        const at = offset;
+        offset += line.length + 1;
+        const trimmed = line.trim();
+        if (!trimmed || old.has(trimmed) || /^(\/\/|\*|\/\*)/.test(trimmed)) continue;
+        for (const m of line.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
+          const name = m[1];
+          const lead = line.slice(0, m.index ?? 0);
+          if (NOT_CALLS.has(name) || /(\bfunction\s*\*?|\bnew|\bclass|\bdef)\s*$/.test(lead)) continue;
+          if (new RegExp(`^\\s*(static\\s+|async\\s+|get\\s+|set\\s+)*${name.replace(/\$/g, "\\$")}\\s*\\(`).test(line) && /\)\s*\{\s*$/.test(line)) continue;
+          const args = callArguments(after, at + (m.index ?? 0) + m[0].length);
+          if (!args || args.length === 0 || args.some((a) => a.startsWith("..."))) continue;
+          out.push({ name, args, line: i + 1, preview: trimmed });
+        }
+      }
+      return out;
+    }
+    function declaredParameters(content, name) {
+      const n = name.replace(/\$/g, "\\$");
+      const heads = Array.from(content.matchAll(new RegExp(`(?:\\bfunction\\s*\\*?\\s*${n}\\s*\\(|\\b(?:const|let|var)\\s+${n}\\s*=\\s*(?:async\\s*)?(?:function\\s*\\*?\\s*)?\\()`, "g")));
+      if (heads.length !== 1 || /\barguments\b/.test(content)) return void 0;
+      const scanned = scanCall(content, (heads[0].index ?? 0) + heads[0][0].length);
+      if (!scanned || scanned.args.some((p) => p.startsWith("..."))) return void 0;
+      if (!/^\s*(=>|\{|:)/.test(content.slice(scanned.end, scanned.end + 200))) return void 0;
+      return scanned.args.map(paramName);
+    }
+    function extraArgumentFinding(call, definedIn, params) {
+      if (call.args.length <= params.length) return void 0;
+      const extra = call.args.slice(params.length);
+      const nth = (k) => `${k}${k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th"}`;
+      const which = extra.length === 1 ? `the ${nth(params.length + 1)} argument, \`${extra[0].slice(0, 60)}\`, is` : `arguments ${params.length + 1} to ${call.args.length} are`;
+      const takes = params.length === 0 ? "takes none" : `takes ${params.length} (${params.map((p) => `\`${p}\``).join(", ")})`;
+      return `${call.path}:${call.line} calls ${call.name}() with ${call.args.length} arguments, but ${call.name} in ${definedIn} ${takes}: ${which} dropped without an error, so passing it changes nothing. Make the function take it and act on it, or stop passing it.`;
+    }
     function paramsAt(content, from) {
       let depth = 1;
       for (let i = from; i < content.length && i < from + 2e3; i++) {
@@ -36722,6 +36796,12 @@ ${memoryContext}` : ctx.userPrompt;
               }));
               const leftovers = await this.renameLeftovers(ctx.userPrompt, runtimeToolCtx);
               const unpassed = await this.unpassedParameters(changeSet, ctx.workspaceRoot, runtimeToolCtx);
+              const extraArguments = [];
+              for (const change of changeSet.changes.values()) {
+                if (typeof change.newContent !== "string") continue;
+                const path5 = (0, import_node_path5.isAbsolute)(change.path) ? (0, import_node_path5.relative)(ctx.workspaceRoot, change.path).split("\\").join("/") : change.path;
+                extraArguments.push(...await this.extraArguments(path5, change.originalContent ?? "", change.newContent, runtimeToolCtx));
+              }
               messages.push({
                 role: "user",
                 content: reviewMessage(ctx.userPrompt, diffs, [
@@ -36729,6 +36809,7 @@ ${memoryContext}` : ctx.userPrompt;
                   ...speedFindings(ctx.userPrompt, files),
                   ...leftovers,
                   ...unpassed,
+                  ...extraArguments,
                   ...[unseenFormatsFinding(formats.map((f) => f.text).filter((text) => !formatsPrinted.has(text)))].filter((f) => f !== void 0)
                 ])
               });
@@ -37025,7 +37106,8 @@ ${memoryContext}` : ctx.userPrompt;
                       {
                         const rel = (0, import_node_path5.isAbsolute)(targetPath) ? (0, import_node_path5.relative)(ctx.workspaceRoot, targetPath).split("\\").join("/") : targetPath;
                         const file = [{ path: rel, content: newContent }];
-                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file)].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
+                        const argumentFindings = await this.extraArguments(rel, baselineContent ?? "", newContent, runtimeToolCtx);
+                        const fresh = [...interfaceFindings(ctx.userPrompt, file), ...speedFindings(ctx.userPrompt, file), ...argumentFindings].filter((f) => (noticedAtWrite.get(f) ?? 0) < 2);
                         for (const f of fresh) noticedAtWrite.set(f, (noticedAtWrite.get(f) ?? 0) + 1);
                         if (fresh.length > 0) noticedNote = `COMU checked this file against the request and found:
 ${fresh.map((f) => `- ${f}`).join("\n")}`;
@@ -37257,6 +37339,40 @@ ${stallNote(idleCalls)}`;
        * js-cli-flag, rounds 5 and 9: `cleanup(dir, days, onDelete, dryRun = false)`, and the command
        * still called `cleanup(dir, days, onDelete)`, so --dry-run deleted the files.
        */
+      /**
+       * Calls a change added that pass more arguments than the function takes, found by reading the
+       * one definition of each called name in the workspace (decision 0025). JavaScript drops the extra
+       * arguments without an error: in round 14, js-cli-flag's entry point passed `options.dryRun` to a
+       * `cleanup()` that never took it, so the dry run deleted the files.
+       */
+      async extraArguments(path5, before, after, toolCtx) {
+        const calls = addedCalls(path5, before, after);
+        const findings = [];
+        for (const name of [...new Set(calls.map((c) => c.name))].slice(0, 8)) {
+          try {
+            const escaped = name.replace(/\$/g, "\\$");
+            const res = await this.executor.execute(
+              "search_text",
+              { query: `(function\\s*\\*?\\s*${escaped}\\s*\\(|(const|let|var)\\s+${escaped}\\s*=)`, isRegex: true, caseSensitive: true },
+              toolCtx
+            );
+            const files = [...new Set((Array.isArray(res?.matches) ? res.matches : []).map((m) => String(m.path ?? m.file ?? "")).filter(Boolean))];
+            if (files.length !== 1 || !/\.(m|c)?(j|t)sx?$/.test(files[0])) continue;
+            const read = await this.executor.execute("read_file", { path: files[0] }, toolCtx);
+            const params = typeof read?.content === "string" ? declaredParameters(read.content, name) : void 0;
+            if (!params) continue;
+            for (const call of calls.filter((c) => c.name === name)) {
+              const finding = extraArgumentFinding({ path: path5, ...call }, files[0], params);
+              if (finding) {
+                findings.push(finding);
+                break;
+              }
+            }
+          } catch {
+          }
+        }
+        return findings;
+      }
       async unpassedParameters(changeSet, workspaceRoot, toolCtx) {
         const findings = [];
         for (const change of changeSet.changes.values()) {
