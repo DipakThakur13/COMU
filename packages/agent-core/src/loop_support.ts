@@ -447,6 +447,20 @@ export function budgetNote(left: number): string {
   return `You have ${left} more requests in this task before it is stopped. Finish now: if the change is made and checked, write your final report; if not, make the most important remaining change, run the tests once, and report what is done and what is not.`;
 }
 
+/**
+ * The same for time: with TIME_NOTE_MS left the model is told to finish, and with LAST_REQUEST_MS
+ * left its next request goes without tools. A request on this model takes from seconds to over two
+ * minutes, so these are wide. Budgets under MIN_TIME_FOR_BUDGET_NOTES get neither.
+ */
+export const TIME_NOTE_MS = 150_000;
+export const LAST_REQUEST_MS = 75_000;
+export const MIN_TIME_FOR_BUDGET_NOTES = 5 * 60_000;
+
+export function timeNote(msLeft: number): string {
+  const minutes = Math.max(1, Math.round(msLeft / 60_000));
+  return `About ${minutes} minute${minutes === 1 ? "" : "s"} of this task's time ${minutes === 1 ? "is" : "are"} left. Finish now: if the change is made and checked, write your final report; if not, make the most important remaining change, keep every file in a working state, and report what is done and what is not.`;
+}
+
 export const LAST_REQUEST_NOTE =
   "This is the last request the task's budget allows, and tools are no longer available. Write your final report now: what you changed, in which files, how you checked it, and what is still unresolved.";
 

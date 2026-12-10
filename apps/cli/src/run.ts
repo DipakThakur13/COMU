@@ -173,7 +173,7 @@ export async function runCommand(cmd: RunCommand, deps: CliDeps): Promise<number
       workspace: { rootPath: root },
       ...(cmd.sessionId ? { sessionId: cmd.sessionId } : {}),
       // The panel's budget, room to build something real; --max-steps narrows it.
-      limits: { ...interactiveTaskLimits(), ...(cmd.maxSteps ? { maxSteps: cmd.maxSteps } : {}) },
+      limits: { ...interactiveTaskLimits(), ...(cmd.maxSteps ? { maxSteps: cmd.maxSteps } : {}), ...(cmd.maxTimeMs ? { maxExecutionTimeMs: cmd.maxTimeMs } : {}) },
       ...(cmd.mapTokens !== undefined ? { repoMap: { maxTokens: cmd.mapTokens } } : {}),
       ...(cmd.sandbox || cmd.sandboxNetwork ? { sandbox: { ...(cmd.sandbox ? { mode: cmd.sandbox } : {}), ...(cmd.sandboxNetwork ? { network: true } : {}) } } : {})
     });

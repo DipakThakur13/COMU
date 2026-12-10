@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { AgentOrchestrator, OrchestratorContext } from "../src/orchestrator.js";
 import { InteractionManager } from "../src/interaction_manager.js";
 import { ModelProvider, ModelRequest, ModelResponse } from "@comu/model-core";
@@ -663,5 +663,68 @@ describe("the end of a task's budget", () => {
     expect(seen.slice(0, 29).every(r => r.tools > 0)).toBe(true);
     expect(res.finalText).toBe("Report: wrote src/a.js; the last version is unchecked.");
     expect(res.status).not.toBe("limit_reached");
+  });
+});
+
+describe("the end of a task's time", () => {
+  it("is said with about two and a half minutes left, and the request with about a minute left goes without tools", async () => {
+    // The blind py-args and py-cron: out of time mid-edit, py-cron's module left broken.
+    const files = new Map<string, string>();
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        files.set(args.path, args.content);
+        return { success: true, hash: `h-${args.content}` };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        if (!files.has(args.path)) throw new Error("ENOENT");
+        return { content: files.get(args.path), hash: `h-${files.get(args.path)}` };
+      }
+    });
+    const realNow = Date.now.bind(Date);
+    const base = realNow();
+    let offset = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => base + offset);
+    try {
+      const model = new MockModel();
+      const seen: Array<{ tools: number; last: string }> = [];
+      let n = 0;
+      model.generate = async (req: any) => {
+        seen.push({ tools: (req.tools ?? []).length, last: String(req.messages?.at(-1)?.content ?? "") });
+        n++;
+        offset += 60_000; // each answer takes a minute
+        return (req.tools ?? []).length === 0
+          ? { text: "Report: wrote src/a.js." }
+          : { text: "", toolCalls: [{ id: `w${n}`, name: "write_file", arguments: { path: "src/a.js", content: `v${n}` } }] };
+      };
+      const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+      const res = await orchestrator.run({
+        taskId: "t-time",
+        workspaceRoot: "/fake",
+        mode: "AGENT",
+        autonomy: "auto",
+        systemPrompt: "sys",
+        userPrompt: "Write src/a.js.",
+        limits: { maxSteps: 100, maxToolCalls: 100, maxExecutionTimeMs: 6 * 60_000 },
+        onEvent: () => {}
+      });
+      // Asked at 0, 1, 2, 3 minutes with tools; at 4 (2 left) told to finish; at 5 (1 left) the last, without tools.
+      expect(seen[4].last).toMatch(/^About 2 minutes of this task's time are left\. Finish now/);
+      expect(seen[5]).toEqual({ tools: 0, last: LAST_REQUEST_NOTE });
+      expect(seen.slice(0, 5).every(r => r.tools > 0)).toBe(true);
+      expect(res.finalText).toBe("Report: wrote src/a.js.");
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

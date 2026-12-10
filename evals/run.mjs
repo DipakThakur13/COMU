@@ -165,7 +165,7 @@ async function main() {
     const runRoot = join(root, attempt > 1 ? `run${run}-attempt${attempt}` : `run${run}`);
     const ws = prepareWorkspace(task, runRoot);
     const home = mkdtempSync(join(tmpdir(), "comu-eval-home-"));
-    const { cmd, args, env } = agent.command({ task, ws, model: opts.model, home, repo: REPO });
+    const { cmd, args, env } = agent.command({ task, ws, model: opts.model, home, repo: REPO, timeoutSeconds: opts.timeout });
     const name = opts.repeat > 1 ? `${task.id}.${run}` : task.id;
     const res = await runAgent(cmd, args, {
       cwd: ws,

@@ -105,7 +105,9 @@ fails the untouched repository and passes a correct change.
 
 ## The agents
 
-- `comu`: `comu run … --autonomy auto --json`, exactly as a person would run it from a terminal.
+- `comu`: `comu run … --autonomy auto --json`, exactly as a person would run it from a terminal. From
+  `blind5-comu` on it is also given `--max-time`, the per-task limit less a minute, so it can tell
+  the model to finish before the harness stops it. The reference has no such budget.
 - `reference`: `evals/reference-agent.mjs`, a deliberately minimal loop built the way OpenCode and
   Codex build theirs (one prompt, six tools: read, edit, write, bash, grep, glob; it runs until the
   model stops calling tools). It is the bar COMU's harness has to clear on the same model.

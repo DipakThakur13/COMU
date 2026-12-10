@@ -36,10 +36,13 @@ function jsonLines(text) {
 
 export const AGENTS = {
   comu: {
-    command({ task, ws, model, repo }) {
+    command({ task, ws, model, repo, timeoutSeconds }) {
+      // COMU is told the harness's deadline, less a minute, so it can tell the model to finish before
+      // the process is stopped (see timeNote in agent-core). The reference loop has no such budget.
+      const budget = timeoutSeconds && timeoutSeconds > 180 ? ["--max-time", String(timeoutSeconds - 60)] : [];
       return {
         cmd: process.execPath,
-        args: [join(repo, "apps/cli/dist/comu.js"), "run", task.prompt, "-m", model, "--autonomy", "auto", "--json", "--cwd", ws, "--new", "--no-mcp"],
+        args: [join(repo, "apps/cli/dist/comu.js"), "run", task.prompt, "-m", model, "--autonomy", "auto", "--json", "--cwd", ws, "--new", "--no-mcp", ...budget],
         env: { NVIDIA_API_KEY: PLACEHOLDER_KEY, NO_COLOR: "1", NODE_USE_ENV_PROXY: "1" }
       };
     },

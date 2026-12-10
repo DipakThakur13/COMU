@@ -19,6 +19,8 @@ export interface RunCommand {
   json: boolean;
   requireVerified: boolean;
   maxSteps?: number;
+  /** --max-time: the run's time budget, in milliseconds. */
+  maxTimeMs?: number;
   /** The repository map's budget in tokens; 0 turns it off. Absent: the runtime's default. */
   mapTokens?: number;
   /** How commands are confined. Absent: the runtime's default (auto). */
@@ -122,7 +124,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   const command = args.shift()!;
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--map-tokens", "--sandbox", "--session"]);
+  const valued = new Set(["--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--task", "--max-steps", "--max-time", "--map-tokens", "--sandbox", "--session"]);
   while (args.length > 0) {
     const arg = args.shift()!;
     if (arg === "--") {
@@ -156,7 +158,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         ? ["--model", "-m", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp"]
         : [
             "--model", "-m", "--mode", "--autonomy", "--cwd", "-C", "--map-tokens", "--sandbox", "--sandbox-network", "--no-mcp",
-            ...(isRun ? ["--json", "--require-verified", "--max-steps", "--new", "--session"] : [])
+            ...(isRun ? ["--json", "--require-verified", "--max-steps", "--max-time", "--new", "--session"] : [])
           ]
     );
     if (command === "acp" && positional.length > 0) throw new UsageError(`"comu acp" takes no arguments (got "${positional.join(" ")}"). An editor starts it and sends the prompts.`);
@@ -171,6 +173,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     const maxStepsRaw = str("--max-steps");
     const maxSteps = maxStepsRaw === undefined ? undefined : Number(maxStepsRaw);
     if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps < 1)) throw new UsageError("--max-steps must be a positive whole number.");
+    const maxTimeRaw = str("--max-time");
+    const maxTimeMs = maxTimeRaw === undefined ? undefined : parseDuration(maxTimeRaw);
+    if (maxTimeRaw !== undefined && (maxTimeMs === undefined || maxTimeMs < 60_000)) {
+      throw new UsageError("--max-time must be a length of time of a minute or more: seconds (900), or with s, m or h (15m).");
+    }
     const mapTokensRaw = str("--map-tokens");
     const mapTokens = mapTokensRaw === undefined ? undefined : Number(mapTokensRaw);
     if (mapTokens !== undefined && (!Number.isInteger(mapTokens) || mapTokens < 0 || mapTokens > 16384)) {
@@ -203,6 +210,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       json: bool("--json"),
       requireVerified: bool("--require-verified"),
       ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(maxTimeMs !== undefined ? { maxTimeMs } : {}),
       ...(bool("--new") ? { newConversation: true } : {}),
       ...(str("--session") ? { sessionId: str("--session") } : {})
     };
@@ -281,6 +289,7 @@ Runs from here and from VS Code share one session per folder: each continues the
       --json              One JSON event per line on stdout, then a result line. For scripts and CI.
       --require-verified  Exit 1 unless COMU's own checks verified the change.
       --max-steps <n>     Stop after n model steps.
+      --max-time <time>   Stop after this long (900, 15m, 1h); COMU tells the model to finish as it nears.
       --map-tokens <n>    Room for the repository map in the first prompt (default 2048; 0 for none).
       --sandbox <mode>    auto (default): run commands in the OS sandbox when there is one. required:
                           only in the sandbox. off: unconfined. In the sandbox only the workspace is
@@ -367,3 +376,11 @@ Lists the MCP servers a run in this folder would consider, and whether each star
   "comu run" asks once, in a terminal, and remembers the exact definition.
   Stdio servers run in the sandbox where there is one; one of yours may set "sandbox": false.`
 };
+
+/** "900", "900s", "15m", "1h" as milliseconds, or undefined when it is none of those. */
+export function parseDuration(text: string): number | undefined {
+  const m = text.trim().match(/^(\d+(?:\.\d+)?)\s*(s|m|h)?$/i);
+  if (!m) return undefined;
+  const unit = (m[2] ?? "s").toLowerCase();
+  return Math.round(Number(m[1]) * (unit === "h" ? 3_600_000 : unit === "m" ? 60_000 : 1000));
+}

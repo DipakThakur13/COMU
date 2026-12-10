@@ -74,6 +74,10 @@ import {
   MIN_STEPS_FOR_BUDGET_NOTES,
   budgetNote,
   LAST_REQUEST_NOTE,
+  TIME_NOTE_MS,
+  LAST_REQUEST_MS,
+  MIN_TIME_FOR_BUDGET_NOTES,
+  timeNote,
   requestedTexts,
   untestedTextFindings,
   reportsBugs,
@@ -544,8 +548,9 @@ export class AgentOrchestrator {
     const reviewDue = () =>
       ctx.review !== false &&
       !reviewed &&
-      // No review on the last request the budget allows: it would need more.
+      // No review on the last request the budget allows, or near the end of its time: it would need more.
       steps < ctx.limits.maxSteps &&
+      (ctx.limits.maxExecutionTimeMs < MIN_TIME_FOR_BUDGET_NOTES || ctx.limits.maxExecutionTimeMs - elapsedMs() > TIME_NOTE_MS) &&
       toolsEnabled &&
       contract.expectedMutation &&
       changeSet.changes.size > 0 &&
@@ -589,6 +594,9 @@ export class AgentOrchestrator {
     /** Model answers in a row that only updated the plan. */
     let planOnlyStreak = 0;
     let truncatedInARow = 0;
+    // The end of the budget (budgetNote, timeNote): said once each; the last request given once.
+    let timeNoted = false;
+    let lastRequestGiven = false;
     // Answers that announced a step without taking it (see announcesAction).
     let announcedNotes = 0;
 
@@ -687,7 +695,21 @@ export class AgentOrchestrator {
       if (toolsEnabled && ctx.limits.maxSteps >= MIN_STEPS_FOR_BUDGET_NOTES && changeSet.changes.size > 0) {
         const after = ctx.limits.maxSteps - steps;
         if (after === BUDGET_NOTE_AT) messages.push({ role: "user", content: budgetNote(after) });
-        if (after === 0) {
+        if (after === 0 && !lastRequestGiven) {
+          lastRequestGiven = true;
+          reportNext = true;
+          messages.push({ role: "user", content: LAST_REQUEST_NOTE });
+        }
+      }
+      // And for time: the blind py-args and py-cron ran out of it mid-edit, py-cron's module broken.
+      if (toolsEnabled && ctx.limits.maxExecutionTimeMs >= MIN_TIME_FOR_BUDGET_NOTES && changeSet.changes.size > 0) {
+        const left = ctx.limits.maxExecutionTimeMs - elapsedMs();
+        if (left <= TIME_NOTE_MS && !timeNoted) {
+          timeNoted = true;
+          messages.push({ role: "user", content: timeNote(left) });
+        }
+        if (left <= LAST_REQUEST_MS && !lastRequestGiven) {
+          lastRequestGiven = true;
           reportNext = true;
           messages.push({ role: "user", content: LAST_REQUEST_NOTE });
         }

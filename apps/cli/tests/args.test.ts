@@ -40,6 +40,11 @@ describe("comu's arguments", () => {
     expect(() => parseArgs(["run", "--verbose", "x"])).toThrow(/Unknown option --verbose for "comu run"/);
     expect(() => parseArgs(["deploy"])).toThrow(/Unknown command "deploy"/);
     expect(() => parseArgs(["run", "--max-steps", "0", "x"])).toThrow(/positive whole number/);
+    expect((parseArgs(["run", "--max-time", "15m", "x"]) as any).maxTimeMs).toBe(900_000);
+    expect((parseArgs(["run", "--max-time", "840", "x"]) as any).maxTimeMs).toBe(840_000);
+    expect((parseArgs(["run", "--max-time", "1h", "x"]) as any).maxTimeMs).toBe(3_600_000);
+    expect(() => parseArgs(["run", "--max-time", "30", "x"])).toThrow(/--max-time must be a length of time of a minute or more/);
+    expect(() => parseArgs(["run", "--max-time", "soon", "x"])).toThrow(/--max-time must be a length of time/);
     expect(() => parseArgs(["run", "--map-tokens=-5", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
     expect(() => parseArgs(["run", "--map-tokens", "lots", "x"])).toThrow(/--map-tokens must be a whole number from 0/);
     expect((parseArgs(["run", "--map-tokens", "0", "x"]) as any).mapTokens).toBe(0);
