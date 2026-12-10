@@ -376,6 +376,12 @@ minutes a task. After a second replay, the tester is off by default (decision 00
 | Run | Agent | What it measured | Passed | Hidden tests | Tokens |
 | --- | --- | --- | --- | --- | --- |
 | `blind1-comu` | COMU | COMU as fresh2 left it (the entry-point check added), on six tasks nothing was tuned on | 0 / 6 | 46 / 64 | 6.6M |
+| `blind1-reference` | reference | The bar, straight after | 1 / 6 | 40 / 64 | 14.5M |
+
+The reference passed one task, `js-template`, and 40 hidden tests on 14.5M tokens. COMU passed none,
+and 46 hidden tests on 6.6M. The reference's `js-merge` ended at its third step on an empty answer:
+no words and no call, after reading four files. It has nothing that asks again, so it scored 0 of 12.
+Four of its other five tasks ran to the 100-call limit.
 
 `blind1-comu` passed no task, though every task passed most of its hidden tests: 46 of 64 overall,
 and four tasks lost only one to four. Its failures had two shapes:
