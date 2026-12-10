@@ -547,6 +547,7 @@ Five of the six tasks missed one or two hidden tests each:
 | `sealed1-reference` | reference | The bar, straight after | 0 / 6, 29 of 55 hidden tests | 9.0M |
 | `sealed2-comu` | COMU | Answers capped at 8,192 output tokens (since reverted) | 1 / 6, 31 of 55 hidden tests | 5.4M |
 | `sealed3-comu` | COMU | Back at 16,384; a task with no usable answer fails as such | 0 / 6, 33 of 55 hidden tests | 5.4M |
+| `sealed2-reference` | reference | The bar a second time | 0 / 6, 30 of 55 hidden tests | 6.6M |
 
 `sealed1-comu` passed `js-limiter`. The others:
 
@@ -577,4 +578,15 @@ It scored 31 hidden tests to `sealed1-comu`'s 37, so the cap went back to 16,384
   changed. A task that gets no usable answer, with nothing changed, now fails with that reason.
 - `ts-diffstat` left no module the hidden tests could load.
 - `py-ini` passed this time.
+
+On the sealed set, COMU at 16,384 tokens scored 37 and 33 hidden tests; the reference scored 29 and
+30. Neither passed more than one task in a run.
+
+The tasks both found hard:
+
+- `js-glob`: dotfiles, escapes, and `filterFiles` broken by a rewrite.
+- `py-ledger`: amount validation and all-or-nothing transfers.
+- `ts-diffstat`: the many small rules of the diff format.
+
+In its second run, the reference again stopped `py-ini` and `py-ledger` within seven calls.
 
