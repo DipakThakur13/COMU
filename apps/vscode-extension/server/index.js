@@ -29059,8 +29059,9 @@ var require_terminal_tool = __commonJS({
         });
         if (result.timedOut) {
           const seconds = Math.round(commandTimeoutMs(args.timeout, context.limits.maxCommandTimeoutMs) / 1e3);
-          throw new Error(`COMMAND_TIMEOUT: stopped after ${seconds}s. If it needs longer, run it again with a larger timeout (at most 600). Output so far:
-${tailOf(`${result.stdout}${result.stderr}`, 4e3)}`);
+          const output = `${result.stdout}${result.stderr}`;
+          throw new Error(`COMMAND_TIMEOUT: stopped after ${seconds}s${output.trim() ? "" : " with no output"}. A test or a check that runs this long is usually stuck, not slow: an endless loop, or a wait that never ends, in the code it ran. Find that before running it again, and run quick checks under a short limit (\`timeout 10 \u2026\`). Only a command you know is slow, such as a full build, needs a larger timeout (at most 600). Output so far:
+${tailOf(output, 4e3)}`);
         }
         if (result.cancelled) {
           throw new Error(`COMMAND_CANCELLED: Process was cancelled.`);
@@ -33466,6 +33467,7 @@ var require_dist19 = __commonJS({
             "- First find your way: locate the relevant code and its tests, and read them, before you change anything. Never edit a file you have not read in this task.",
             "- Follow the code's existing conventions, libraries and style, and keep the change focused: fix the cause, not the symptom, and do not rewrite what the task does not need.",
             '- Use the names, file paths, signatures and exports exactly as the request states them ("export a class X" means a named export X; an argument written `{ maxLength }` is an options object, called f(x, { maxLength: 10 }), not a bare number); other code and tests will rely on them as written. Write your own tests against that same interface.',
+            '- In a bug report, a sentence that says what the code does now ("`list` rewrites the file, and creates it when there is none", "it crashes on empty input") describes the bug, not something to build: make it stop, and do what the request says should happen instead.',
             canRun ? "- Then check your work: run the project's tests, or the command the user gave, read what fails, fix it, and run them again until they pass. When the task adds behaviour, add or update tests for it. Work out each expected value from the request by hand, not from what your code returns: a test written to agree with the code cannot find a bug in it." : "- Then re-read what you changed and make sure it does what was asked.",
             "- Keep what already works working: when you change existing code, check that its existing behaviour is unchanged unless the task asks to change it" + (canRun ? ", by running it if nothing tests it." : "."),
             "- Before you finish, go through the task's requirements one by one, including every example and edge case it names, and make sure your change meets each" + (canRun ? "; test the ones you can." : "."),
