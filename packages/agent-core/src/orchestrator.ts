@@ -862,7 +862,7 @@ export class AgentOrchestrator {
       // Cut off at the output limit while still thinking, before any call or any word to the person:
       // the provider stopped it, not the model. (A long final report that is cut off still ends.)
       // An empty answer the provider did not mark is treated the same: saying nothing is not "done".
-      if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
+      if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW && !lastRequestGiven) {
         truncatedInARow++;
         messages.push({
           role: "user",
@@ -873,7 +873,7 @@ export class AgentOrchestrator {
       truncatedInARow = 0;
 
       // An answer that only announces its next step is not a report: ask for the step, twice at most.
-      if (!response.toolCalls?.length && toolsEnabled && announcedNotes < 2 && announcesAction(response.text)) {
+      if (!response.toolCalls?.length && toolsEnabled && announcedNotes < 2 && !lastRequestGiven && announcesAction(response.text)) {
         announcedNotes++;
         messages.push({ role: "user", content: ANNOUNCED_NOTE });
         continue;
@@ -921,7 +921,10 @@ export class AgentOrchestrator {
 
           const failed = lastVerification.checks.find(c => c.status === "FAILED");
           const rounds = ctx.limits.maxRepairAttempts ?? 3;
-          if (lastVerification.status === "FAILED" && failed && checkRounds < rounds) {
+          // Once the budget's last request is spent there is nothing left to repair with: the report
+          // stands, and the gate gives the task the checks' result. Handed back, the blind py-cron
+          // went on calling tools after its report until the time limit stopped it with none.
+          if (lastVerification.status === "FAILED" && failed && checkRounds < rounds && !lastRequestGiven) {
             checkRounds++;
             this.transition(ctx, "DIAGNOSING", `Diagnosing failure in ${failed.name}`);
             lastDiagnosis = Diagnostician.diagnose(ctx.taskId, failed);

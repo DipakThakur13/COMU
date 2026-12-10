@@ -723,8 +723,61 @@ describe("the end of a task's time", () => {
       expect(seen[5]).toEqual({ tools: 0, last: LAST_REQUEST_NOTE });
       expect(seen.slice(0, 5).every(r => r.tools > 0)).toBe(true);
       expect(res.finalText).toBe("Report: wrote src/a.js.");
+      expect(seen).toHaveLength(6);
     } finally {
       clock.mockRestore();
     }
+  });
+});
+
+describe("a report given at the end of the budget", () => {
+  it("stands when the checks fail: nothing is handed back once the last request is spent", async () => {
+    // The blind py-cron: after its last-request report the failing tests were handed back, and it
+    // called tools until the time limit stopped it with no report.
+    const files = new Map<string, string>();
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        files.set(args.path, args.content);
+        return { success: true, hash: `h-${args.content}` };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        if (!files.has(args.path)) throw new Error("ENOENT");
+        return { content: files.get(args.path), hash: `h-${files.get(args.path)}` };
+      }
+    });
+    registry.register({ name: "run_tests", description: "tests", capabilities: ["execute"], inputSchema: {}, execute: async () => ({ status: "FAIL", exitCode: 1, stderr: "1 failed" }) });
+    registry.register({ name: "run_typecheck", description: "typecheck", capabilities: ["execute"], inputSchema: {}, execute: async () => ({ status: "PASS", exitCode: 0 }) });
+    const model = new MockModel();
+    let calls = 0;
+    model.generate = async (req: any) => {
+      calls++;
+      return (req.tools ?? []).length === 0
+        ? { text: "Report: src/a.js is written; one test still fails." }
+        : { text: "", toolCalls: [{ id: `w${calls}`, name: "write_file", arguments: { path: "src/a.js", content: `v${calls}` } }] };
+    };
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), new ComuDiffEngine());
+    const res = await orchestrator.run({
+      taskId: "t-last",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Write src/a.js.",
+      limits: { maxSteps: 30, maxToolCalls: 100, maxExecutionTimeMs: 20000 },
+      onEvent: () => {}
+    });
+    expect(calls).toBe(30);
+    expect(res.status).not.toBe("limit_reached");
   });
 });
