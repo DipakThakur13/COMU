@@ -377,6 +377,7 @@ minutes a task. After a second replay, the tester is off by default (decision 00
 | --- | --- | --- | --- | --- | --- |
 | `blind1-comu` | COMU | COMU as fresh2 left it (the entry-point check added), on six tasks nothing was tuned on | 0 / 6 | 46 / 64 | 6.6M |
 | `blind1-reference` | reference | The bar, straight after | 1 / 6 | 40 / 64 | 14.5M |
+| `blind2-comu` | COMU | The loop fixes and the review's sentence list, built from `blind1-comu` | 0 / 6 | 50 / 64 | 3.9M |
 
 The reference passed one task, `js-template`, and 40 hidden tests on 14.5M tokens. COMU passed none,
 and 46 hidden tests on 6.6M. The reference's `js-merge` ended at its third step on an empty answer:
@@ -413,4 +414,19 @@ Each loop failure now has a fix:
 For the second shape, the review now lists the request a sentence at a time and asks for the test
 behind each. These fixes came from reading `blind1-comu`, so later blind runs measure them on tasks
 they were built from.
+
+`blind2-comu` passed no task either, but 50 hidden tests to `blind1-comu`'s 46 and the reference's
+40, on 3.9M tokens. No task ended on an announced step, a `final` call or a gate failure.
+
+- `js-merge` (11 of 12, up from 8): only the arrays shared with the layers were still wrong.
+- `js-template` finished in 51 calls instead of looping to 94. It passed 6 of 8 hidden tests (7 in
+  `blind1`).
+- `py-args`: a provider stream was cut off ("terminated") after a long answer. The 60-second retry
+  budget had counted the time the answer was streaming, so the request was never tried again and the
+  task failed. The budget now counts waiting only.
+- `py-todo` (9 of 11) listed "`list` rewrites the file, and creates it when there is none", a
+  sentence of the bug report, as a requirement it had met. The review's list now keeps a list item
+  whole and says a reported problem is to be checked gone, not built.
+- `ts-router` (9 of 10) ran out of time. 820 of its 900 seconds were spent waiting for the model,
+  155 of them on one answer that reasoned to the 16,384-token cap.
 
