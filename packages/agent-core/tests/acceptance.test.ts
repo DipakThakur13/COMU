@@ -8,6 +8,7 @@ import {
   acceptancePrompt,
   commandNamesTest,
   failureExcerpt,
+  writeAcceptanceFile,
   testSource
 } from "../src/acceptance.js";
 import { fullOutputCommand, testOutcome } from "../src/loop_support.js";
@@ -94,6 +95,20 @@ describe("the request for the acceptance file", () => {
     expect(acceptanceFileFrom("```python\nimport unittest\n```")).toBe("import unittest\n");
     expect(acceptanceFileFrom("No code here.")).toBeUndefined();
     expect(acceptanceFileFrom("```\n\n```")).toBeUndefined();
+  });
+
+  it("asks again after an answer cut off at the limit, whatever text it holds", async () => {
+    const answers = [
+      { text: 'import unittest\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(f(', truncated: true },
+      { text: "```python\nimport unittest\n```" }
+    ];
+    const asked: number[] = [];
+    const file = await writeAcceptanceFile(async messages => {
+      asked.push(messages.length);
+      return answers[asked.length - 1]!;
+    }, "prompt");
+    expect(file).toBe("import unittest\n");
+    expect(asked).toEqual([1, 3]);
   });
 
   it("reads a file whose first line is glued to the fence, or that comes without one", () => {

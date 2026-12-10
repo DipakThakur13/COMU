@@ -116,7 +116,8 @@ export async function writeAcceptanceFile(
   const messages: Array<{ role: "user" | "assistant"; content: string }> = [{ role: "user", content: prompt }];
   for (let attempt = 1; attempt <= 2; attempt++) {
     const answer = await ask(messages);
-    const file = acceptanceFileFrom(answer.text ?? "");
+    // An answer cut off at the limit holds at most part of a file, which would only fail to run.
+    const file = answer.truncated ? undefined : acceptanceFileFrom(answer.text ?? "");
     if (file) return file;
     messages.push({ role: "assistant", content: answer.text ?? "" }, { role: "user", content: ACCEPTANCE_RETRY_NOTE });
   }
