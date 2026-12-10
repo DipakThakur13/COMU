@@ -410,6 +410,7 @@ build, under `fresh3-comu-rest`, and the two are counted together here.
 | `blind3-comu` | COMU | Review list items kept whole, two-sided hints, the retry budget | 0 / 6 | 46 / 64 | 4.9M |
 | `blind2-reference` | reference | The bar, a second time | 0 / 6 | 25 / 64 | 7.8M |
 | `blind4-comu` | COMU | The bug-report reading in the working instructions, the timeout message | 0 / 6 | 43 / 64 | 6.2M |
+| `blind5-comu` | COMU | Budget notes for steps and time, `--max-time` from the harness | 0 / 6 | 52 / 64 | 4.2M |
 
 The reference passed one task, `js-template`, and 40 hidden tests on 14.5M tokens. COMU passed none,
 and 46 hidden tests on 6.6M. The reference's `js-merge` ended at its third step on an empty answer:
@@ -495,4 +496,23 @@ per build cannot separate a change worth one or two tasks from the noise.
   request goes without tools so the model writes its report.
 
 The near misses are now one test each in three tasks. Time is what the two Python tasks lost.
+
+`blind5-comu` scored 52, the most of any blind run, and no task ran into the harness's time limit.
+Given `--max-time 840`, `py-cron` was told to finish with about two minutes left and kept its module
+working: 9 of 11 hidden tests, where `blind4` scored none. But the project's tests failed after its
+last-request report, the failure was handed back as a repair round, and the tools came back. It
+called them until its own time limit, and the task ended with no report. A report given on the last
+request now stands: failing checks no longer reopen the loop.
+
+Five of the six tasks missed one or two hidden tests each:
+
+| Task | Hidden tests | What was missed |
+| --- | --- | --- |
+| `js-merge` | 11 of 12 | dangerous keys deeper than the top level |
+| `js-template` | 7 of 8 | the backslash escape |
+| `py-todo` | 10 of 11 | `-1` as a bad id |
+| `py-cron` | 9 of 11 | month names in any case, Sunday as 7 |
+| `ts-router` | 8 of 10 | `HEAD`, and the 400 for a bad escape |
+
+`py-args` missed five.
 
