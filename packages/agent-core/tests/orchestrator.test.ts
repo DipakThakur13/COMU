@@ -546,3 +546,66 @@ describe("a model that only rewrites its plan", () => {
     expect(replies.some(r => r.startsWith("ERROR"))).toBe(false);
   });
 });
+
+describe("files a command the model ran has changed", () => {
+  it("are taken into the change set, so the gate does not fail the task as changed from outside", async () => {
+    // The blind ts-router: `echo "" >> src/router.ts` after the last write, and the task failed at
+    // the gate with work that passed 9 of 10 hidden tests.
+    const files = new Map<string, string>();
+    const hash = (c: string) => `h-${c.length}-${c}`;
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "write_file",
+      description: "write",
+      capabilities: ["write"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        files.set(args.path, args.content);
+        return { success: true, hash: hash(args.content) };
+      }
+    });
+    registry.register({
+      name: "read_file",
+      description: "read",
+      capabilities: ["read"],
+      inputSchema: {},
+      execute: async (args: any) => {
+        if (!files.has(args.path)) throw new Error("ENOENT");
+        const content = files.get(args.path)!;
+        return { content, hash: hash(content) };
+      }
+    });
+    registry.register({
+      name: "execute_command",
+      description: "run",
+      capabilities: ["execute"],
+      inputSchema: {},
+      execute: async () => {
+        files.set("src/a.js", `${files.get("src/a.js")}\n`);
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+    });
+    const model = new MockModel();
+    model.responses = [
+      { text: "", toolCalls: [{ id: "w", name: "write_file", arguments: { path: "src/a.js", content: "export const a = 1;" } }] },
+      { text: "", toolCalls: [{ id: "c", name: "execute_command", arguments: { command: 'echo "" >> src/a.js' } }] },
+      { text: "Added a." },
+      { text: "Checked: a is exported." }
+    ];
+    const diffEngine = new ComuDiffEngine();
+    const orchestrator = new AgentOrchestrator(model, registry, new ToolExecutor(registry), diffEngine);
+    const res = await orchestrator.run({
+      taskId: "t-sync",
+      workspaceRoot: "/fake",
+      mode: "AGENT",
+      autonomy: "auto",
+      systemPrompt: "sys",
+      userPrompt: "Export a constant a from src/a.js.",
+      limits: { maxSteps: 8, maxToolCalls: 8, maxExecutionTimeMs: 5000 },
+      onEvent: () => {}
+    });
+    expect(res.workspaceIntegrity?.status).toBe("VERIFIED");
+    expect(res.status).toBe("completed");
+    expect(Array.from(res.changeSet!.changes.values()).map((c: any) => c.newContent)).toEqual(["export const a = 1;\n"]);
+  });
+});

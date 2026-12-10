@@ -1392,6 +1392,7 @@ export class AgentOrchestrator {
              * command's earlier result is elided once it runs again (pruneSuperseded).
              */
             if (tc.name === "execute_command" && result && typeof result === "object") {
+              await this.syncCommandChanges(changeSet, toolCtx);
               const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
               if (commandsRun.length < 400) {
                 commandsRun.push({
@@ -1745,6 +1746,27 @@ export class AgentOrchestrator {
       return [];
     } finally {
       await copy?.remove().catch(() => undefined);
+    }
+  }
+
+  /**
+   * Files COMU is tracking that a command the model ran has changed (`sed -i`, `echo >> file`), taken
+   * into the change set as the task's own changes. Without this the completion gate saw a file that
+   * no longer matched COMU's record and failed the task as changed from outside: in 10 benchmark
+   * runs, 8 of them on work that passed every hidden test (the blind ts-router added a trailing
+   * newline with `echo "" >> src/router.ts`). A change made by anyone else between commands is still
+   * caught at the gate.
+   */
+  private async syncCommandChanges(changeSet: any, toolCtx: any): Promise<void> {
+    for (const record of Array.from(changeSet.changes.values()) as any[]) {
+      if (!record.newHash) continue;
+      try {
+        const read = (await this.executor.execute("read_file", { path: record.path }, toolCtx)) as any;
+        if (typeof read?.content !== "string" || !read.hash || read.truncated || read.hash === record.newHash) continue;
+        this.diffEngine.recordChange(changeSet, record.path, record.operation, read.content, record.originalContent, record.originalHash, read.hash);
+      } catch {
+        // Gone or unreadable: the gate reports it.
+      }
     }
   }
 
