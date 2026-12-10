@@ -545,6 +545,7 @@ Five of the six tasks missed one or two hidden tests each:
 | --- | --- | --- | --- | --- |
 | `sealed1-comu` | COMU | COMU after `blind5`, on six tasks nothing was built from | 1 / 6, 37 of 55 hidden tests | 7.4M |
 | `sealed1-reference` | reference | The bar, straight after | 0 / 6, 29 of 55 hidden tests | 9.0M |
+| `sealed2-comu` | COMU | Answers capped at 8,192 output tokens (since reverted) | 1 / 6, 31 of 55 hidden tests | 5.4M |
 
 `sealed1-comu` passed `js-limiter`. The others:
 
@@ -566,5 +567,13 @@ whatever its subtests.
 
 After `sealed1`, this model's answers are capped at 8,192 output tokens, as the reference's are. Of
 the 32 answers that went past 8,192 in seven earlier runs, 13 had reasoned to the old limit of
-16,384 with nothing to show. `sealed2-comu` is the first run with the cap.
+16,384 with nothing to show. `sealed2-comu` was the first run with the cap.
+
+It scored 31 hidden tests to `sealed1-comu`'s 37, so the cap went back to 16,384:
+
+- `js-glob` needed more than 8,192 tokens of reasoning for its first real step. Four answers in a
+  row reasoned to the cap, and the task ended as completed, with an empty report and nothing
+  changed. A task that gets no usable answer, with nothing changed, now fails with that reason.
+- `ts-diffstat` left no module the hidden tests could load.
+- `py-ini` passed this time.
 
