@@ -37339,7 +37339,7 @@ ${memoryContext}` : ctx.userPrompt;
             content: response.text,
             toolCalls: response.toolCalls
           });
-          if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW) {
+          if (!response.toolCalls?.length && !response.text?.trim() && toolsEnabled && truncatedInARow < MAX_TRUNCATED_IN_A_ROW && !lastRequestGiven) {
             truncatedInARow++;
             messages.push({
               role: "user",
@@ -37348,7 +37348,7 @@ ${memoryContext}` : ctx.userPrompt;
             continue;
           }
           truncatedInARow = 0;
-          if (!response.toolCalls?.length && toolsEnabled && announcedNotes < 2 && announcesAction(response.text)) {
+          if (!response.toolCalls?.length && toolsEnabled && announcedNotes < 2 && !lastRequestGiven && announcesAction(response.text)) {
             announcedNotes++;
             messages.push({ role: "user", content: ANNOUNCED_NOTE });
             continue;
@@ -37386,7 +37386,7 @@ ${memoryContext}` : ctx.userPrompt;
               });
               const failed = lastVerification.checks.find((c) => c.status === "FAILED");
               const rounds = ctx.limits.maxRepairAttempts ?? 3;
-              if (lastVerification.status === "FAILED" && failed && checkRounds < rounds) {
+              if (lastVerification.status === "FAILED" && failed && checkRounds < rounds && !lastRequestGiven) {
                 checkRounds++;
                 this.transition(ctx, "DIAGNOSING", `Diagnosing failure in ${failed.name}`);
                 lastDiagnosis = import_diagnostics_engine.Diagnostician.diagnose(ctx.taskId, failed);
