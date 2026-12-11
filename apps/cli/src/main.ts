@@ -6,7 +6,7 @@ import { processTerminal, TuiApp } from "./tui/app.js";
 import { runAcp } from "./acp/stdio.js";
 
 declare const __COMU_VERSION__: string | undefined;
-const VERSION = typeof __COMU_VERSION__ === "string" ? __COMU_VERSION__ : "0.3.1";
+const VERSION = typeof __COMU_VERSION__ === "string" ? __COMU_VERSION__ : "0.4.0";
 
 async function readStdin(): Promise<string | undefined> {
   if (process.stdin.isTTY) return undefined;

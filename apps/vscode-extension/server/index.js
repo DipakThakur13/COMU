@@ -74556,7 +74556,7 @@ var require_dist25 = __commonJS({
       constructor(options = {}) {
         this.connectTimeoutMs = options.connectTimeoutMs ?? 15e3;
         this.callTimeoutMs = options.callTimeoutMs ?? 12e4;
-        this.clientInfo = { name: options.clientName ?? "comu", version: options.clientVersion ?? "0.3.1" };
+        this.clientInfo = { name: options.clientName ?? "comu", version: options.clientVersion ?? "0.4.0" };
       }
       /**
        * Makes the connected set match `configs`: servers no longer listed, or whose definition changed,
