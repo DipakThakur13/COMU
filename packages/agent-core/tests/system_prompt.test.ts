@@ -164,3 +164,27 @@ describe("the working instructions for small models", () => {
     expect(buildTaskSystemPrompt({ workspaceRoot: "/w", autonomy: "auto", tools: ["read_file", "edit_file"], expectedMutation: true })).not.toMatch(/compare old against new/);
   });
 });
+
+describe("the machine, its shell and the date", () => {
+  const base = { workspaceRoot: "/r", autonomy: "auto" as const, tools: ["read_file", "write_file", "execute_command"], expectedMutation: true, today: "2026-12-11" };
+
+  it("says today's date, the OS and the shell", () => {
+    const linux = buildTaskSystemPrompt({ ...base, platform: "linux", shell: "bash" });
+    expect(linux).toContain("The machine runs Linux; execute_command runs bash. Today's date is 2026-12-11.");
+    const gitBash = buildTaskSystemPrompt({ ...base, platform: "win32", shell: "bash" });
+    expect(gitBash).toContain("The machine runs Windows; execute_command runs Git Bash: bash syntax and the usual Unix tools work.");
+  });
+
+  it("tells a model on cmd.exe that it is not bash, and what to use instead", () => {
+    const cmd = buildTaskSystemPrompt({ ...base, platform: "win32", shell: "cmd" });
+    expect(cmd).toContain("execute_command runs Windows cmd.exe, not bash");
+    expect(cmd).toContain("`mkdir a\\b` with no -p");
+    expect(cmd).toContain("powershell -NoProfile -Command");
+  });
+
+  it("gives the date and OS without the shell when commands are not offered", () => {
+    const read = buildTaskSystemPrompt({ ...base, tools: ["read_file"], platform: "darwin" });
+    expect(read).toContain("The machine runs macOS. Today's date is 2026-12-11.");
+    expect(read).not.toContain("execute_command");
+  });
+});

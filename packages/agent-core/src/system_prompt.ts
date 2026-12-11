@@ -2,7 +2,7 @@ import type { TaskAutonomy } from "@comu/protocol";
 import type { TurnContext } from "@comu/session-store";
 import { projectRulesSection, type ProjectRulesFile } from "./project_rules.js";
 import { repoMapSection, type RepoMapView } from "./repo_map.js";
-import type { CommandConfinement } from "@comu/tool-core";
+import { findShell, type CommandConfinement } from "@comu/tool-core";
 
 /**
  * The instructions an agent task runs under.
@@ -31,6 +31,11 @@ export interface SystemPromptInput {
   repoMap?: RepoMapView;
   /** How the task's commands are confined. */
   sandbox?: CommandConfinement;
+  /** The machine's platform and the shell commands run in; found here when not given. */
+  platform?: NodeJS.Platform;
+  shell?: "bash" | "sh" | "cmd";
+  /** Today's date as YYYY-MM-DD, in the machine's time zone; today when not given. */
+  today?: string;
 }
 
 /**
@@ -97,6 +102,34 @@ export function joinSections(sections: PromptSection[]): string {
   return sections.map(s => s.text).join("\n\n");
 }
 
+const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
+
+/**
+ * The machine, the shell its commands run in, and today's date. Without them a model writes bash on
+ * Windows and dates its work from its training: a COMU session on Windows spent seven of its
+ * commands on `mkdir -p`, `ls -la` and brace expansion in cmd.exe, and a school founded "23 years
+ * ago" came out founded in 2001 with a 2024 copyright.
+ */
+function environmentLine(input: SystemPromptInput): string {
+  const platform = input.platform ?? process.platform;
+  const os = OS_NAMES[platform] ?? platform;
+  const today = `Today's date is ${input.today ?? localDate(new Date())}.`;
+  if (!input.tools.includes("execute_command")) return `The machine runs ${os}. ${today}`;
+  const shell = input.shell ?? findShell(platform).kind;
+  const where =
+    shell === "cmd"
+      ? "execute_command runs Windows cmd.exe, not bash: use Windows commands (`dir`, `mkdir a\\b` with no -p, `type`, `copy`, `move`, `del`, `rmdir /s /q`), backslashes in paths, and `&&` to chain them; for anything more, `powershell -NoProfile -Command \"...\"`."
+      : platform === "win32"
+        ? "execute_command runs Git Bash: bash syntax and the usual Unix tools work."
+        : `execute_command runs ${shell}.`;
+  return `The machine runs ${os}; ${where} ${today}`;
+}
+
+function localDate(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptSection[] {
   const offered = new Set(input.tools);
   const out: PromptSection[] = [];
@@ -110,7 +143,8 @@ export function buildTaskSystemPromptSections(input: SystemPromptInput): PromptS
   sections.push(
     [
       "## The workspace",
-      `The workspace root is ${input.workspaceRoot}. Every path you pass to a tool is resolved relative to that root; prefer relative paths such as src/index.ts. A path that resolves outside the root is refused.`
+      `The workspace root is ${input.workspaceRoot}. Every path you pass to a tool is resolved relative to that root; prefer relative paths such as src/index.ts. A path that resolves outside the root is refused.`,
+      environmentLine(input)
     ].join("\n"),
     "workspace"
   );
