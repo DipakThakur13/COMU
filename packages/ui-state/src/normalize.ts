@@ -153,13 +153,15 @@ function buildItem(event: any, context: NormalizeContext): ActivityItem | null {
       }
       if (result.status === "UNAVAILABLE") {
         const unavailable = checks.filter(c => c.status === "UNAVAILABLE");
+        // Nothing ran, so nothing failed: a new static site has no test suite, and its task completes
+        // "not verified". This row used to be red, so a person read finished work as a failure.
         return {
           id,
           category: "VALIDATION",
           toolCategory: "Verification",
           level: "substance",
-          status: "failed",
-          title: "Verification could not run",
+          status: "warning",
+          title: "Not checked",
           shortDescription: unavailable.map(c => c.details || c.name).join(" ") || result.summary || undefined,
           metric: unavailable.length > 0 ? `${unavailable.length} could not run` : undefined,
           timestamp,

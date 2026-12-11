@@ -4,6 +4,8 @@ import { createRuntimeApp } from "../src/server";
 const app = createRuntimeApp();
 import { Server } from "http";
 import os from "node:os";
+import path from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
 import { startFakeOllama } from "./helpers/fake_ollama";
 import { collectTaskEvents } from "./helpers/sse";
 
@@ -82,6 +84,9 @@ describe("Runtime BYOK Provider Configuration & Task-Start Guard", () => {
 
   it("Task-Start Guard: permits task launch for local models (Ollama) when the daemon is reachable", async () => {
     const ollama = await startFakeOllama();
+    // Its own empty folder: with all of the temp directory as its workspace, the task scanned
+    // whatever else was there, took 3.5 s of the 5 s limit alone and timed out in a full run.
+    const workspace = mkdtempSync(path.join(os.tmpdir(), "comu-ollama-task-"));
     try {
       await fetch(`${baseUrl}/v1/config`, {
         method: "POST",
@@ -96,7 +101,7 @@ describe("Runtime BYOK Provider Configuration & Task-Start Guard", () => {
           taskId: `task-local-${Date.now()}`,
           prompt: "Explain the local analysis",
           modelId: "ollama-llama-3",
-          workspace: { rootPath: os.tmpdir() }
+          workspace: { rootPath: workspace }
         })
       });
 
@@ -107,6 +112,7 @@ describe("Runtime BYOK Provider Configuration & Task-Start Guard", () => {
       await collectTaskEvents(baseUrl, data.taskId);
     } finally {
       await ollama.close();
+      rmSync(workspace, { recursive: true, force: true });
     }
   });
 

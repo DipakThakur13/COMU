@@ -64,7 +64,7 @@ export class VerificationEngine {
             details:
               typeof result.stderr === "string" && result.stderr.trim()
                 ? `Could not run: ${result.stderr.trim()}`
-                : `Could not run: no ${rule.name.toLowerCase()} command is configured for this project.`
+                : `This project has no ${rule.name.toLowerCase()} to run, so nothing checked the change.`
           });
           continue;
         }

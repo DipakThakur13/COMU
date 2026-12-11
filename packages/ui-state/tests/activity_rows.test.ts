@@ -340,21 +340,22 @@ describe("what verification established is said as itself", () => {
     expect(row?.shortDescription).toContain("passed before the change");
   });
 
-  it("shows a required check that could not run as could-not-run, not as failed", () => {
+  it("shows a required check that could not run as not checked, a warning and never a failure", () => {
     const rows = rowsFor([
       ev("task.started"),
       ev("verification.completed", {
         result: {
           status: "UNAVAILABLE",
           summary: "x",
-          checks: [{ id: "c", name: "Test Suite", required: true, status: "UNAVAILABLE", validatorId: "run_tests", details: "Could not run: no test suite command is configured for this project." }]
+          checks: [{ id: "c", name: "Test Suite", required: true, status: "UNAVAILABLE", validatorId: "run_tests", details: "This project has no test suite to run, so nothing checked the change." }]
         }
       })
     ]);
     const row = rows.find(r => r.category === "VALIDATION");
-    expect(row?.title).toBe("Verification could not run");
+    expect(row?.title).toBe("Not checked");
+    expect(row?.status).toBe("warning");
     expect(row?.title).not.toMatch(/failed/i);
-    expect(row?.shortDescription).toContain("no test suite command");
+    expect(row?.shortDescription).toContain("no test suite");
   });
 
   it("marks a completion nothing verified, and records it on the session", () => {

@@ -88,7 +88,7 @@ describe("a check that could not run stays distinguishable from one that failed"
     });
     const tests = result.checks.find(c => c.validatorId === "run_tests")!;
     expect(tests.status).toBe("UNAVAILABLE");
-    expect(tests.details).toMatch(/could not run|no .*command/i);
+    expect(tests.details).toMatch(/has no test suite to run/i);
     expect(result.status).toBe("UNAVAILABLE");
   });
 });

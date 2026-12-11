@@ -23377,6 +23377,7 @@ var require_dist3 = __commonJS({
       ToolExecutor: () => ToolExecutor2,
       ToolRegistry: () => ToolRegistry2,
       abortPromise: () => abortPromise,
+      findShell: () => findShell,
       isInsideWorkspace: () => isInsideWorkspace,
       neverAborted: () => neverAborted,
       raceAbort: () => raceAbort,
@@ -23642,17 +23643,46 @@ var require_dist3 = __commonJS({
     };
     var import_fs2 = require("fs");
     var import_path2 = require("path");
-    function shellInvocation(line, platform = process.platform) {
-      if (platform === "win32") return { executable: "cmd.exe", args: ["/d", "/s", "/c", line] };
-      return { executable: hasBash() ? "bash" : "sh", args: ["-c", line] };
+    function findShell(platform = process.platform, env = process.env, exists) {
+      if (exists) return platform === "win32" ? windowsShell(env, exists) : posixShell(env, exists);
+      const key = `${platform}\0${env.COMU_SHELL ?? ""}\0${env.PATH ?? env.Path ?? ""}`;
+      const known = found.get(key);
+      if (known) return known;
+      const shell = platform === "win32" ? windowsShell(env, import_fs2.existsSync) : posixShell(env, import_fs2.existsSync);
+      found.set(key, shell);
+      return shell;
     }
-    var bashKnown;
-    function hasBash() {
-      if (bashKnown === void 0) {
-        const dirs = String(process.env.PATH ?? "").split(import_path2.delimiter);
-        bashKnown = dirs.some((d) => d && (0, import_fs2.existsSync)((0, import_path2.join)(d, "bash")));
+    function shellInvocation(line, platform = process.platform) {
+      const shell = findShell(platform);
+      if (shell.kind === "cmd") return { executable: shell.executable, args: ["/d", "/s", "/c", line] };
+      return { executable: shell.executable, args: ["-c", line] };
+    }
+    var found = /* @__PURE__ */ new Map();
+    function posixShell(env, exists) {
+      const chosen = env.COMU_SHELL;
+      if (chosen && exists(chosen)) return { kind: "bash", executable: chosen };
+      const dirs = String(env.PATH ?? "").split(import_path2.delimiter);
+      return dirs.some((d) => d && exists((0, import_path2.join)(d, "bash"))) ? { kind: "bash", executable: "bash" } : { kind: "sh", executable: "sh" };
+    }
+    function windowsShell(env, exists) {
+      const chosen = env.COMU_SHELL;
+      if (chosen && exists(chosen)) return { kind: "bash", executable: chosen };
+      const roots = [env.ProgramFiles, env.ProgramW6432, env["ProgramFiles(x86)"], env.LOCALAPPDATA && import_path2.win32.join(env.LOCALAPPDATA, "Programs")];
+      for (const root of roots) {
+        if (!root) continue;
+        const candidate = import_path2.win32.join(root, "Git", "bin", "bash.exe");
+        if (exists(candidate)) return { kind: "bash", executable: candidate };
       }
-      return bashKnown;
+      for (const dir of String(env.PATH ?? env.Path ?? "").split(";")) {
+        if (!dir || isWslLauncherDir(dir)) continue;
+        const candidate = import_path2.win32.join(dir, "bash.exe");
+        if (exists(candidate)) return { kind: "bash", executable: candidate };
+      }
+      return { kind: "cmd", executable: "cmd.exe" };
+    }
+    function isWslLauncherDir(dir) {
+      const d = dir.toLowerCase().replace(/[\\/]+$/, "");
+      return /[\\/]windows[\\/](system32|sysnative)$/.test(d) || /[\\/]windowsapps$/.test(d);
     }
   }
 });
@@ -32691,7 +32721,7 @@ var require_dist16 = __commonJS({
                 validatorId: rule.validatorId,
                 startTime: checkStart,
                 completionTime: (/* @__PURE__ */ new Date()).toISOString(),
-                details: typeof result2.stderr === "string" && result2.stderr.trim() ? `Could not run: ${result2.stderr.trim()}` : `Could not run: no ${rule.name.toLowerCase()} command is configured for this project.`
+                details: typeof result2.stderr === "string" && result2.stderr.trim() ? `Could not run: ${result2.stderr.trim()}` : `This project has no ${rule.name.toLowerCase()} to run, so nothing checked the change.`
               });
               continue;
             }
@@ -33408,6 +33438,19 @@ var require_dist19 = __commonJS({
     function joinSections(sections) {
       return sections.map((s) => s.text).join("\n\n");
     }
+    function environmentLine(input) {
+      const platform = input.platform ?? process.platform;
+      const os3 = OS_NAMES[platform] ?? platform;
+      const today = `Today's date is ${input.today ?? localDate(/* @__PURE__ */ new Date())}.`;
+      if (!input.tools.includes("execute_command")) return `The machine runs ${os3}. ${today}`;
+      const shell = input.shell ?? (0, import_tool_core2.findShell)(platform).kind;
+      const where = shell === "cmd" ? 'execute_command runs Windows cmd.exe, not bash: use Windows commands (`dir`, `mkdir a\\b` with no -p, `type`, `copy`, `move`, `del`, `rmdir /s /q`), backslashes in paths, and `&&` to chain them; for anything more, `powershell -NoProfile -Command "..."`.' : platform === "win32" ? "execute_command runs Git Bash: bash syntax and the usual Unix tools work." : `execute_command runs ${shell}.`;
+      return `The machine runs ${os3}; ${where} ${today}`;
+    }
+    function localDate(d) {
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
     function buildTaskSystemPromptSections(input) {
       const offered = new Set(input.tools);
       const out = [];
@@ -33419,7 +33462,8 @@ var require_dist19 = __commonJS({
       sections.push(
         [
           "## The workspace",
-          `The workspace root is ${input.workspaceRoot}. Every path you pass to a tool is resolved relative to that root; prefer relative paths such as src/index.ts. A path that resolves outside the root is refused.`
+          `The workspace root is ${input.workspaceRoot}. Every path you pass to a tool is resolved relative to that root; prefer relative paths such as src/index.ts. A path that resolves outside the root is refused.`,
+          environmentLine(input)
         ].join("\n"),
         "workspace"
       );
@@ -33527,13 +33571,16 @@ var require_dist19 = __commonJS({
       }
       return { id: "session", text: lines.join("\n"), evictable: false };
     }
+    var import_tool_core2;
     var TOOL_GUIDE;
+    var OS_NAMES;
     var CHECK_WORDS;
     var init_system_prompt = __esm({
       "src/system_prompt.ts"() {
         "use strict";
         init_project_rules();
         init_repo_map();
+        import_tool_core2 = require_dist3();
         TOOL_GUIDE = [
           {
             names: ["get_workspace_tree", "list_directory", "find_files", "search_text", "list_symbols", "read_file"],
@@ -33562,6 +33609,7 @@ var require_dist19 = __commonJS({
             guide: "delegate_subtask hands a self-contained piece of work to a supervised worker: RESEARCH to investigate, VERIFICATION to run checks, and, where you may change files, IMPLEMENTATION to make a change in a private copy of the workspace that comes back to you as a proposal. Workers asked for in one response run in parallel: use them for independent pieces (separate modules, separate files, each with its own paths), and do small or tightly connected work yourself. A proposal changes nothing until you review it and call apply_worker_changes; each applied file is approved and recorded like your own edits."
           }
         ];
+        OS_NAMES = { win32: "Windows", darwin: "macOS", linux: "Linux" };
         CHECK_WORDS = {
           PASSED: "verified, checks passed",
           FAILED: "checks failed",
@@ -34390,7 +34438,7 @@ var require_dist19 = __commonJS({
     var import_protocol3 = require_dist13();
     var import_diff_engine3 = require_dist4();
     var import_path3 = require("path");
-    var import_tool_core2 = require_dist3();
+    var import_tool_core3 = require_dist3();
     var MAX_DIFF_CHARS = 2e4;
     var SHORT_COMMAND_ARGS = 6;
     var ADAPTED = {
@@ -34523,7 +34571,7 @@ var require_dist19 = __commonJS({
           payload = this.filePayload("file_edit", tool.name, path5, applied.content, baseline, applied.note);
         } else if (tool.name === "execute_command") {
           const shell = typeof a.command === "string" && a.command.trim() ? a.command : void 0;
-          const invocation = shell ? (0, import_tool_core2.shellInvocation)(shell) : void 0;
+          const invocation = shell ? (0, import_tool_core3.shellInvocation)(shell) : void 0;
           const executable = invocation ? invocation.executable : String(a.executable ?? "");
           const argv = invocation ? invocation.args : Array.isArray(a.args) ? a.args.map((x) => String(x)) : [];
           const cwd = (0, import_path3.resolve)(this.options.workspaceRoot, typeof a.cwd === "string" && a.cwd ? a.cwd : ".");
@@ -34756,7 +34804,7 @@ var require_dist19 = __commonJS({
     };
     var import_model_core3 = require_dist14();
     var import_shared2 = require_dist2();
-    var import_tool_core22 = require_dist3();
+    var import_tool_core32 = require_dist3();
     var import_planning_engine2 = require_dist15();
     var import_verification_engine2 = require_dist16();
     var import_diagnostics_engine = require_dist17();
@@ -37018,7 +37066,7 @@ ${fenced[2]}`;
           permissions: permissionsFromContract(contract),
           // One cancellation mechanism, always present: an orchestrator context without a signal gets
           // one that never aborts rather than a tool silently losing the ability to stop.
-          abortSignal: ctx.abortSignal ?? (0, import_tool_core22.neverAborted)(),
+          abortSignal: ctx.abortSignal ?? (0, import_tool_core32.neverAborted)(),
           // Every command the task runs, the model's and the checks', in the task's sandbox. The
           // verification context below inherits it, and so do workers.
           ...ctx.sandbox ? { sandbox: ctx.sandbox } : {}
