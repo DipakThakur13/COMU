@@ -17,10 +17,10 @@
 
 <p align="center">
 
-[![Version](https://img.shields.io/badge/Version-v0.3.1%20preview-orange.svg)](package.json)
+[![Version](https://img.shields.io/badge/Version-v0.4.0%20preview-orange.svg)](package.json)
 [![Open Source](https://img.shields.io/badge/Open%20Source-Community%20Driven-brightgreen)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue)](https://www.typescriptlang.org/)
-[![VS Code](https://img.shields.io/badge/VS%20Code-Extension%20v0.3.1-007ACC)](https://code.visualstudio.com/)
+[![VS Code](https://img.shields.io/badge/VS%20Code-Extension%20v0.4.0-007ACC)](https://code.visualstudio.com/)
 [![Tests](https://img.shields.io/badge/tests-832%20passing-brightgreen)](vitest.config.ts)
 [![Model Agnostic](https://img.shields.io/badge/AI-Model%20Agnostic%20%7C%20BYOK-purple)](#-bring-your-own-ai-provider-byok)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -394,7 +394,7 @@ d:\COMU/
 ### 1. Install the VS Code Extension
 Install the packaged extension directly into VS Code:
 ```bash
-code --install-extension apps/vscode-extension/comu-ai-0.3.1.vsix
+code --install-extension apps/vscode-extension/comu-ai-0.4.0.vsix
 ```
 
 ### 2. Launch COMU

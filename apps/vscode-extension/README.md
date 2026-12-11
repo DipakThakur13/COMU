@@ -1,12 +1,12 @@
 # COMU — AI software engineering in VS Code
 
-**Version 0.3.1 · Preview.** Model-agnostic, bring your own key, MIT licensed.
+**Version 0.4.0 · Preview.** Model-agnostic, bring your own key, MIT licensed.
 
 COMU is an AI coding agent that runs inside VS Code. It reads a codebase, plans a change, edits
 files, runs the test suite, and asks before doing anything it cannot undo. You supply the model and
 the API key; COMU never proxies or resells inference.
 
-> **Read this before installing.** 0.3.1 is a preview. It has completed real tasks against a real
+> **Read this before installing.** 0.4.0 is a preview. It has completed real tasks against a real
 > model, and it has known defects that will affect you. They are listed under
 > [Known limitations](#known-limitations), not buried. If you are looking for something dependable
 > for daily work, this is not that yet.
@@ -91,7 +91,7 @@ Stated plainly so you know what has and has not been checked:
 **1. Install**
 
 ```bash
-code --install-extension comu-ai-0.3.1.vsix
+code --install-extension comu-ai-0.4.0.vsix
 ```
 
 **2. Open it.** `Ctrl+Shift+P` → `COMU: Open Chat`. The sidebar appears and the agent runtime

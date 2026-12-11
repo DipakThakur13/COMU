@@ -93,7 +93,7 @@ export class McpManager {
   constructor(options: McpManagerOptions = {}) {
     this.connectTimeoutMs = options.connectTimeoutMs ?? 15_000;
     this.callTimeoutMs = options.callTimeoutMs ?? 120_000;
-    this.clientInfo = { name: options.clientName ?? "comu", version: options.clientVersion ?? "0.3.1" };
+    this.clientInfo = { name: options.clientName ?? "comu", version: options.clientVersion ?? "0.4.0" };
   }
 
   /**
